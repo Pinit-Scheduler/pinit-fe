@@ -29,6 +29,7 @@ import SplitChip from '@features/task-split/components/SplitChip'
 import { useSplitSummary } from '@features/task-split/hooks/useSplitSummary'
 import { requestSplitStart } from '@features/task-split/splitStartStore'
 import { cardRetryOf, splitEntryOf } from '@features/task-split/utils/splitEntry'
+import { requestCompletionCheck } from '@features/day-opening/completionCheckStore'
 export default function WorkspaceTaskCard({
   task,
   onOpen,
@@ -71,6 +72,8 @@ export default function WorkspaceTaskCard({
           dispatchScheduleChanged({ reason: 'task-state-mutated' })
         },
       })
+      // 오늘 하루 열기에 고른 일이면 다짐을 확인한다(ADR-0038 §6). 다시 미완료로 돌린 것은 묻지 않는다.
+      if (!done) requestCompletionCheck({ taskId: item.id, via: 'COMPLETION' })
       setTask(result.task)
       setError(result.refreshError)
       setRefreshOnly(result.refreshError !== null)

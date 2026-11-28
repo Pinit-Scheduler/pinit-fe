@@ -1,0 +1,189 @@
+/* 오늘 화면의 하루 열기 카드와 완료 확인 시트. */
+
+.day-opening-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 18px 20px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 16px;
+  background: var(--workspace-surface);
+  color: var(--workspace-ink);
+  animation: motion-rise-in var(--motion-enter) var(--motion-ease) both;
+}
+.day-opening-card--placeholder {
+  min-height: 112px;
+  animation: none;
+}
+.day-opening-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.day-opening-card__head h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.day-opening-card__tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.day-opening-card__streak {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--c-orange-600);
+  font-variant-numeric: tabular-nums;
+}
+.day-opening-card__review {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--workspace-blue);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.day-opening-card__body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.day-opening-card__body p {
+  margin: 0;
+  color: var(--workspace-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.day-opening-card__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.day-opening-card__rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--c-slate-100);
+}
+.day-opening-card__rows li.is-unavailable {
+  opacity: 0.65;
+}
+.day-opening-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.day-opening-card__text span {
+  color: var(--workspace-muted);
+  font-size: 13px;
+}
+.day-opening-card__minutes {
+  color: var(--workspace-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.day-opening-card__share {
+  white-space: nowrap;
+}
+.day-opening-card__outcome,
+.day-opening-card__unavailable {
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.day-opening-card__outcome--met {
+  background: var(--c-emerald-50);
+  color: var(--c-emerald-600);
+}
+.day-opening-card__outcome--partly {
+  background: var(--workspace-blue-soft);
+  color: var(--workspace-blue);
+}
+.day-opening-card__outcome--not_met {
+  background: var(--c-orange-50);
+  color: var(--c-orange-600);
+}
+.day-opening-card__unavailable {
+  color: var(--workspace-muted);
+}
+@media (max-width: 899px) {
+  .day-opening-card {
+    padding: 16px;
+  }
+  .day-opening-card__rows li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .day-opening-card__rows li > :last-child {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+/* 완료 확인 시트 */
+.day-opening-sheet__task {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--c-slate-100);
+  color: var(--workspace-ink);
+}
+.day-opening-sheet__task p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.day-opening-sheet__error {
+  margin: 0;
+  color: var(--c-orange-600);
+  font-size: 14px;
+  font-weight: 700;
+}
+.day-opening-sheet__choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.day-opening-sheet__later {
+  justify-self: center;
+  padding: 6px 12px;
+  border: 0;
+  background: none;
+  color: var(--workspace-muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+@media (max-width: 899px) {
+  /* 폰에서는 아래에서 올라오는 시트(Modal의 sheet 움직임)로 화면 아래에 붙인다. */
+  .day-opening-sheet__backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .day-opening-sheet__backdrop .day-opening-sheet {
+    width: 100%;
+    max-height: 85vh;
+    border-radius: 20px 20px 0 0;
+    padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  }
+}

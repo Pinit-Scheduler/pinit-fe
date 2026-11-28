@@ -59,6 +59,8 @@ import {
   blockCalibrationNote,
   hasUsableFactor,
 } from '@features/calibration/utils/calibrationView'
+import { plannedMinutesFor, readFocus } from '@features/day-opening/model/planFocus'
+import { LABELS as DAY_OPENING_LABELS, planFocusBand } from '@features/day-opening/model/labels'
 import { applyDayPlan } from '../api/plans'
 import useDayPlan from '../hooks/useDayPlan'
 import PlanTimeline from '../components/PlanTimeline'
@@ -207,6 +209,14 @@ const PlanPage = () => {
     requestedDate && DATE_PATTERN.test(requestedDate) && requestedDate >= today
       ? requestedDate
       : today
+  // 하루 열기의 "하루 계획에 배치하기"가 넘긴 고른 일(ADR-0038 §5). 오늘이고 두 값의 모양이 맞을 때만.
+  const focus = date === today ? readFocus(searchParams) : null
+  const showAllTasks = () => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('taskIds')
+    next.delete('minutes')
+    setSearchParams(next, { replace: true })
+  }
   const [horizonDays, setHorizonDays] = useState(DEFAULT_HORIZON_DAYS)
   // Routines and the calibration setting reload with the plan.
   const [refreshKey, setRefreshKey] = useState(0)
@@ -219,7 +229,7 @@ const PlanPage = () => {
     isInitialLoading,
     error,
     refetch: refetchPlan,
-  } = useDayPlan({ date, zoneId, horizonDays })
+  } = useDayPlan({ date, zoneId, horizonDays, focus })
   const reload = () => {
     refetchPlan()
     setRefreshKey((key) => key + 1)
@@ -594,12 +604,16 @@ const PlanPage = () => {
     if (!plan || !canApply) return
     const appliedPlan = plan
     const submitted = drafts.filter((draft) => draft.selected)
-    const blocks: PlanApplyBlock[] = submitted.map((draft) => ({
-      taskId: draft.taskId,
-      expectedVersion: draft.expectedVersion,
-      startTime: `${draft.startLocal}:00`,
-      scheduleType: draft.scheduleType,
-    }))
+    const blocks: PlanApplyBlock[] = submitted.map((draft) => {
+      const plannedMinutes = plannedMinutesFor(focus, draft.taskId)
+      return {
+        taskId: draft.taskId,
+        expectedVersion: draft.expectedVersion,
+        startTime: `${draft.startLocal}:00`,
+        scheduleType: draft.scheduleType,
+        ...(plannedMinutes !== undefined ? { plannedMinutes } : {}),
+      }
+    })
     setIsApplying(true)
     setApplyError(null)
     setServerIssues({})
@@ -769,6 +783,15 @@ const PlanPage = () => {
           마감 전에 시간이 충분한지 예보 보기
         </Link>
       </header>
+
+      {focus && (
+        <div className="plan-page__focus" role="status">
+          <p>{planFocusBand(focus.taskIds.length)}</p>
+          <button type="button" className="plan-page__focus-reset" onClick={showAllTasks}>
+            {DAY_OPENING_LABELS.plan.showAll}
+          </button>
+        </div>
+      )}
 
       {date === today && (
         <DayReplanningPanel

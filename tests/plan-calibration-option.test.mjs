@@ -40,6 +40,7 @@ const loadPlain = (path) => {
 const dependencies = {
   '../utils/planMotion': loadPlain('features/planner/utils/planMotion.ts'),
   '../utils/planData': loadPlain('features/planner/utils/planData.ts'),
+  '@features/day-opening/model/planFocus': loadPlain('features/day-opening/model/planFocus.ts'),
   '@shared/routing/linkClick': loadPlain('shared/routing/linkClick.ts'),
   'react-router-dom': {
     Link: ({ to, children }) =>
@@ -116,6 +117,7 @@ const render = () =>
 test('calibration option remains visible with no plan or usable history and never opts in automatically', () => {
   report = { plan: null, schedules: [], isLoading: false, error: null }
   const html = render()
+  assert.doesNotMatch(html, /하루 열기에서 고른/, 'no day-opening band without picked tasks')
   assert.match(html, /기록 기반 보정/)
   assert.match(html, /id="plan-calibration-enabled"/)
   assert.match(html, /설정 확인 중/)

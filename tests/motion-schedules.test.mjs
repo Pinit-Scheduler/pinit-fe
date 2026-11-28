@@ -70,10 +70,10 @@ const statefulReact = () => {
 const actionsHarness = ({ pending = null } = {}) => {
   const h = statefulReact()
   let pendingId = pending
-  const requests = [], toasts = []
+  const requests = [], toasts = [], checks = []
   const cache = {
     schedulesById: {
-      9: { id: 9, version: 1, state: 'NOT_STARTED', allowedActions: { complete: true, start: true } },
+      9: { id: 9, version: 1, state: 'NOT_STARTED', taskId: 4, allowedActions: { complete: true, start: true } },
     },
     get pendingScheduleId() { return pendingId },
     activeScheduleId: null,
@@ -100,9 +100,10 @@ const actionsHarness = ({ pending = null } = {}) => {
     '@contexts/ToastContext': { useToast: () => ({ addToast: (...args) => toasts.push(args) }) },
     '@shared/utils/events': { dispatchScheduleChanged() {} },
     '@shared/utils/scheduleTaskSync': { useScheduleTaskSync: () => ({ syncTaskStateWithSchedule: async () => {} }) },
+    '@features/day-opening/completionCheckStore': { requestCompletionCheck: (request) => checks.push(request) },
   }, { console: { error() {}, warn() {} } }).default
   return {
-    requests, toasts, cache,
+    requests, toasts, cache, checks,
     response: () => response,
     render() { h.begin(); return useActions(9, 'NOT_STARTED') },
   }
@@ -119,6 +120,7 @@ test('completing shows the saved state at once and keeps it when the save lands'
   const after = h.render()
   assert.equal(after.currentState, 'COMPLETED')
   assert.equal(after.isMutating, false)
+  assert.deepEqual(h.checks.map((c) => ({ ...c })), [{ taskId: 4, via: 'COMPLETION' }], 'the day-opening check is asked once, after the save')
 })
 
 test('a failed completion rolls the shown state back and passes the server message through', async () => {

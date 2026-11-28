@@ -36,7 +36,7 @@ test('오늘과 로그인은 앱이 그린다', () => {
 
 test('일정·작업 목록과 그 밖의 화면은 웹이 그린다', () => {
   for (const path of [
-    '/app/tasks', '/app/schedules', '/app/tasks/12', '/app/schedules/new', '/app/statistics', '/app/settings',
+    '/app/tasks', '/app/schedules', '/app/day-opening', '/app/tasks/12', '/app/schedules/new', '/app/statistics', '/app/settings',
     '/app/todayish', '/signup', '/forgot-password', '/login/callback/naver', '/email-registration', '/spaces/join/abc',
   ])
     assert.equal(rules.isNativeRoute(path), false, path)

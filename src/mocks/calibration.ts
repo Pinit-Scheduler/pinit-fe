@@ -8,6 +8,8 @@ import type {
   WeeklyReviewResponse,
 } from '../features/calibration/types/calibration'
 import { weekStartOf } from '../features/calibration/utils/calibrationView'
+import { mockCategoryOwnerId } from './categories'
+import { commitmentsFor } from './dayOpeningRecords'
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -71,7 +73,7 @@ const item = (scheduleId: number, title: string, difficulty: number, baseDuratio
   ratio,
 })
 
-const reviewFor = (weekStart: string): WeeklyReviewResponse => {
+const reviewFor = (weekStart: string, actor: number): WeeklyReviewResponse => {
   const thisWeek = weekStartOf(dayjs().tz(ZONE_ID).format('YYYY-MM-DD'))
   const empty = thisWeek !== null && weekStart > thisWeek
   return {
@@ -95,6 +97,7 @@ const reviewFor = (weekStart: string): WeeklyReviewResponse => {
       ? { noTimer: 0, taskCompletedOnly: 0, running: 0, runningElapsed: 'PT0S', outlier: 0 }
       : { noTimer: 2, taskCompletedOnly: 1, running: 1, runningElapsed: 'PT25M', outlier: 1 },
     calibration: calibration(),
+    commitments: commitmentsFor(actor, weekStart),
   }
 }
 
@@ -112,7 +115,7 @@ export const handleCalibration = async (path: string, method: string, searchPara
     const requested = searchParams.get('weekStart')
     const weekStart = weekStartOf(requested ?? dayjs().tz(ZONE_ID).format('YYYY-MM-DD'))
     if (!weekStart) return json({ message: 'weekStart는 YYYY-MM-DD여야 합니다.' }, 400)
-    return json(reviewFor(weekStart))
+    return json(reviewFor(weekStart, mockCategoryOwnerId(request) ?? 1))
   }
 
   return null

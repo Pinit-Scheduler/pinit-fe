@@ -57,6 +57,7 @@ import { useSplitCommands } from '@features/task-split/hooks/useSplitCommands'
 import { useSplitSummary } from '@features/task-split/hooks/useSplitSummary'
 import { requestSplitStart } from '@features/task-split/splitStartStore'
 import { splitEntryOf } from '@features/task-split/utils/splitEntry'
+import { requestCompletionCheck } from '@features/day-opening/completionCheckStore'
 import {
   PROPOSAL_SCREEN_READY,
   splitProposalPath,
@@ -177,6 +178,8 @@ const TaskDetailModal = ({
       setTask(next)
       ownToggles.current++
       dispatchTaskChanged(task.id, nextCompleted ? 'complete' : 'reopen')
+      // 오늘 하루 열기에 고른 일이면 다짐을 확인한다(ADR-0038 §6).
+      if (nextCompleted) requestCompletionCheck({ taskId: task.id, via: 'COMPLETION' })
       addToast(
         nextCompleted ? '작업을 완료했어요.' : '작업을 미완료로 전환했어요.',
         'success',

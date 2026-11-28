@@ -39,6 +39,7 @@ import { handleNotices } from './notices'
 import { handleTaskSplits } from './taskSplit'
 import { handleSplitProposalRoutes } from './taskSplitProposal'
 import { handleOnboarding } from './onboarding'
+import { handleDayOpening } from './dayOpening'
 import { handleMindMap } from './mindMap'
 import { handleRecurrences } from './recurrences'
 import { handleTrash, moveScheduleToTrash, moveTaskToTrash } from './trash'
@@ -895,6 +896,9 @@ export const handleMockRequest = async (
 
   const mindMap = await handleMindMap(path, method, request)
   if (mindMap) return mindMap
+
+  const dayOpening = await handleDayOpening(path, method, request, mockProfileSettings.zoneId)
+  if (dayOpening) return dayOpening
 
   const onboarding = await handleOnboarding(path, method, request)
   if (onboarding) return onboarding

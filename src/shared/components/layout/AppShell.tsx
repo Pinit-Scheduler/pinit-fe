@@ -8,6 +8,7 @@ import MiniPlayerBar from '@features/schedules/components/MiniPlayerBar'
 import { OnboardingTourProvider } from '@features/onboarding'
 import { ConfirmHost } from '@shared/components/common'
 import SplitStartHost from '@features/task-split/components/SplitStartHost'
+import CompletionCheckHost from '@features/day-opening/components/CompletionCheckHost'
 import NoticeButton from '@features/notices/components/NoticeButton'
 import { refreshSession } from '@shared/api/authSession'
 import { startSessionRestore } from '@features/auth/utils/sessionRestore'
@@ -26,10 +27,12 @@ import { prefersReducedMotion } from '@shared/motion/tokens'
 import { playRise } from '@shared/motion/playRise'
 import { backTarget } from '@shared/routing/backTarget'
 import { isNativeShell, postToNative } from '@shared/native/nativeShell'
+import { DAY_OPENING_PATH } from '@features/day-opening/paths'
 
 const TAB_TITLES: Record<string, string> = {
   '/app/today': '오늘의 내 작업',
   '/app/mind-map': '마인드맵',
+  '/app/day-opening': '하루 열기',
   '/app/spaces': '스페이스',
   '/app/plan': '하루 계획',
   '/app/deadline-risk': '마감 위험 예보',
@@ -161,6 +164,8 @@ const AppShell = () => {
     spaces.find((space) => space.id === defaultSpaceId) ?? null
   // 마인드맵은 스페이스와 상관없는 내 화면이고 본문 전체를 캔버스로 쓴다. 범위 표시를 두지 않는다.
   const isCanvasPage = pathname === '/app/mind-map'
+  // 하루 열기는 카드 흐름만 보이는 화면이다. 사이드바·위 막대·미니 플레이어·아래 탭을 그리지 않는다.
+  const isFocusPage = pathname === DAY_OPENING_PATH
   // 일정도 스페이스와 상관없는 내 화면이다. 범위 표시를 두지 않는다(scopeLabelFor).
   const scopeLabel = scopeLabelFor(
     pathname,
@@ -202,32 +207,35 @@ const AppShell = () => {
 
   return (
     <div
-      className={`app-shell${isNewPage || /\/edit$/.test(pathname) ? ' app-shell--editing' : ''}${isCanvasPage ? ' app-shell--canvas' : ''}`}
+      className={`app-shell${isNewPage || /\/edit$/.test(pathname) ? ' app-shell--editing' : ''}${isCanvasPage ? ' app-shell--canvas' : ''}${isFocusPage ? ' app-shell--focus' : ''}`}
     >
       <OnboardingTourProvider>
         <ConfirmHost />
         <SplitStartHost />
-        <WorkspaceSidebar />
-        <TopBar
-          title={title}
-          scopeLabel={scopeLabel}
-          leading={<SpaceSwitcher variant="bar" />}
-          tools={<NoticeButton />}
-          showBackButton={showBackButton}
-          onBack={handleBack}
-          onSettings={() => navigate('/app/settings')}
-          showSettingsButton={showSettingsButton}
-        />
+        <CompletionCheckHost />
+        {!isFocusPage && <WorkspaceSidebar />}
+        {!isFocusPage && (
+          <TopBar
+            title={title}
+            scopeLabel={scopeLabel}
+            leading={<SpaceSwitcher variant="bar" />}
+            tools={<NoticeButton />}
+            showBackButton={showBackButton}
+            onBack={handleBack}
+            onSettings={() => navigate('/app/settings')}
+            showSettingsButton={showSettingsButton}
+          />
+        )}
         {/*  리액트 라우터 호출: app-shell__content */}
         <main className="app-shell__content" ref={contentRef}>
           <OfflineBanner />
           <UpdateBanner />
           {pathname === '/app/today' && <InstallBanner />}
-          <SpaceContextBar />
+          {!isFocusPage && <SpaceContextBar />}
           <Outlet key={zoneKey} />
         </main>
-        <MiniPlayerBar />
-        <BottomTabBar activePath={pathname} />
+        {!isFocusPage && <MiniPlayerBar />}
+        {!isFocusPage && <BottomTabBar activePath={pathname} />}
       </OnboardingTourProvider>
     </div>
   )

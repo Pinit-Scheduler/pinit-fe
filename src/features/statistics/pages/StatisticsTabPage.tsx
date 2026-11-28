@@ -8,6 +8,7 @@ import { getTodayWithOffset } from '@shared/utils/datetime'
 import { useTimePreferences } from '@contexts/TimePreferencesContext'
 import useCurrentDay from '@shared/hooks/useCurrentDay'
 import { WeeklyReviewSection } from '@features/calibration'
+import CommitmentReviewSection from '@features/day-opening/components/CommitmentReviewSection'
 import { weekStartOf } from '@features/calibration/utils/calibrationView'
 import { monthLabel, monthStartOf, shiftMonth } from '../utils/reportView'
 import { useChangeFade } from '../hooks/useReportMotion'
@@ -72,6 +73,7 @@ const WeeklyStatisticsView = () => {
       <PlanComparisonSection unit="WEEK" start={start} />
       <TrendSection unit="WEEK" end={start} />
       <WeeklyReviewSection weekStart={start} />
+      <CommitmentReviewSection weekStart={start} />
     </>
   )
 }

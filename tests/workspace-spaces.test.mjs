@@ -1203,6 +1203,7 @@ test('Task schedule assignment still writes the captured identity/version when d
     '@features/trash': { useTrashUndo: () => ({}) },
     '@features/spaces/metadata': metadata(),
     '@features/spaces/store': { useSpaces: () => ({ spaces: [], projects: [] }) },
+    '@features/day-opening/completionCheckStore': { requestCompletionCheck() {} },
     '@features/spaces/UnavailableNote': { default: () => null },
     '@features/spaces/unavailable': { adminNames: () => [], unavailableLines: () => [] },
     'react-router-dom': { useNavigate: () => () => {} },

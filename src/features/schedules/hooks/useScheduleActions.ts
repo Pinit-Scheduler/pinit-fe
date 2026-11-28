@@ -8,6 +8,7 @@ import {
   fetchScheduleDetail,
 } from '../api/schedules.ts'
 import { fetchActiveScheduleId } from '@features/auth/api/member'
+import { requestCompletionCheck } from '@features/day-opening/completionCheckStore'
 import { useEffect, useRef, useState } from 'react'
 import type { ScheduleState, ScheduleResponse } from '../types/schedule'
 import { useScheduleCache } from '@contexts/ScheduleCacheContext'
@@ -219,12 +220,15 @@ const useScheduleActions = (
   const complete = async () => {
     if (!canComplete || isLocked) return
     retryRef.current = complete
+    const taskId = schedule?.taskId
     const succeeded = await mutate(
       (id) => completeSchedule(id, undefined, schedule?.version),
       '일정을 완료했습니다.',
       'COMPLETED',
     )
     if (!succeeded) return
+    // 연결 작업도 함께 완료된다. 오늘 하루 열기에 고른 일이면 다짐을 확인한다(ADR-0038 §6).
+    if (taskId != null) requestCompletionCheck({ taskId, via: 'COMPLETION' })
     if (scheduleId === activeScheduleId) {
       setActiveSchedule(null)
     }

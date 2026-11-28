@@ -100,6 +100,8 @@ export type PlanApplyBlock = {
   /** 오프셋 없는 로컬 시각(YYYY-MM-DDTHH:mm:ss), zoneId로 해석 */
   startTime: string
   scheduleType?: ScheduleTaskType
+  /** 하루 열기에서 정한 오늘 몫 분(ADR-0038 §5). 있으면 만들 일정의 계획 길이와 겹침 검사에 쓴다. */
+  plannedMinutes?: number
 }
 
 export type PlanApplyRequest = {

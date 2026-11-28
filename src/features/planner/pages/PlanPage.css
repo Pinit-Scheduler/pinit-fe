@@ -549,3 +549,34 @@
     --motion-keep-animation: var(--motion-flash);
   }
 }
+
+/* 하루 열기에서 고른 일만 보일 때의 띠. */
+.plan-page__focus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--workspace-blue-soft);
+  color: var(--workspace-ink);
+  animation: motion-rise-in var(--motion-enter) var(--motion-ease) both;
+}
+.plan-page__focus p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.plan-page__focus-reset {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--workspace-blue);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}

@@ -1,3 +1,5 @@
+import type { WeeklyCommitments } from '@features/day-opening/api/dayOpeningApi'
+
 // ADR-0018 예상 대비 실제 보정·주간 리뷰 API wire 형식.
 // 길이는 ISO-8601 기간 문자열, 계수·비율·적중률은 소수 둘째 자리 숫자다.
 
@@ -58,4 +60,6 @@ export type WeeklyReviewResponse = {
   underruns: WeeklyReviewItem[]
   unmeasured: WeeklyUnmeasured
   calibration: TimeCalibrationResponse
+  /** 하루 열기 다짐 집계(ADR-0038 §7). 아직 주지 않는 서버에서는 없다. */
+  commitments?: WeeklyCommitments
 }
