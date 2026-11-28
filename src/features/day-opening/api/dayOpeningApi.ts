@@ -147,7 +147,7 @@ export const reopenDayOpening = (body: { date: string; expectedVersion: number }
 export const saveOutcome = (itemId: number, body: { outcome: Exclude<Outcome, 'NONE'>; via: OutcomeVia }) =>
   httpClient<void>(url(`/items/${itemId}/outcome`), { method: 'PUT', json: body })
 
-/** R6. 응답 모양 `{from, to, openings}`은 D1이 확정할 가정이다. */
+/** R6. 응답 모양 `{from, to, openings}`은 BE `DayOpeningRangeResponse`와 같음을 확인했다(D4). */
 export const fetchDayOpenings = (from: string, to: string, signal?: AbortSignal) =>
   httpClient<{ from: string; to: string; openings: DayOpeningView[] }>(
     `${buildApiUrl('/day-openings', 'v2')}?${new URLSearchParams({ from, to })}`,
