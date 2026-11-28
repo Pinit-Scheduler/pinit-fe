@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import WorkspaceIcon from '@shared/components/common/WorkspaceIcon'
 import { searchTasks } from '@features/tasks/api/tasks'
 import type { PickCatalogEntry } from '../../model/flow'
-import { searchedDefaultMinutes } from '../../model/answers'
+import { searchedDefaultMinutes, searchView } from '../../model/answers'
 import { deadlineLabel } from '../../model/format'
 import { expectedLabel, LABELS, pickLead } from '../../model/labels'
 import StepHeading from './StepHeading'
@@ -77,8 +77,7 @@ const PickStep = ({ entries, picked, today, preselectedCount, onToggle, onAdd }:
   }, [query])
 
   const known = new Set(entries.map((entry) => entry.taskId))
-  const found =
-    results && results.query === query.trim() ? results.entries.filter((entry) => !known.has(entry.taskId)) : null
+  const { found, empty } = searchView(results, query, known)
 
   return (
     <>
@@ -106,7 +105,7 @@ const PickStep = ({ entries, picked, today, preselectedCount, onToggle, onAdd }:
             aria-label={LABELS.pick.searchPlaceholder}
             onChange={(event) => setQuery(event.target.value)}
           />
-          {found && found.length === 0 && <p className="day-opening__empty">{LABELS.pick.searchEmpty}</p>}
+          {empty && <p className="day-opening__empty">{LABELS.pick.searchEmpty}</p>}
           {found && found.length > 0 && (
             <div className="day-opening__opts">
               {found.map((entry) => (

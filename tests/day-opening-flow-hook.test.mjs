@@ -81,7 +81,7 @@ const setup = (overrides = {}, storage = new Map()) => {
   })
   const toasts = []
   const toast = { addToast: (message, tone) => toasts.push([message, tone]) }
-  const suggestions = { suggestions: { status: 'idle' }, request: () => {} }
+  const suggestions = { suggestions: { status: 'loading', requestId: 1 }, request: () => {} }
   const { useDayOpeningFlow } = transpile('../src/features/day-opening/hooks/useDayOpeningFlow.ts', {
     react: h.react,
     '@contexts/ToastContext': { useToast: () => toast },
@@ -197,4 +197,63 @@ test('AI 동의 거절은 계정마다 기억한다', async () => {
   declined.render()
   await settle()
   assert.equal(declined.render().session.ctx.askConsent, false)
+})
+
+/** 마친 날을 열어 다시 정하기(R4b)까지 한 흐름. 이 뒤의 저장 실패도 처음 연 흐름과 같이 알려야 한다. */
+const reopened = async () => {
+  const finished = { ...opening, finishedAt: '2026-11-28T00:20:00Z', firstTaskId: 1, version: 2 }
+  const hook = setup({ opening: finished })
+  hook.render()
+  await settle()
+  let flow = hook.render()
+  assert.equal(flow.finish.status, 'done')
+  const reopening = flow.reopen()
+  await hook.answer('POST', '/today/reopen', { version: 3 })
+  await reopening
+  flow = hook.render()
+  assert.equal(flow.session.finished, false)
+  assert.equal(flow.step.kind, 'pick')
+  flow.cta.run()
+  return { ...hook, flow: hook.render() }
+}
+
+test('다시 정하기 뒤의 저장이 마친 날로 거절되면 서버 문구를 한 번 알리고 마친 화면으로 간다', async () => {
+  const { answer, render, toasts, requests } = await reopened()
+  const message = '오늘의 하루 열기는 이미 마쳤어요. 다시 정하기를 누른 뒤 고쳐 주세요.'
+  await answer('PUT', '/today', apiError(message, 409, { code: 'DAY_FINISHED', message, latestVersion: 4 }))
+  await settle()
+  const flow = render()
+  assert.deepEqual(toasts, [[message, 'info']])
+  assert.equal(flow.session.finished, true)
+  assert.equal(requests.filter((r) => r.method === 'PUT').length, 1)
+})
+
+test('다시 정하기 뒤의 저장이 규칙에 어긋나면 그 단계로 돌아가 서버 문구를 보인다', async () => {
+  const { answer, render } = await reopened()
+  const reason = '글은 200자까지 적을 수 있어요. 글을 줄여 주세요.'
+  await answer('PUT', '/today', apiError(reason, 400, { errors: [{ field: 'items[0].impact', rejectedValue: 'TEXT_TOO_LONG', reason }] }))
+  assert.equal(render().rejection, reason)
+})
+
+test('다시 정하기 뒤에 응답을 잃은 저장은 다시 시도를 내민다', async () => {
+  const { answer, render } = await reopened()
+  await answer('PUT', '/today', apiError('Local QA fixture transport failed.', 503, {}))
+  assert.equal(render().saveFailed, true)
+})
+
+test('검색으로 더한 할 일은 충돌 뒤 다시 읽어도 예상 시간을 기본 분으로 쓴다', async () => {
+  const searched = { ...opening.items[0], id: 11, taskId: 7, position: 1, taskTitle: '검색한 일', impact: null, impactSource: null, doneCondition: null, doneConditionSource: null, plannedMinutes: null }
+  const hook = setup({ opening: { ...opening, items: [opening.items[0], searched] } })
+  hook.render()
+  await settle()
+  let flow = hook.render()
+  assert.equal(flow.session.draft.items.find((item) => item.taskId === 7).defaultMinutes, 60, '기억이 없으면 60분')
+  const entry = { taskId: 7, title: '검색한 일', importance: 5, deadlineDate: '2026-11-29', defaultMinutes: 45, calibrationFactor: null }
+  flow.setSession({ ...flow.session, catalog: [...flow.session.catalog, entry] })
+  await flow.reload()
+  await settle()
+  flow = hook.render()
+  const item = flow.session.draft.items.find((candidate) => candidate.taskId === 7)
+  assert.equal(item.defaultMinutes, 45)
+  assert.equal(item.importance, 5)
 })

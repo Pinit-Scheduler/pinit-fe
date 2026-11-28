@@ -87,6 +87,19 @@ export const searchedDefaultMinutes = (expectedDuration: string | null | undefin
   return Math.min(MAX_MINUTES, Math.ceil(minutes / STEP_MINUTES) * STEP_MINUTES)
 }
 
+/**
+ * 검색 결과의 보임. 이미 목록에 있는 할 일은 빼고 보이되, "찾는 할 일이 없어요"는 서버가 아무것도 돌려주지 않았을 때만 낸다
+ * (찾은 것을 더해 목록으로 옮겨 간 뒤에는 그 문구를 남기지 않는다).
+ */
+export const searchView = <T extends { taskId: number }>(
+  results: { query: string; entries: T[] } | null,
+  query: string,
+  known: ReadonlySet<number>,
+): { found: T[] | null; empty: boolean } => {
+  if (!results || results.query !== query.trim()) return { found: null, empty: false }
+  return { found: results.entries.filter((entry) => !known.has(entry.taskId)), empty: results.entries.length === 0 }
+}
+
 /** 같은 날·같은 고른 목록이면 같은 열쇠: '2026-11-28|1,4,5'(id 오름차순, 겹침 하나). */
 export const suggestionsKey = (date: string, taskIds: readonly number[]): string =>
   `${date}|${[...new Set(taskIds)].sort((a, b) => a - b).join(',')}`

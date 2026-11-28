@@ -113,3 +113,16 @@ test('같은 날 같은 고른 목록이면 같은 열쇠', () => {
   assert.notEqual(answers.suggestionsKey('2026-11-29', [1, 4, 5]), '2026-11-28|1,4,5')
   assert.notEqual(answers.suggestionsKey('2026-11-28', [1, 4]), '2026-11-28|1,4,5')
 })
+
+test('검색 결과: 찾은 것을 목록에 더한 뒤에는 "찾는 할 일이 없어요"를 남기지 않는다', () => {
+  const entry = { taskId: 6, title: 'A' }
+  const results = { query: 'A', entries: [entry] }
+  assert.deepEqual(plain(answers.searchView(results, 'A', new Set())), { found: [entry], empty: false })
+  // 더한 뒤: 이미 목록에 있어 보일 것은 없지만 서버는 비어 있지 않게 답했다
+  assert.deepEqual(plain(answers.searchView(results, 'A', new Set([6]))), { found: [], empty: false })
+  // 서버가 아무것도 주지 않았을 때만 없다고 말한다
+  assert.deepEqual(plain(answers.searchView({ query: 'z', entries: [] }, ' z ', new Set())), { found: [], empty: true })
+  // 다른 글자를 쓰는 중이거나 결과가 없으면 아무것도 보이지 않는다
+  assert.deepEqual(plain(answers.searchView(results, 'AB', new Set())), { found: null, empty: false })
+  assert.deepEqual(plain(answers.searchView(null, 'A', new Set())), { found: null, empty: false })
+})

@@ -1036,6 +1036,33 @@ const sceneConflict = async (browser, viewport) => {
   await page.close()
 }
 
+const sceneReopenConflict = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  expected = [/status: 409/]
+  await login(page)
+  await recordRequests(page)
+  await openFlow(page)
+  await quickFlow(page)
+  await button(page, '그만하기').click()
+  await page.waitForURL(/\/app\/today$/)
+  await openFlow(page)
+  await expectHeading(page, '오늘은 이거 해 봐요!')
+  // 다시 정하기 뒤의 저장 줄에도 충돌 처리기가 붙어 있어야 한다(처음 연 흐름과 같게).
+  await step(page, viewport, 'reopen-conflict', async () => {
+    await button(page, '다시 정하기').click()
+    await expectHeading(page, '오늘은 어떤 일을 할까요?')
+    await mock(page, () => window.__pinitMock.dayOpening.remoteSave())
+    const before = (await sent(page, 'PUT', '/v2/day-openings/today')).length
+    await cta(page).click()
+    const text = '다른 화면에서 오늘의 하루 열기가 먼저 바뀌었어요. 최신 내용을 불러온 뒤 다시 골라 주세요.'
+    await page.getByText(text).first().waitFor({ timeout: 5000 })
+    await page.waitForTimeout(500)
+    assert.equal(await page.getByText(text).count(), 1, '한 번만 알린다')
+    assert.equal((await sent(page, 'PUT', '/v2/day-openings/today')).length, before + 1, '같은 저장을 다시 보내지 않는다')
+  })
+  await page.close()
+}
+
 const sceneMidnight = async (browser, viewport) => {
   const page = await newPage(browser, viewport)
   expected = [/status: 409/]
@@ -1210,6 +1237,7 @@ const scenes = {
   budget: sceneBudget,
   'shrink-twice': sceneShrinkTwice,
   conflict: sceneConflict,
+  'reopen-conflict': sceneReopenConflict,
   midnight: sceneMidnight,
   'save-lost': sceneSaveLost,
   rejected: sceneRejected,

@@ -94,6 +94,22 @@ export type Session = {
 const startSaverFor = (date: string, version: number): DayOpeningSaver =>
   startSaver({ account: currentAccountScope(), date, version, accountNow: currentAccountScope })
 
+/**
+ * 검색으로 더한 할 일의 값(예상 시간 등). 서버 기록에는 고를 때의 분이 저장되기 전까지 없어서, 충돌 뒤 다시 읽거나 닫았다 이어 할 때
+ * 예상 시간을 잃지 않게 날마다·계정마다 기억한다(페이지가 사라져도 남는다).
+ */
+const searchedEntries = new Map<string, PickCatalogEntry[]>()
+const searchedKey = (date: string) => `${currentAccountScope()}|${date}`
+
+const rememberSearched = (session: Session) => {
+  const known = new Set(session.today.candidates.map((candidate) => candidate.taskId))
+  const key = searchedKey(session.today.date)
+  // 목록에는 기록에서 되살린 항목(예상 시간을 모르는 기본값)도 있으므로 뒤에 더한 것이 앞의 것을 덮는다.
+  const byId = new Map((searchedEntries.get(key) ?? []).map((entry) => [entry.taskId, entry]))
+  for (const entry of session.catalog) if (!known.has(entry.taskId)) byId.set(entry.taskId, entry)
+  if (byId.size > 0) searchedEntries.set(key, [...byId.values()])
+}
+
 const catalogOf = (today: DayOpeningToday, draft: Draft): PickCatalogEntry[] => {
   const entries: PickCatalogEntry[] = today.candidates.map((candidate) => ({
     taskId: candidate.taskId,
@@ -103,6 +119,9 @@ const catalogOf = (today: DayOpeningToday, draft: Draft): PickCatalogEntry[] => 
     defaultMinutes: candidate.defaultMinutes,
     calibrationFactor: candidate.calibrationFactor,
   }))
+  for (const entry of searchedEntries.get(searchedKey(today.date)) ?? []) {
+    if (!entries.some((known) => known.taskId === entry.taskId)) entries.push(entry)
+  }
   for (const item of draft.items) {
     if (entries.some((entry) => entry.taskId === item.taskId)) continue
     const { taskId, title, importance, deadlineDate, defaultMinutes, calibrationFactor } = item
@@ -203,6 +222,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
   const [saveFailed, setSaveFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [finish, setFinish] = useState<FinishState>({ status: 'idle' })
+  /** 저장 줄을 새로 만들 때마다 올린다. 아래 effect가 새 줄에 충돌·실패 처리기를 다시 붙인다(다시 정하기는 `today`가 그대로라 이것이 필요하다). */
+  const [saverEpoch, setSaverEpoch] = useState(0)
   const { suggestions, request } = useSuggestions()
   const saverRef = useRef<DayOpeningSaver | null>(null)
   const savedAtRef = useRef(0)
@@ -231,6 +252,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
       const next = sessionFrom(today)
       saverRef.current?.setOnEffect(null)
       saverRef.current = startSaverFor(today.date, today.opening?.version ?? 0)
+      setSaverEpoch((n) => n + 1)
       setSaveFailed(false)
       setRejection(null)
       setFinish(
@@ -305,7 +327,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
     return () => {
       stop()
     }
-  }, [session?.today, dayKey, addToast, begin])
+  }, [session?.today, saverEpoch, dayKey, addToast, begin])
 
   useEffect(
     () => () => {
@@ -387,6 +409,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
       const response = await reopenDayOpening({ date: active.today.date, expectedVersion: finish.version })
       saverRef.current?.setOnEffect(null)
       saverRef.current = startSaverFor(active.today.date, response.version)
+      setSaverEpoch((n) => n + 1)
       setFinish({ status: 'idle' })
       const ctx = { ...active.ctx, askConsent: false }
       enter({ ...active, finished: false, ctx, flow: reopenFlow(active.draft, ctx) })
@@ -607,7 +630,10 @@ export const useDayOpeningFlow = (dayKey: string) => {
     load,
     reload,
     session,
-    setSession,
+    setSession: (next: Session) => {
+      rememberSearched(next)
+      setSession(next)
+    },
     step,
     item,
     selection,
