@@ -1,6 +1,38 @@
 # 하루 열기 (ADR-0038)
 
-이 문서의 다른 절은 Task 7이 채운다. 아래는 Task 4의 결과다.
+2026-11-28 기능 변경 문서다. 회원이 아침에 오늘 할 일을 고르고, 각각 "하면 뭐가 좋아지나"와 "다 했다고 말하려면 무엇이 끝나야 하나"를 적고, 분을 정한 뒤 시작하는 흐름(`/app/day-opening`)과 그 둘레(오늘 카드, 자동 열기, 완료 확인 시트, 통계 다짐 회고)를 설명한다. 화면은 ui-design에서 만들었고 이 저장소로 옮겼다.
+
+**병합 조건.** `master`에 병합하면 Vercel이 바로 배포한다. 오늘 화면의 카드는 모든 회원에게 늘 보이므로, BE의 `/v2/day-openings`(D1·D2)가 운영에 반영되기 전에 나가면 모든 회원의 오늘 화면에 R1 404로 `하루 열기를 불러오지 못했어요.`가 보인다. 배포 순서는 BE D1·D2 운영 반영, 그다음 FE 병합이다(ADR §9). 이 문서의 "확인했다"는 mock과 로컬 BE fixture까지다. 운영 배포 상태가 아니다.
+
+- 화면 기준: [D3 계획](https://github.com/Pinit-Scheduler/pinit-docs/blob/main/docs/superpowers/plans/2026-11-28-day-opening-d3-ui-design.md)의 "이 계획이 정한 것" 표. 시안과 확인 기록은 `pinit-ui-design`.
+- API 기준: `pinit-monolith`의 ADR-0038과 `/v2/day-openings…` 구현(아래 "계약 대조").
+
+## 들어가는 길
+
+- **오늘 화면 맨 위 카드**: 처음(시작하기), 중간(이어 하기), 마친 뒤(오늘 고른 일과 연속 일수)의 세 모양.
+- **하루 한 번 자동 열기**: 오늘 화면을 처음 열 때 오늘 기록이 없으면 흐름으로 보낸다. 열었다는 기억은 **이 기기에만**, 계정마다 둔다. 설정의 `아침에 자동으로 열기`로 끈다. 둘러보기(투어)가 남았으면 그것이 끝날 때까지 미룬다.
+- **`/app/day-opening`**: 앱 셸 `app-shell--focus`(메뉴·탭 없이 한 장). 닫으면 `/app/today`로 가고 저장된 답은 남아 `이어 하기`로 돌아온다.
+- **하루 계획**: 흐름의 마지막에서 고른 일만 `?taskIds=&minutes=`로 하루 계획에 넘긴다.
+- **완료 확인 시트**: 어느 화면에서든 할 일을 완료하는 세 경로(일정 완료, 작업 상세의 완료, 작업 카드의 완료)에서, 오늘 하루 열기에서 고른 할 일이면 결과를 묻는다. 고르지 않은 할 일은 묻지 않는다. 오늘 화면의 `오늘 몫 끝냈어요`도 같은 시트로 이어진다. `나중에`는 아무것도 보내지 않는다.
+- **통계 주간 보기의 다짐 회고**: 주간 리뷰에 `commitments`가 있을 때만 그린다. BE에 아직 없어서(D5) 실제 서버에서는 보이지 않는다.
+
+## 화면이 계산하지 않는 것
+
+- 고를 수 있는 할 일, 개수, 글 길이, 분 범위와 5분 단위의 최종 판정은 서버다. 화면은 서버 400의 `errors[i].field`·`reason`을 그 단계 아래에 그대로 보인다(문구를 화면에 옮겨 적지 않는다).
+- 연속 일수는 서버가 준 값을 그린다.
+- 몸풀기 문제와 정답 순서(`answerIndex`)는 서버가 만든다. 화면은 고른 보기가 `answerIndex`와 같은지만 채점한다.
+- 남은 시간(`remainingMinutes`)과 후보의 `preselected`·`defaultMinutes`도 서버 값이다.
+
+## 저장과 충돌
+
+- 단계마다 R2(`PUT /v2/day-openings/today`)를 보낸다. 한 번에 하나만 보내고, 그동안 쌓인 변경은 마지막 것만 이어서 보낸다. 저장 줄은 계정마다 따로다(계정을 바꿔도 다른 계정의 저장이 섞이지 않는다).
+- 409 다섯의 처리:
+  - `VERSION_CONFLICT`, `DAY_FINISHED`: 서버 문구를 토스트로 한 번 알리고 최신 기록으로 다시 세운다. 저절로 다시 보내지 않는다. 사람이 다시 누르면 새 version으로 보낸다.
+  - `DAY_CHANGED`: 새 날로 다시 시작한다.
+  - `MEMBER_WITHDRAWN`: 잃은 저장(서버 문구와 다시 시도)으로 둔다(D3 계획).
+  - `CONSENT_OUTDATED`: AI 동의 요청에서만 나온다. 동의 안내가 옛 버전이라는 뜻이다(`isConsentOutdated`).
+- 400은 그 단계로 돌아가 서버 문구를 아래에 보인다. 500·503 같은 응답을 잃은 저장은 위 막대 아래에 `저장하지 못했어요` 줄과 `다시 시도`를 보이고, 다시 시도가 받은 409는 위 처리를 따른다.
+- 다시 정하기(R4b) 뒤에도 같은 저장 처리가 살아 있어야 한다. 실제 BE 확인에서 이 처리가 죽는 버그를 찾아 고쳤다(아래 "검증한 것").
 
 ## 계약 대조
 
@@ -98,3 +130,125 @@ BE에 `commitments`가 없다(`modules` 전체에서 검색해 0건). `WeeklyCom
 5. mock 하루 계획 응답은 `calibrationApplied`와 블록의 `baseDuration`·`calibrationFactor`·`factorSource`를 싣지 않는다(BE `DayPlanResponse`에는 있다). TS는 `calibrationApplied?`가 선택이라 화면은 보정 안내를 띄우지 않을 뿐 깨지지 않는다. 하루 열기 이전부터 있던 mock이고 고른 일 길과 무관하다.
 6. mock R1의 `defaultMinutes`는 오늘 행의 항목도 "가장 최근 기록"에 센다. BE는 `findLatestPlannedMinutes`가 그 할 일의 가장 최근 날짜 항목을 쓰며 오늘 행도 같은 표라 같게 동작한다.
 7. mock `warmup.choices`는 섞지 않고 BE는 회원·날짜로 섞는다(`WarmupQuestions`). `answerIndex`로 채점하므로 화면은 같다.
+
+## mock 사용법
+
+개발 서버(`VITE_USE_MOCK_API=true`)에서 `demo / demo1234`로 로그인한다. 개발자 도구의 `__pinitMock.dayOpening`으로 서버의 경우를 흉내 낸다.
+
+- `setNow(ms | null)`: mock과 남은 시간 계산의 지금(다음 날 00:05로 옮겨 날짜 바뀜을 본다). `null`이면 실제 시각.
+- `setSuggestionSource('AI' | 'HISTORY' | 'NONE' | null)`: R3의 출처. `null`이면 규칙대로(동의·한도·지난 답).
+- `setSuggestionDelay(ms)`: R3를 늦게 답한다(기본 900). 9000이면 화면이 8초에 끊고 제안 없음으로 본다.
+- `setAvailable(on)`: AI 스위치(기본 켜짐).
+- `setConsented(on)`: 회원 1의 AI 동의(기본 없음).
+- `setRemainingMinutes(n | null)`: R1의 남은 시간. `null`이면 시간창·생활 시간·일정으로 계산.
+- `failNextSave('lost' | 'server' | null)`: 다음 R2 한 번을 실패시킨다. `server`는 반영하지 않고 500, `lost`는 반영한 뒤 503.
+- `remoteSave()`: 다른 화면이 저장한 것처럼 오늘 기록의 version을 올린다(다음 저장이 409).
+- `setWithdrawn(on)`: 회원 1의 탈퇴 표시. 켜면 처음 저장과 AI 동의가 409 `MEMBER_WITHDRAWN`.
+- `resetToday()`: 오늘 기록을 지운다(다음 날 흉내).
+
+demo 회원에게는 어제부터 12일 전까지 날마다 마친 기록이 있다(연속 12, 어제의 `UI 리서치 정리`는 결과 없음).
+
+```sh
+node qa/day-opening/local.mjs
+```
+
+개발 서버를 5199번에 스스로 띄우고 PC 1280x860, 폰 390x800에서 장면마다 새 탭으로 로그인해 메뉴와 단추로만 옮겨 다닌다. 단계마다 가로 넘침과 기대하지 않은 console error를 보고 화면을 `qa/day-opening/screenshots/`에 밝은·어두운 테마로 찍는다(`deviceScaleFactor: 1`, 커밋하지 않는다). 환경 변수: `QA_ORIGIN`(이미 띄운 앱 사용), `QA_VIEWPORT=desktop|mobile`, `QA_SCENE=<장면>`(예: `flow`, `midnight`, `reopen-conflict`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`. 같은 내용이 ui-design README "하루 열기 화면 확인"에 있다.
+
+## 실제 BE 확인
+
+[`qa/day-opening-real/README.md`](../qa/day-opening-real/README.md)가 하네스(실행 방법, 장면, 실제로 보내는 요청과 하네스가 답하는 것)를 설명한다. `pinit-monolith`의 시험용 launcher `:modules:task:replanBrowserFixture`(로컬 전용 H2, 고정 시계)에 붙여 돌린다. FE에만 있는 파일이다.
+
+- BE: `782920d`(읽기 전용, 소스를 바꾸지 않았다). 뷰포트마다 fixture를 새로 띄웠다.
+- 장면: 첫 열기 자동 열기, 고르기(검색의 `status=OPEN`)·왜(R3 `NONE`)·400 `rejected`·`close-resume`·409 `conflict`·503 `save-lost`·마무리(R4)·첫 순서 시작·하루 계획 적용·`TODAY_SHARE`·`COMPLETION` 결과(R5)·다시 정하기(R4b)·다른 화면이 마친 뒤의 409 `DAY_FINISHED`·주간 리뷰에 다짐 회고가 없음·응답 키 모음 대조(R1~R6, 동의의 `CONSENT_OUTDATED`).
+- 결과: 마지막 실행에서 desktop·mobile 모두 `day-opening real QA: 모든 단계 통과`(25줄 `ok`), `fallbacks`·`escaped` 비어 있음.
+
+실제 BE로 보지 않은 것(fixture가 보여 줄 수 없다): 자정(`DAY_CHANGED` 화면), AI 동의·AI 선택지(스위치가 꺼져 `available:false`), `MEMBER_WITHDRAWN`, 다짐 회고 화면(`commitments` 없음). 이들은 mock 장면과 "계약 대조"로만 본다.
+
+## 화면이 정한 것
+
+D3 계획의 "이 계획이 정한 것" 표를 따르고, D3 실행에서 바뀐 것은 다음과 같다.
+
+- 투어 중에는 자동 열기를 미룬다.
+- R3(제안)는 8초 뒤 끊기만 하고, 흐름을 닫을 때 끊지 않는다.
+- 하루 계획에는 첫 순서를 앞에 두어 보내지 않는다(서버가 `taskIds`의 순서를 보지 않는다). 화면도 "먼저 배치된다"고 말하지 않는다.
+- 400 뒤에는 그 위반이 가리키는 단계로 돌아간다.
+- 자동 열기의 기기 기억은 계정마다다.
+
+D4에서 ui-design을 먼저 고쳐 옮긴 것: 다짐 회고는 `commitments`가 없거나 읽는 중이거나 실패하면 아무것도 그리지 않는다(D5 전에 통계 화면이 흔들리지 않게). 고르기의 검색은 `status=OPEN`을 보낸다(담당 필터는 BE 검색에 없다). AI 제안은 `source === 'AI'`일 때만 기억한다(동의 전의 `NONE`·`HISTORY`가 같은 날 동의 뒤의 AI를 막지 않게). `/app/day-opening`은 앱 셸의 "웹이 그린다" 목록에 있다. 다시 정하기·시작 뒤에 저장 처리를 다시 붙인다(`saverEpoch`). 검색으로 더한 할 일은 충돌 뒤·이어 하기에도 예상 시간을 기본 분으로 쓴다. 검색 결과가 이미 더해졌으면 `찾는 할 일이 없어요.`를 보이지 않는다.
+
+## 앱 안에서
+
+하루 열기(`/app/day-opening`)는 웹 화면이지만 앱 안에는 들어가는 길이 없다. 오늘 탭이 앱 화면이라 웹의 오늘 카드와 자동 열기가 그려지지 않는다(`shouldAutoOpen`은 `nativeShell`이면 `false`). 설정의 `아침에 자동으로 열기` 줄도 앱 안에서는 뜻이 없다. `CompletionCheckHost`는 `AppShell`에 있으므로 앱의 웹뷰 화면(작업·일정)에서 완료하면 완료 확인 시트가 뜬다. 앱 오늘 탭에서 완료한 것은 다음 날 하루 열기의 "어제 다짐"에서 묻는다. 흐름의 닫기는 `/app/today`로 가고, 앱 안에서는 그 이동이 `route` 메시지로 앱의 오늘 탭이 된다([native-app](native-app.md)). 앱 쪽 카드는 `pinit-ios`·`pinit-android`의 일로 남는다.
+
+## D5에 남는 것
+
+| 무엇 | 지금(D4) | D5에서 |
+|---|---|---|
+| 완료 확인 시트(세 경로)·`오늘 몫 끝냈어요` | D3가 만들고 D4가 옮겼다. D1의 R1·R5만 쓴다. 실제 BE로 확인했다(`real-today-share`·`real-complete`) | 새로 만들 것 없음. ADR D5 체크에 D4 증거를 쓴다 |
+| 통계 "다짐 회고" | 화면은 있다. 실제 BE의 주간 리뷰에 `commitments`가 없어 그리지 않는다. mock은 `commitments`를 주므로 mock 화면에서만 보인다 | BE가 `weekly_review`(REST)에 `commitments`를 더하면 그 모양을 `WeeklyCommitments`·`CommitmentMiss`(`dayOpeningApi.ts:100-122`)와 견준다. 다르면 ui-design에서 타입·mock·구역을 고쳐 다시 옮기고, 실제 BE로 구역을 본다(`commitments`의 뜻은 D3 계획의 가정이다) |
+| `commitments`의 실제 시간 | mock은 시드 값(`weeklyActualMinutes`) | BE 규칙(그날 완료하고 연결 일정이 있는 항목)으로 계산. FE는 받은 값을 그린다 |
+| MCP `weekly_review` 확장, `list_day_openings`, `PinitMcpEndToEndTest` | 없음 | BE만 |
+| R6(`GET /v2/day-openings`) | API 함수와 mock만, 화면은 쓰지 않는다. 실제 응답 모양은 `real-contract`에서 확인했다 | 화면에 쓸 계획 없음 |
+| AI 동의 카드·AI 선택지 | mock으로만 확인. 실제 BE는 스위치가 꺼져 `available:false`라 카드가 나오지 않는다 | D6(스위치 켜기)에서 실제 서버로 확인 |
+
+D5의 FE 일은 `commitments`가 BE에 오면 모양을 견주고 화면을 실제 BE로 보는 것뿐이다. 그때까지 통계의 다짐 회고 구역은 아무것도 그리지 않는다.
+
+## 두 저장소를 같게 두는 방법
+
+`src/`·`public/`·`tests/`와 `qa/day-opening/`(스크린샷 제외)는 ui-design과 바이트가 같다. FE에서 직접 고치지 않고 ui-design에 먼저 커밋(그 저장소에서 `node --test --test-concurrency=1`·lint·build·`node qa/day-opening/local.mjs` 통과)한 뒤 다시 옮긴다. FE에만 있는 것은 `qa/day-opening-real/`, `docs/`, `README.md`의 줄이다.
+
+```sh
+UI=/path/to/pinit-ui-design; FE=/path/to/pinit-fe
+for d in src public tests qa; do
+  diff -rq -x screenshots -x day-opening-real -x .runtime "$UI/$d" "$FE/$d"
+done
+```
+
+출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v45`, `public/sw.js`와 `constants.js`)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값(v44)보다 크다(`tests/service-worker-cache-version.test.mjs`).
+
+## 검증한 것과 하지 않은 것
+
+**검증한 것**
+
+- 시험: ui-design과 FE 모두 `node --test --test-concurrency=1` 1127개 통과, lint 깨끗, `npm run build` 통과.
+- mock 화면 확인(`node qa/day-opening/local.mjs`): desktop 42단계, mobile 43단계 통과. ui-design 캡처와 견주면 156장 중 143장이 바이트 같고 나머지 13장은 색종이 위치·토스트 투명도·1~5px 안티앨리어싱 차이였다.
+- 실제 BE 확인: 위 "실제 BE 확인". BE `782920d`, 뷰포트 둘, 25단계씩 통과. 화면이 받은 모든 하루 열기 응답의 키 모음이 타입과 같다.
+- **실제 BE가 찾은 버그**: 다시 정하기(R4b) 뒤에는 새 저장 줄이 만들어지지만 오류 처리(토스트·되돌아가기·다시 시도)를 다는 effect가 다시 돌지 않았다(`reopen`이 같은 `today` 객체를 유지해 의존성이 안 바뀐다). 그래서 다시 정한 뒤 다른 화면이 마치면 409 `DAY_FINISHED`가 나도 토스트도 이동도 없이 화면이 멈추고, 이후 저장이 조용히 버려졌다. 방금 연 직후의 같은 409는 정상이라 mock 확인에서는 보이지 않았다. ui-design에서 `saverEpoch`(저장 줄을 만들 때마다 올려 effect 의존성에 넣는다)로 고치고, 409·400·503 시험 셋과 mock 장면 `reopen-conflict`를 더했다. 옛 코드에서는 이 시험과 장면이 실패한다. 고친 뒤 실제 BE의 `real-day-finished`가 통과한다.
+
+**기록만 하고 고치지 않은 것(D3 Minor)**
+
+- Minor 1: 쌓인 저장이 있을 때 서버가 거절(400)하면 되돌아가는 단계가 정확하지 않을 수 있다(D3 최종 리뷰의 기록, 동작은 막히지 않는다).
+- Minor 7: 완료 확인 시트가 완료마다 R1(`/today`)을 새로 읽는다.
+- Minor 8: 날짜가 바뀐 뒤 받은 새 날 R1을 옛 키에 둔다.
+
+**리뷰가 남긴 작은 것**
+
+- 검색으로 더한 할 일의 예상 시간 기억은 메모리에만 있다(모듈 안의 지도, 정리하지 않는다). 충돌 뒤 다시 읽기와 같은 화면 안의 이어 하기는 덮지만, 페이지를 완전히 새로 고치거나 새 탭에서 이어 하면 그 할 일은 다시 60분이 기본이다(후보에 든 할 일은 서버 값을 쓴다).
+- 하네스의 환경 허용(서비스 워커 등록 실패, 취소된 요청의 `Network Error`)은 모든 단계에 적용돼 그 오류가 조용한 단계에서도 가려진다. 하네스는 fixture가 만든 id(할 일 1·2, 일정 1)를 적어 둔다. fixture 데이터가 바뀌면 조용히 어긋난다.
+- 45분 단언은 검색한 할 일의 분 단계를 지났을 때만 도는데, 이제 그 단계를 지났는지 단계 끝에서 확인한다.
+
+**확인하지 않았다**(통과로 쓰지 않는다. 유지관리자에게 BE 운영 반영 뒤 확인을 요청한다)
+
+- 실제 한글 입력기(조합 중 Enter는 `isComposing` 이벤트로만 시험했다).
+- 실제 폰의 손가락 누름과 시트(뷰포트 390x800의 Chromium만 봤다).
+- 핀잇 앱 안: 웹뷰에서의 완료 확인 시트, 닫기의 `route`.
+- Firefox·Safari.
+- 운영 MySQL·실제 인증·SSE를 붙인 전체 앱, 운영 배포.
+- 자정을 넘긴 실제 서버(`DAY_CHANGED`는 mock으로만).
+- AI를 켠 실제 서버(D6).
+- 축하 연출의 느낌(정지 화면으로만).
+- D3 Minor 1·7·8(위, 기록만).
+
+## 구현 위치
+
+`src/features/day-opening/` 아래:
+
+- `model/`: 순수 규칙(`flow`, `answers`, `today`, `format`, `labels`, `keys`, `streak`, `warmup`, `consent`, `saveQueue`, `planFocus`).
+- `api/`: `dayOpeningApi.ts`(R1~R6·동의, 저장 오류 분류 `classifySaveError`), `dayOpeningQuery.ts`.
+- `hooks/`: `useDayOpeningFlow`(흐름·저장·다시 정하기), `dayOpeningSaver`, `useDayOpeningToday`, `useSuggestions`.
+- `components/`: 흐름 단계(`steps/`), 오늘 카드, 설정 카드, 완료 확인(`CompletionCheckHost`), `CommitmentReviewSection`, `Celebration`, `FlowTopBar`, `FeedbackFooter`.
+- `pages/DayOpeningPage.tsx`, `completionCheckStore.ts`, `paths.ts`, 스타일.
+- mock 둘: `src/mocks/dayOpening.ts`(와 `dayOpeningRecords.ts`), 하루 계획의 고른 일은 `src/mocks/planner.ts`.
+- 시험: `tests/day-opening-*.test.mjs`(answers, api, flow, flow-hook, format, mocks, plan-mocks, review-section, save, saver, small, store, suggestions, today)와 `tests/native-shell.test.mjs`.
+- 브라우저 확인: `qa/day-opening/`(mock), `qa/day-opening-real/`(실제 BE, FE에만).
+
