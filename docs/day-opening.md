@@ -2,7 +2,7 @@
 
 2026-11-28 기능 변경 문서다. 회원이 아침에 오늘 할 일을 고르고, 각각 "하면 뭐가 좋아지나"와 "다 했다고 말하려면 무엇이 끝나야 하나"를 적고, 분을 정한 뒤 시작하는 흐름(`/app/day-opening`)과 그 둘레(오늘 카드, 자동 열기, 완료 확인 시트, 통계 다짐 회고)를 설명한다. 화면은 ui-design에서 만들었고 이 저장소로 옮겼다.
 
-**병합 조건.** `master`에 병합하면 Vercel이 바로 배포한다. 오늘 화면의 카드는 모든 회원에게 늘 보이므로, BE의 `/v2/day-openings`(D1·D2)가 운영에 반영되기 전에 나가면 모든 회원의 오늘 화면에 R1 404로 `하루 열기를 불러오지 못했어요.`가 보인다. 배포 순서는 BE D1·D2 운영 반영, 그다음 FE 병합이다(ADR §9). 이 문서의 "확인했다"는 mock과 로컬 BE fixture까지다. 운영 배포 상태가 아니다.
+**병합 조건.** `master`에 병합하면 Vercel이 바로 배포한다. 오늘 화면의 카드는 모든 회원에게 늘 보이므로, BE의 `/v2/day-openings`(D1·D2)가 운영에 반영되기 전에 나가면 모든 회원의 오늘 화면에 R1 404로 `하루 열기를 불러오지 못했어요.`가 보인다. 배포 순서는 BE D1·D2 운영 반영, 그다음 FE 병합이다(ADR §9). 또 유지관리자가 ui-design 화면을 확인(ADR-0038 D3 칸)한 뒤에 병합한다. 병합하면 자동 열기가 기본 켜짐인 채로 모든 회원에게 이 흐름이 나가므로, D4는 이 확인 전에 브랜치로만 진행했다. 이 문서의 "확인했다"는 mock과 로컬 BE fixture까지다. 운영 배포 상태가 아니다.
 
 - 화면 기준: [D3 계획](https://github.com/Pinit-Scheduler/pinit-docs/blob/main/docs/superpowers/plans/2026-11-28-day-opening-d3-ui-design.md)의 "이 계획이 정한 것" 표. 시안과 확인 기록은 `pinit-ui-design`.
 - API 기준: `pinit-monolith`의 ADR-0038과 `/v2/day-openings…` 구현(아래 "계약 대조").
@@ -30,7 +30,7 @@
   - `VERSION_CONFLICT`, `DAY_FINISHED`: 서버 문구를 토스트로 한 번 알리고 최신 기록으로 다시 세운다. 저절로 다시 보내지 않는다. 사람이 다시 누르면 새 version으로 보낸다.
   - `DAY_CHANGED`: 새 날로 다시 시작한다.
   - `MEMBER_WITHDRAWN`: 잃은 저장(서버 문구와 다시 시도)으로 둔다(D3 계획).
-  - `CONSENT_OUTDATED`: AI 동의 요청에서만 나온다. 동의 안내가 옛 버전이라는 뜻이다(`isConsentOutdated`).
+  - `CONSENT_OUTDATED`: AI 동의 요청에서만 나온다. 동의 안내가 옛 버전이라는 뜻이다(`isConsentOutdated`). 화면은 서버 문구를 안내 토스트로 한 번 보이고, 동의를 기록하지 않은 채 흐름을 이어 간다. 새 안내를 다시 보이지는 않는다. 그 밖의 동의 실패(`MEMBER_WITHDRAWN` 포함)는 조용히 넘기고 흐름을 이어 간다. FE와 BE의 안내 버전이 둘 다 "1"인 동안은 나오지 않는다.
 - 400은 그 단계로 돌아가 서버 문구를 아래에 보인다. 500·503 같은 응답을 잃은 저장은 위 막대 아래에 `저장하지 못했어요` 줄과 `다시 시도`를 보이고, 다시 시도가 받은 409는 위 처리를 따른다.
 - 다시 정하기(R4b) 뒤에도 같은 저장 처리가 살아 있어야 한다. 실제 BE 확인에서 이 처리가 죽는 버그를 찾아 고쳤다(아래 "검증한 것").
 
@@ -69,7 +69,7 @@ TS 타입(`src/features/day-opening/api/dayOpeningApi.ts`), mock(`src/mocks/dayO
 | R2 응답 `DayOpeningVersionResponse` | `{version}` | 135 | `saveToday` | 같음 |
 | R3 `DayOpeningSuggestionResponse` (`dto/DayOpeningSuggestionResponse.java:9`) | `{source, items[{taskId, impacts, doneConditions}]}` | `SuggestionsResponse` 95 | `suggest` | 같음. `NONE`이어도 고를 수 있는 할 일마다 빈 배열 항목이 온다(`DayOpeningSuggestionService.fallback`). 할 일이 하나도 안 남았을 때만 `items: []`다. mock도 같다 |
 | R4 `DayOpeningFinishResponse` (`dto/DayOpeningFinishResponse.java:6`) | `{version, streak}` | 141 | `finishOrReopen` | 같음 |
-| R6 `DayOpeningRangeResponse` (`dto/DayOpeningRangeResponse.java:8`) | `{from, to, openings}` | 151 | `readRange` | 같음. TS 151 위의 주석 "D1이 확정할 가정"은 이제 확정된 사실이라 낡았다(동작과 무관, 남긴 차이 4) |
+| R6 `DayOpeningRangeResponse` (`dto/DayOpeningRangeResponse.java:8`) | `{from, to, openings}` | 151 | `readRange` | 같음. 주석도 "같음을 확인했다(D4)"로 고쳤다 |
 | 동의 응답 `DayOpeningConsentResponse` | `{disclosureVersion, consentedAt}` | 157 | `saveConsent` | 같음 |
 
 Jackson 설정에 null 생략이 없다(`NON_NULL`은 `LoginResponse`·`SplitContextJson`에만 있다). null 필드는 키가 그대로 온다.
@@ -126,7 +126,7 @@ BE에 `commitments`가 없다(`modules` 전체에서 검색해 0건). `WeeklyCom
 1. `MEMBER_WITHDRAWN`은 D3 계획대로 `lost`(잃은 저장)로 분류한다. mock은 `setWithdrawn`을 켜야만 낸다.
 2. mock은 BE의 Jackson 형 변환을 모두 흉내 내지 않는다. 날짜·정수·불리언·`AnswerSource`처럼 화면이 보내는 종류만 가린다.
 3. mock R6 `actualMinutes`는 "그날 완료 + 내 일정의 경과 분"으로 BE와 같게 계산하지만, 주간 리뷰 `commitments`의 실제 시간(`weeklyActualMinutes`)은 D5 규칙과 별개다.
-4. `dayOpeningApi.ts`의 R6 주석("응답 모양은 D1이 확정할 가정")이 낡았다. 모양이 맞다고 확인됐다. 주석만이라 D4에서 ui-design에 되돌리지 않고, 다음에 그 파일을 고칠 때 함께 바꾼다.
+4. `dayOpeningApi.ts`의 R6 주석("응답 모양은 D1이 확정할 가정")은 모양을 확인한 뒤 D4에서 고쳤다(ui-design 2ea54d2, FE a5d2f15).
 5. mock 하루 계획 응답은 `calibrationApplied`와 블록의 `baseDuration`·`calibrationFactor`·`factorSource`를 싣지 않는다(BE `DayPlanResponse`에는 있다). TS는 `calibrationApplied?`가 선택이라 화면은 보정 안내를 띄우지 않을 뿐 깨지지 않는다. 하루 열기 이전부터 있던 mock이고 고른 일 길과 무관하다.
 6. mock R1의 `defaultMinutes`는 오늘 행의 항목도 "가장 최근 기록"에 센다. BE는 `findLatestPlannedMinutes`가 그 할 일의 가장 최근 날짜 항목을 쓰며 오늘 행도 같은 표라 같게 동작한다.
 7. mock `warmup.choices`는 섞지 않고 BE는 회원·날짜로 섞는다(`WarmupQuestions`). `answerIndex`로 채점하므로 화면은 같다.
@@ -160,7 +160,7 @@ node qa/day-opening/local.mjs
 
 - BE: `782920d`(읽기 전용, 소스를 바꾸지 않았다). 뷰포트마다 fixture를 새로 띄웠다.
 - 장면: 첫 열기 자동 열기, 고르기(검색의 `status=OPEN`)·왜(R3 `NONE`)·400 `rejected`·`close-resume`·409 `conflict`·503 `save-lost`·마무리(R4)·첫 순서 시작·하루 계획 적용·`TODAY_SHARE`·`COMPLETION` 결과(R5)·다시 정하기(R4b)·다른 화면이 마친 뒤의 409 `DAY_FINISHED`·주간 리뷰에 다짐 회고가 없음·응답 키 모음 대조(R1~R6, 동의의 `CONSENT_OUTDATED`).
-- 결과: 마지막 실행에서 desktop·mobile 모두 `day-opening real QA: 모든 단계 통과`(25줄 `ok`), `fallbacks`·`escaped` 비어 있음.
+- 결과: 마지막 실행에서 desktop·mobile 모두 `day-opening real QA: 모든 단계 통과`(`sawSearched` 단언을 더한 69ed8ee 이후 하네스로 mobile을 새 fixture에서 다시 돌려 통과를 확인했다)(25줄 `ok`), `fallbacks`·`escaped` 비어 있음.
 
 실제 BE로 보지 않은 것(fixture가 보여 줄 수 없다): 자정(`DAY_CHANGED` 화면), AI 동의·AI 선택지(스위치가 꺼져 `available:false`), `MEMBER_WITHDRAWN`, 다짐 회고 화면(`commitments` 없음). 이들은 mock 장면과 "계약 대조"로만 본다.
 
@@ -204,7 +204,7 @@ for d in src public tests qa; do
 done
 ```
 
-출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v45`, `public/sw.js`와 `constants.js`)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값(v44)보다 크다(`tests/service-worker-cache-version.test.mjs`).
+출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v45`, `public/sw.js`와 `constants.js`)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값(v44)보다 크다(`tests/service-worker-cache-version.test.mjs`는 두 파일이 서로 같은지만 본다. master의 v44보다 큰지는 master와 직접 견줘 확인했다).
 
 ## 검증한 것과 하지 않은 것
 
