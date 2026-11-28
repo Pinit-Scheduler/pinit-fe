@@ -437,13 +437,16 @@ try {
     assert.equal(await toastCount(message), 1, '토스트는 한 번')
   }, { errors: [/status of 409/, /API Error.*409/, /status: 409/] })
 
+  let sawSearched = false
   const answerRemaining = async () => {
     for (let guard = 0; guard < 60; guard += 1) {
       const title = await heading().textContent()
       if (title === '오늘 이 일에 몇 분 쓸까요?') {
         // 검색으로 더한 할 일은 충돌 뒤 다시 읽어도 예상 시간(45분)을 미리 고른다.
-        if ((await card().locator('.day-opening__taskline b').textContent()) === personalA.title)
+        if ((await card().locator('.day-opening__taskline b').textContent()) === personalA.title) {
+          sawSearched = true
           assert.equal((await card().locator('button.day-opening__opt[aria-pressed="true"]').textContent()).trim(), '45분', '검색한 할 일의 예상 시간')
+        }
         await pressCta('확인')
         const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
         if (await keep.count()) await keep.click()
@@ -490,6 +493,7 @@ try {
   await step('real-answers', async () => {
     const title = await answerRemaining()
     assert.equal(title, '오늘 시간 안에 들어와요')
+    assert.ok(sawSearched, '검색한 할 일의 분 단계를 지나지 않았다')
   }, { dark: false })
   await step('real-budget', async () => {
     const latest = await readToday(MAIN)
