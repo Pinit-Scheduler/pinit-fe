@@ -441,9 +441,9 @@ try {
     for (let guard = 0; guard < 60; guard += 1) {
       const title = await heading().textContent()
       if (title === '오늘 이 일에 몇 분 쓸까요?') {
-        // 저장 뒤 다시 읽어 이어 간 기록은 검색으로 더한 할 일의 예상 시간(45분)을 몰라 60분을 미리 고른다(README "알려진 것"). 예상한 45분을 고른다.
+        // 검색으로 더한 할 일은 충돌 뒤 다시 읽어도 예상 시간(45분)을 미리 고른다.
         if ((await card().locator('.day-opening__taskline b').textContent()) === personalA.title)
-          await card().locator('button.day-opening__opt', { hasText: /^45분$/ }).click()
+          assert.equal((await card().locator('button.day-opening__opt[aria-pressed="true"]').textContent()).trim(), '45분', '검색한 할 일의 예상 시간')
         await pressCta('확인')
         const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
         if (await keep.count()) await keep.click()
