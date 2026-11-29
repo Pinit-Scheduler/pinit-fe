@@ -184,18 +184,20 @@ D4에서 ui-design을 먼저 고쳐 옮긴 것: 다짐 회고는 `commitments`�
 
 BE head `808daee`, FE head 기준으로 실제 BE(`replanBrowserFixture`, 뷰포트마다 새 fixture)에 `qa/day-opening-real/local.mjs`를 돌렸다. desktop 25단계, mobile 25단계가 모두 통과했고 마지막 줄은 `day-opening real QA: 모든 단계 통과`다.
 
+최종 리뷰 반영 뒤(BE head `6da05d9`) 하네스의 `expectedCommitments`도 같은 1분 규칙(실제 분이 1 이상이고 예상 분이 있을 때만 두 합에 더한다)으로 고치고, `real-review`가 R6 항목에 `actualMinutes: 0`이 없음을 본다. 뷰포트마다 새 fixture로 다시 돌려 desktop 25단계·mobile 25단계가 모두 통과했다(`fallbacks`·`escaped` 비어 있음). 화면의 다짐 회고는 `하루를 연 날 1/7일`, `가장 긴 연속 1일`, `다짐한 일 4개`, 다 됐어요 1·일부만 1·못 했어요 0·확인 안 함 2, `미룬 일 0개`, `실제 시간 모름 4개`, 지키지 못한 다짐 1개다.
+
 | 무엇 | 결과 |
 |---|---|
 | 완료 확인 시트(세 경로)·`오늘 몫 끝냈어요` | D3가 만들고 D4가 옮겼다. D1의 R1·R5만 쓴다. 실제 BE로 확인했다(`real-today-share`·`real-complete`). 새로 만든 것 없음 |
 | 통계 "다짐 회고" | 실제 BE의 주간 리뷰가 `commitments`를 준다. `real-review`가 열두 이름·`misses` 다섯 이름을 견주고, R6으로 따로 센 값과 같음을 확인했다. 화면은 제목 `다짐 회고`, 첫 줄 `하루를 연 날 N/7일`, 결과별 띠의 수가 맞다. 390px에서 놓친 일 목록의 글이 넘치지 않는다. mock 화면과 다른 것은 숫자·제목뿐이다. FE 타입·화면·mock 변경 없음 |
-| `commitments`의 실제 시간 | BE가 R6 규칙(그날 완료 + 연결 일정)으로 센다. FE는 받은 값을 그린다. 본 값: 실제 시간을 아는 항목 2개(예상 1시간, 실제 0분), 모름 2개. fixture의 고정 시계라 경과가 0분이다 |
+| `commitments`의 실제 시간 | BE가 R6 규칙(그날 완료 + 연결 일정을 1분 이상 실행, ADR §7·D5-R2)으로 센다. FE는 받은 값을 그린다. 처음 실행에서는 실제 시간을 아는 항목 2개(예상 1시간, 실제 0분), 모름 2개였다. 고정 시계 탓이 아니라 BE가 한 번도 돌리지 않은 연결 일정(체크박스로 완료)을 "실제 0분"으로 센 것이었다(D5 최종 리뷰 I1). BE가 1분 미만을 모름(`null`)으로 고친 뒤(`14b2b59`) 본 값: 실제 시간을 아는 항목 0개, 모름 4개(`실제 시간 모름 4개`). fixture의 시계가 고정이라 이 흐름에서 일정이 1분 이상 도는 일은 없다 |
 | MCP `weekly_review` 확장, `list_day_openings`, `PinitMcpEndToEndTest` | BE만 했다(BE 기록 `docs/day-opening/evidence/d5-review-mcp.md`) |
 | R6(`GET /v2/day-openings`) | 화면은 쓰지 않는다. `real-review`가 하네스에서 직접 불러 `commitments`를 따로 세는 데 쓴다 |
 | AI 동의 카드·AI 선택지 | mock으로만 확인. 실제 BE는 스위치가 꺼져 `available:false`라 카드가 나오지 않는다. D6(스위치 켜기)에서 실제 서버로 확인 |
 
-실제 BE로 보지 않은 것: 여러 날에 걸친 기록(fixture는 오늘 하루뿐이라 `하루를 연 날`은 1/7, 가장 긴 연속은 1), 실제 시간이 0분보다 큰 항목, 미룬 항목이 있는 주(`deferred` 0). 이 값들은 BE의 단위 시험과 mock 장면이 본다.
+실제 BE로 보지 않은 것: 여러 날에 걸친 기록(fixture는 오늘 하루뿐이라 `하루를 연 날`은 1/7, 가장 긴 연속은 1), 실제 시간을 아는 항목(1분 이상 돈 일정. 시계가 고정이다), 미룬 항목이 있는 주(`deferred` 0). 이 값들은 BE의 단위 시험과 mock 장면이 본다.
 
-배포 차례는 ADR §9(D4 FE 뒤 D5 BE)다. 차례를 바꾸면 `list_day_openings`에 스위치를 더할지 정한다. ADR의 D5 칸은 유지관리자가 체크한다.
+배포 차례는 ADR §9(D4 FE 뒤 D5 BE)다. 차례와 상관없이 `list_day_openings`에 스위치는 필요 없다(D5-R3): D5 BE가 먼저 나가도 기록이 없으니 도구는 빈 목록을 주고 `commitments`는 모두 0이며, FE는 `commitments?`를 선택으로 다룬다. ADR의 D5 칸은 유지관리자가 체크한다.
 
 ## 두 저장소를 같게 두는 방법
 
