@@ -50,7 +50,7 @@ fixture가 보여 줄 수 없는 것은 mock 장면(`qa/day-opening/local.mjs`�
 - 자정(`DAY_CHANGED` 화면): 시계가 고정이다.
 - AI 동의 카드·AI 선택지·`CONSENT_OUTDATED`: AI 스위치가 꺼져 있고 키가 없다(`suggestions.available: false`). `CONSENT_OUTDATED`는 키 모음만 직접 불러 견준다.
 - `MEMBER_WITHDRAWN`: 탈퇴 표시를 쓰는 fixture 경로가 없다.
-- 다짐 회고의 여러 날·미룬 항목·실제 시간이 있는 값: fixture는 하루뿐이고 시계가 고정이라 경과가 0분이다. 센 값의 규칙은 `real-review`가 R6 응답과 견주지만 이 한 날의 값만 본다(순수 함수 `expectedCommitments`는 여러 날도 세도록 썼으나 여러 날 입력으로는 돌려 보지 않았다).
+- 다짐 회고의 여러 날·미룬 항목·실제 시간을 아는 값: fixture는 하루뿐이고 시계가 고정이라 이 흐름의 일정은 1분 이상 돌지 않는다. BE는 1분 미만이면 실제 시간을 모름(`null`)으로 둔다(ADR §7, D5-R2). 하네스의 `expectedCommitments`도 같은 규칙이고, `real-review`는 R6 항목에 `actualMinutes: 0`이 없음을 본다. 센 값의 규칙은 `real-review`가 R6 응답과 견주지만 이 한 날의 값만 본다(순수 함수 `expectedCommitments`는 여러 날도 세도록 썼으나 여러 날 입력으로는 돌려 보지 않았다).
 - 인증·알림·SSE·온보딩: 화면 표시용 대역이다(합성한 앱 전체의 인증 E2E가 아니다).
 
 ## 운영 주소에는 쓰지 않는다

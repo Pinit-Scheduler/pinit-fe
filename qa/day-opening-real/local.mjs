@@ -277,7 +277,8 @@ const expectedCommitments = (openings, weekStart) => {
       else if (item.outcome === 'PARTLY') result.partly += 1
       else if (item.outcome === 'NOT_MET') result.notMet += 1
       else result.unknown += 1
-      if (item.actualMinutes !== null && item.plannedMinutes !== null) {
+      // ADR §7(D5-R2): 실제 시간은 그날 완료하고 연결 일정을 1분 이상 돌린 것만 안다. 0분은 모름이다.
+      if (item.actualMinutes !== null && item.actualMinutes >= 1 && item.plannedMinutes !== null) {
         result.actualMinutes += item.actualMinutes
         result.plannedMinutes += item.plannedMinutes
       } else result.actualUnknown += 1
@@ -718,6 +719,8 @@ try {
     assert.match(weekStart, /^\d{4}-\d{2}-\d{2}$/)
     const range = await direct(MAIN, 'GET', '/v2/day-openings', undefined, { from: weekStart, to: shiftDate(weekStart, 6) })
     assert.equal(range.status, 200, JSON.stringify(range.json))
+    for (const day of range.json.openings)
+      for (const item of day.items) assert.notEqual(item.actualMinutes, 0, `R6 ${day.date} ${item.taskTitle}: 돌리지 않은 일정은 0분이 아니라 null`)
     assert.deepEqual(commitments, expectedCommitments(range.json.openings, weekStart))
     assert.ok(commitments.openedDays >= 1, '오늘 마친 하루가 센다')
     await page.locator('.weekly-review:not([aria-busy="true"])').waitFor()
