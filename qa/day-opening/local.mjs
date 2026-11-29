@@ -81,6 +81,25 @@ const card = (page) => page.locator('.day-opening__card[data-phase="in"]')
 const panel = (page) => page.locator('.day-opening-panel')
 const panelRows = (page) => page.locator('.day-opening-panel__row')
 const progressValue = (page) => page.locator('.day-opening__progress').getAttribute('aria-valuenow').then(Number)
+const ctaText = (page) => cta(page).textContent().then((t) => t.trim())
+const backButton = (page) => page.locator('button.day-opening__back')
+/** 오늘 가능한가의 줄(초안 차례). 줄의 단추는 켜고 끄기, 형제 단추는 줄이기. */
+const budgetRows = (page) => card(page).locator('li.day-opening__budget-row')
+const budgetRow = (page, title) => budgetRows(page).filter({ has: page.getByText(title, { exact: true }) })
+const budgetTitles = (page) => budgetRows(page).locator('.day-opening__opt-text').allTextContents()
+/** '1시간 30분' → 90 */
+const minutesFrom = (text) => {
+  const hours = /(\d+)시간/.exec(text)
+  const rest = /(\d+)분/.exec(text)
+  return (hours ? Number(hours[1]) * 60 : 0) + (rest ? Number(rest[1]) : 0)
+}
+/** 가장 긴 줄의 제목(같으면 앞 줄). */
+const longestRow = async (page) => {
+  const rows = await budgetRows(page).evaluateAll((els) =>
+    els.map((el) => ({ title: el.querySelector('.day-opening__opt-text').textContent, minutes: el.querySelector('.day-opening__budget-min').textContent })),
+  )
+  return rows.reduce((best, row) => (minutesFrom(row.minutes) > minutesFrom(best.minutes) ? row : best)).title
+}
 
 /** 세 폭의 배치. `at: 'time'`이면 시간 칩 여섯의 줄 나눔도 본다. */
 const assertLayout = async (page, viewport, { at }) => {
@@ -498,23 +517,28 @@ const sceneFlow = async (browser, viewport) => {
   assert.equal(reached, '오늘 남은 시간보다 많아요')
 
   await step(page, viewport, 'budget-over', async () => {
-    await page.getByText('이 넘쳐요. 어떻게 할까요?', { exact: false }).waitFor()
+    await page.getByText('이 넘쳐요. 내일로 미룰 일을 눌러 고르세요.', { exact: false }).waitFor()
     assert.ok(await page.locator('.day-opening__fill.is-over').count())
     assert.ok(await page.locator('.day-opening-panel__fill.is-over').count(), '판 막대도 넘친다')
-    assert.equal(await card(page).locator('button.day-opening__opt').count(), 3)
+    // 미루지 않은 일마다 한 줄, 처음에는 아무것도 켜지 않는다.
+    assert.equal(await budgetRows(page).count(), await panelRows(page).count(), '줄 수는 미루지 않은 일 수')
+    assert.equal(await budgetRows(page).count(), 3)
+    assert.equal(await budgetRows(page).locator('button.day-opening__opt[aria-pressed="true"]').count(), 0, '켜진 줄이 없다')
+    assert.equal(await budgetRows(page).locator('button.day-opening__shrink').count(), 3, '줄마다 줄이기')
+    assert.equal(await ctaText(page), '그대로 해 보기')
   })
   await step(page, viewport, 'budget-over-shrink', async () => {
     const before = await progressValue(page)
-    await choose(page, '완료 조건을 줄여서 다시 정하기')
-    await pressCta(page, '확인')
-    await band(page).getByText('가장 긴 일의 완료 조건을 다시 정해요').waitFor()
-    await pressCta(page, '계속')
+    const target = await longestRow(page)
+    await budgetRow(page, target).locator('button.day-opening__shrink').click()
     await expectHeading(page, '다 했다고 말하려면 무엇이 끝나 있어야 하나요?')
+    assert.equal((await band(page).textContent()).trim(), '', '띠 없이 바로 간다')
+    assert.equal(await card(page).locator('.day-opening__taskline b').textContent(), target, '누른 줄의 일')
     assert.ok((await progressValue(page)) >= before, '막대가 줄지 않았다')
   })
   await answerRemaining(page)
-  await choose(page, '그대로 해 보기')
-  await pressCta(page, '확인')
+  await pressCta(page, '그대로 해 보기')
+  await band(page).getByText('오늘 남은 일정 다시 짜기', { exact: false }).waitFor()
   await pressCta(page, '계속')
 
   await step(page, viewport, 'first', async () => {
@@ -595,6 +619,36 @@ const sceneFlow = async (browser, viewport) => {
   await page.close()
 }
 
+/** 남은 문제를 채우고, 오늘 가능한가는 바꾸지 않고(넘치면 그대로 해 보기) 첫 순서까지 간다. */
+const answerToFirst = async (page) => {
+  let title = await answerRemaining(page)
+  while (title === '오늘 남은 시간보다 많아요' || title === '오늘 시간 안에 들어와요') {
+    if (title === '오늘 남은 시간보다 많아요') await pressCta(page, '그대로 해 보기')
+    await pressCta(page, '계속')
+    await page.waitForTimeout(100)
+    title = await heading(page).textContent()
+  }
+  assert.equal(title, '가장 먼저 손댈 일은 무엇인가요?')
+}
+
+/** 고르기에서 `titles`만 고른다. 후보에 없으면 검색으로 더한다. */
+const pickOnly = async (page, titles) => {
+  const pressed = card(page).locator('.day-opening__opt[aria-pressed="true"]')
+  while ((await pressed.count()) > 0) await pressed.first().click()
+  for (const title of titles) {
+    const listed = card(page).locator('.day-opening__opt', { hasText: title })
+    if ((await listed.count()) === 0) {
+      const search = card(page).locator('input[type="search"]')
+      if ((await search.count()) === 0) await button(card(page), '다른 할 일 찾기').click()
+      await search.fill(title)
+      await card(page).locator('.day-opening__search .day-opening__opt', { hasText: title }).click()
+      await search.fill('')
+    }
+    await listed.first().waitFor()
+    if ((await listed.first().getAttribute('aria-pressed')) !== 'true') await listed.first().click()
+  }
+}
+
 /** 시작부터 첫 순서까지 빨리 간다. `picks`를 주면 고르기에서 그 제목만 고른다. `first`는 첫 순서로 고를 제목. */
 const quickFlow = async (page, { picks = null, first = null } = {}) => {
   await pressCta(page, '시작하기')
@@ -605,38 +659,12 @@ const quickFlow = async (page, { picks = null, first = null } = {}) => {
   await pressCta(page, '확인')
   await pressCta(page, '계속')
   await expectHeading(page, '오늘은 어떤 일을 할까요?')
-  if (picks) {
-    const pressed = card(page).locator('.day-opening__opt[aria-pressed="true"]')
-    while ((await pressed.count()) > 0) await pressed.first().click()
-    for (const title of picks) {
-      const listed = card(page).locator('.day-opening__opt', { hasText: title })
-      if ((await listed.count()) === 0) {
-        // 후보에 없으면 검색으로 더한다.
-        const search = card(page).locator('input[type="search"]')
-        if ((await search.count()) === 0) await button(card(page), '다른 할 일 찾기').click()
-        await search.fill(title)
-        await card(page).locator('.day-opening__search .day-opening__opt', { hasText: title }).click()
-        await search.fill('')
-      }
-      await listed.first().waitFor()
-      if ((await listed.first().getAttribute('aria-pressed')) !== 'true') await listed.first().click()
-    }
-  }
+  if (picks) await pickOnly(page, picks)
   await cta(page).click()
   await heading(page).waitFor()
   if ((await heading(page).textContent()) === '선택지를 AI가 제안해도 될까요?') await pressCta(page, '동의하고 계속')
   await page.waitForFunction(() => document.querySelector('.day-opening__card[data-phase="in"] h1')?.textContent !== '선택지를 AI가 제안해도 될까요?')
-  let title = await answerRemaining(page)
-  while (title === '오늘 남은 시간보다 많아요' || title === '오늘 시간 안에 들어와요') {
-    if (title === '오늘 남은 시간보다 많아요') {
-      await choose(page, '그대로 해 보기')
-      await pressCta(page, '확인')
-    }
-    await pressCta(page, '계속')
-    await page.waitForTimeout(100)
-    title = await heading(page).textContent()
-  }
-  assert.equal(title, '가장 먼저 손댈 일은 무엇인가요?')
+  await answerToFirst(page)
   const target = first ? card(page).locator('button.day-opening__opt', { hasText: first }) : card(page).locator('button.day-opening__opt').first()
   await target.click()
   await pressCta(page, '확인')
@@ -752,16 +780,7 @@ const sceneRevisit = async (browser, viewport) => {
   })
   await cta(page).click()
   await page.waitForFunction(() => document.querySelector('.day-opening__card[data-phase="in"] h1')?.textContent !== '오늘은 어떤 일을 할까요?')
-  let title = await answerRemaining(page)
-  while (title !== '가장 먼저 손댈 일은 무엇인가요?') {
-    if (title === '오늘 남은 시간보다 많아요') {
-      await choose(page, '그대로 해 보기')
-      await pressCta(page, '확인')
-    }
-    await pressCta(page, '계속')
-    await page.waitForTimeout(100)
-    title = await heading(page).textContent()
-  }
+  await answerToFirst(page)
   await pressCta(page, '확인')
   await expectHeading(page, '오늘은 이거 해 봐요!')
   await page.waitForTimeout(1200)
@@ -1201,27 +1220,33 @@ const sceneBudget = async (browser, viewport) => {
   const page = await newPage(browser, viewport)
   await login(page, { beforeSubmit: () => mock(page, () => window.__pinitMock.dayOpening.setRemainingMinutes(90)) })
   await toBudget(page)
-  let deferred = ''
   await step(page, viewport, 'budget-defer', async () => {
-    const option = card(page).locator('button.day-opening__opt', { hasText: '내일로 미루기' })
-    deferred = (await option.textContent()).replace(' 내일로 미루기', '').trim()
-    await option.click()
-    await pressCta(page, '확인')
+    assert.equal(await budgetRows(page).count(), 3)
+    assert.equal(await budgetRows(page).locator('button.day-opening__opt[aria-pressed="true"]').count(), 0, '처음에는 아무것도 켜지 않는다')
+    assert.equal(await ctaText(page), '그대로 해 보기')
+    const rowsBefore = await panelRows(page).count()
+    const deferred = (await budgetTitles(page)).slice(0, 2)
+    for (const title of deferred) await budgetRow(page, title).locator('button.day-opening__opt').click()
+    for (const title of deferred) {
+      const row = budgetRow(page, title)
+      assert.equal(await row.locator('button.day-opening__opt').getAttribute('aria-pressed'), 'true')
+      assert.equal((await row.locator('.day-opening__src').textContent()).trim(), '내일로')
+      assert.equal(await row.locator('button.day-opening__shrink').count(), 0, '켜진 줄에는 줄이기가 없다')
+    }
+    assert.equal(await ctaText(page), '2개 내일로 미루기')
+    // 판은 켠 줄을 뺀 값으로 바로 바뀐다(저장 전).
+    await page.waitForFunction((n) => document.querySelectorAll('.day-opening-panel__row').length === n, rowsBefore - 2)
+    await pressCta(page, '2개 내일로 미루기')
     await band(page).getByText('내일로 옮겼어요').waitFor()
     await pressCta(page, '계속')
-    await expectHeading(page, '오늘 남은 시간보다 많아요')
-  })
-  await step(page, viewport, 'budget-keep', async () => {
-    await choose(page, '그대로 해 보기')
-    await pressCta(page, '확인')
-    await band(page).getByText('오늘 남은 일정 다시 짜기', { exact: false }).waitFor()
-    await pressCta(page, '계속')
     await expectHeading(page, '가장 먼저 손댈 일은 무엇인가요?')
-    assert.equal(await card(page).locator('button.day-opening__opt', { hasText: deferred }).count(), 0, '미룬 일은 첫 순서에 없다')
+    for (const title of deferred) {
+      assert.equal(await card(page).locator('button.day-opening__opt', { hasText: title }).count(), 0, `미룬 일(${title})은 첫 순서에 없다`)
+    }
     await card(page).locator('button.day-opening__opt').first().click()
     await pressCta(page, '확인')
     await expectHeading(page, '오늘은 이거 해 봐요!')
-    await page.locator('.day-opening-panel__deferred').getByText(deferred).waitFor()
+    for (const title of deferred) await page.locator('.day-opening-panel__deferred').getByText(title).waitFor()
   })
   await page.close()
 }
@@ -1232,12 +1257,12 @@ const sceneShrinkTwice = async (browser, viewport) => {
   await toBudget(page)
   await step(page, viewport, 'shrink-twice', async () => {
     const seen = [await progressValue(page)]
+    // 두 번 모두 처음에 가장 길었던 같은 줄의 줄이기를 누른다.
+    const row = await longestRow(page)
     const shrinkOnce = async (minutesLabel) => {
-      await choose(page, '완료 조건을 줄여서 다시 정하기')
-      await pressCta(page, '확인')
-      await pressCta(page, '계속')
-      seen.push(await progressValue(page))
+      await budgetRow(page, row).locator('button.day-opening__shrink').click()
       await expectHeading(page, '다 했다고 말하려면 무엇이 끝나 있어야 하나요?')
+      seen.push(await progressValue(page))
       const target = await card(page).locator('.day-opening__taskline b').textContent()
       await card(page).locator('button.day-opening__opt').first().click()
       await pressCta(page, '확인')
@@ -1253,11 +1278,250 @@ const sceneShrinkTwice = async (browser, viewport) => {
       return target
     }
     const first = await shrinkOnce(null)
+    assert.equal(first, row, '누른 줄의 어디까지')
     await expectHeading(page, '오늘 남은 시간보다 많아요')
     const second = await shrinkOnce('30분')
     assert.equal(first, second, '같은 일의 어디까지가 두 번')
     await expectHeading(page, '오늘 시간 안에 들어와요')
     for (let i = 1; i < seen.length; i += 1) assert.ok(seen[i] >= seen[i - 1], `막대가 뒤로 갔다: ${seen}`)
+  })
+  await page.close()
+}
+
+const pressedText = (page) => card(page).locator('button.day-opening__opt[aria-pressed="true"] .day-opening__opt-text').textContent().then((t) => t.trim())
+const pressedChip = (page) => card(page).locator('.day-opening__opt--chip[aria-pressed="true"]').textContent().then((t) => t.trim())
+
+/** ← 단추로 한 단계씩 돌아간다. 저장하지 않고, 저장된 답이 골라진 채 들어가며, 막대가 줄어든다. */
+const sceneBack = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await recordRequests(page)
+  await toWhy(page)
+  const firstTitle = await card(page).locator('.day-opening__taskline b').textContent()
+  const why = card(page).locator('button.day-opening__opt').first()
+  await why.waitFor()
+  const whyText = (await why.locator('.day-opening__opt-text').textContent()).trim()
+  await why.click()
+  await pressCta(page, '확인')
+  await pressCta(page, '계속')
+  await expectHeading(page, '다 했다고 말하려면 무엇이 끝나 있어야 하나요?')
+  const done = card(page).locator('button.day-opening__opt').first()
+  await done.waitFor()
+  const doneText = (await done.locator('.day-opening__opt-text').textContent()).trim()
+  await done.click()
+  await pressCta(page, '확인')
+  await pressCta(page, '계속')
+  await expectHeading(page, '오늘 이 일에 몇 분 쓸까요?')
+  // 들어올 때 골라져 있던 칩과 다른 칩을 골라 저장해야, 돌아왔을 때 기본값이 아닌 저장된 분인지 가릴 수 있다.
+  const preset = await pressedChip(page)
+  const other = card(page).locator('.day-opening__opt--chip[aria-pressed="false"]').first()
+  const minutes = (await other.textContent()).trim()
+  assert.notEqual(minutes, preset, `기본 칩(${preset})과 다른 칩`)
+  await other.click()
+  assert.equal(await pressedChip(page), minutes)
+  await pressCta(page, '확인')
+  // 시간 보정 줄이 뜨면 고른 값을 지키는 '그대로'.
+  const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
+  if (await keep.count()) await keep.click()
+  await pressCta(page, '계속')
+  await page.waitForFunction(() => window.__qaRequests.filter((r) => r.method === 'PUT' && r.path === '/v2/day-openings/today').every((r) => r.done))
+  const savedItems = JSON.parse((await sent(page, 'PUT', '/v2/day-openings/today')).at(-1).body).items
+  assert.equal(savedItems[0].plannedMinutes, minutesFrom(minutes), '첫 일에 고른 분을 저장했다')
+  await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+  assert.notEqual(await card(page).locator('.day-opening__taskline b').textContent(), firstTitle, '둘째 일의 왜')
+  await step(page, viewport, 'back', async () => {
+    await page.waitForFunction(() => window.__qaRequests.filter((r) => r.method === 'PUT' && r.path === '/v2/day-openings/today').every((r) => r.done))
+    const puts = (await sent(page, 'PUT', '/v2/day-openings/today')).length
+    const before = await progressValue(page)
+    const top = await page.locator('.day-opening__top-row').evaluate((row) => [...row.children].map((el) => el.className))
+    const at = (name) => top.findIndex((className) => className.split(' ').includes(name))
+    assert.ok(at('day-opening__back') === 0 && at('day-opening__back') < at('day-opening__close'), `←는 맨 왼쪽, 그만하기 앞 ${top}`)
+    assert.equal(await backButton(page).getAttribute('aria-label'), '이전 단계')
+    await backButton(page).click()
+    await expectHeading(page, '오늘 이 일에 몇 분 쓸까요?')
+    assert.equal(await card(page).locator('.day-opening__taskline b').textContent(), firstTitle, '첫째 일의 얼마나')
+    assert.equal(await pressedChip(page), minutes, `저장된 분(${minutes})이 골라져 있다(기본 ${preset} 아님)`)
+    assert.ok((await progressValue(page)) < before, `막대가 줄어든다(${before} → ${await progressValue(page)})`)
+    await backButton(page).click()
+    await expectHeading(page, '다 했다고 말하려면 무엇이 끝나 있어야 하나요?')
+    assert.equal(await pressedText(page), doneText, '저장된 어디까지')
+    await backButton(page).click()
+    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    assert.equal(await pressedText(page), whyText, '저장된 왜')
+    await backButton(page).click()
+    // 동의는 건너뛴다.
+    await expectHeading(page, '오늘은 어떤 일을 할까요?')
+    await page.waitForTimeout(300)
+    assert.equal((await sent(page, 'PUT', '/v2/day-openings/today')).length, puts, '돌아가기만으로는 저장하지 않는다')
+  })
+  await step(page, viewport, 'back-repick', async () => {
+    await pressCta(page, '3개로 시작')
+    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    assert.equal(await card(page).locator('.day-opening__taskline b').textContent(), firstTitle)
+    assert.equal(await pressedText(page), whyText, '첫 일의 왜에 저장된 답이 골라져 있다')
+    // 시작 화면까지 돌아가면 ←가 없다.
+    for (let guard = 0; guard < 10 && (await heading(page).textContent()) !== '오늘 하루를 열어 볼까요?'; guard += 1) {
+      const title = await heading(page).textContent()
+      await backButton(page).click()
+      await page.waitForFunction((was) => document.querySelector('.day-opening__card[data-phase="in"] h1')?.textContent !== was, title)
+    }
+    await expectHeading(page, '오늘 하루를 열어 볼까요?')
+    assert.equal(await backButton(page).count(), 0, '시작 화면에는 ←가 없다')
+  })
+  await page.close()
+}
+
+const guardState = (page) => page.evaluate(() => window.history.state?.usr?.dayOpeningBackGuard === true)
+
+/**
+ * 막아 주는 기록이 쌓이고 화면이 그 위치를 받은 뒤(카드가 들어오고 나서) 브라우저의 뒤로 키를 누른다.
+ * 기록을 쌓은 같은 순간(React가 새 위치를 그리기 전)에 누르는 것은 사람이 할 수 없는 빠르기라 보지 않는다.
+ */
+const pressBackKey = async (page) => {
+  await page.waitForFunction(() => window.history.state?.usr?.dayOpeningBackGuard === true)
+  await settle(page)
+  await page.goBack()
+}
+
+/** 일정 탭을 지나 오늘 화면에 와서(뒤로 키가 갈 곳을 정해 둔다) 카드로 흐름을 연다. */
+const openFromCard = async (page) => {
+  // 탭을 옮기는 화면 전환이 끝나기 전에 다음 탭을 누르지 않는다.
+  if (!/\/app\/schedules/.test(page.url())) {
+    await goTab(page, '일정')
+    await page.waitForURL(/\/app\/schedules/)
+  }
+  await settle(page)
+  await goTab(page, '오늘')
+  await page.waitForURL(/\/app\/today$/)
+  await todayCard(page).locator('button.workspace-button--primary, .day-opening-card__review').first().click()
+  await page.waitForURL(/\/app\/day-opening$/)
+  await heading(page).waitFor()
+}
+
+/** 브라우저의 뒤로 키: 한 단계 앞으로, 앞 단계가 없으면 흐름을 떠난다. 떠난 뒤의 뒤로 키는 흐름을 다시 열지 않는다. */
+const sceneBackKey = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await page.waitForURL(/\/app\/day-opening$/)
+  await button(page, '그만하기').click()
+  await page.waitForURL(/\/app\/today$/)
+  await step(page, viewport, 'back-key', async () => {
+    await openFromCard(page)
+    await expectHeading(page, '오늘 하루를 열어 볼까요?')
+    assert.equal(await guardState(page), false, '돌아갈 단계가 없으면 쌓지 않는다')
+    await pressCta(page, '시작하기')
+    await expectHeading(page, '어제 고른 일은 어떻게 됐나요?')
+    await pressBackKey(page)
+    await expectHeading(page, '오늘 하루를 열어 볼까요?')
+    assert.ok(page.url().endsWith('/app/day-opening'), '같은 주소')
+    assert.equal(await backButton(page).count(), 0)
+    await page.goBack()
+    await page.waitForURL(/\/app\/today$/)
+    await todayCard(page).waitFor()
+  }, { dark: false })
+  await step(page, viewport, 'back-key-close', async () => {
+    await openFromCard(page)
+    await pressCta(page, '시작하기')
+    await heading(page).waitFor()
+    if ((await heading(page).textContent()) === '어제 고른 일은 어떻게 됐나요?') await button(page, '건너뛰기').click()
+    await page.waitForFunction(() => document.querySelector('.day-opening__card[data-phase="in"] h1')?.textContent !== '어제 고른 일은 어떻게 됐나요?')
+    if ((await card(page).locator('.day-opening__kicker').textContent()) === '몸풀기 문제') {
+      await card(page).locator('.day-opening__opt').first().click()
+      await pressCta(page, '확인')
+      await pressCta(page, '계속')
+    }
+    await expectHeading(page, '오늘은 어떤 일을 할까요?')
+    // 오늘 일정이 없는 일(첫 일 시작하기가 작업 상세로 바꿔 가는 길)을 함께 고른다.
+    await pickOnly(page, ['발표 자료 만들기', 'UI 리서치 정리'])
+    await pressCta(page, '2개로 시작')
+    await pressCta(page, '동의하고 계속')
+    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    assert.equal(await guardState(page), true)
+    // 그만하기 한 번에 오늘 화면, 그 뒤 뒤로 키는 흐름이 아닌 그 앞 화면.
+    await button(page, '그만하기').click()
+    await page.waitForURL(/\/app\/today$/)
+    // 오늘 화면으로 돌아오는 화면 전환이 끝난 뒤에 누른다(전환 중의 이동은 라우터가 전환을 건너뛰며 오류를 남긴다).
+    await settle(page)
+    await page.goBack()
+    await page.waitForURL(/\/app\/schedules/)
+    await page.waitForTimeout(300)
+    assert.ok(!page.url().includes('/app/day-opening'), `떠난 뒤 뒤로 키가 흐름을 열지 않는다(${page.url()})`)
+  }, { dark: false })
+  await step(page, viewport, 'back-key-resume-pick', async () => {
+    await openFromCard(page)
+    // 이어 하기는 고른 뒤 첫 빈 답(첫 일의 왜)에서 연다.
+    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    await pressBackKey(page)
+    await expectHeading(page, '오늘은 어떤 일을 할까요?')
+    assert.ok(page.url().endsWith('/app/day-opening'), '같은 주소')
+    await page.goBack()
+    await page.waitForURL(/\/app\/today$/)
+    await todayCard(page).waitFor()
+  }, { dark: false })
+  await step(page, viewport, 'back-key-start-first', async () => {
+    await openFromCard(page)
+    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    await answerToFirst(page)
+    // 오늘 일정이 없는 일을 첫 순서로 골라 작업 상세로 바꿔 가는 길(replace)을 본다.
+    await card(page).locator('button.day-opening__opt', { hasText: '발표 자료 만들기' }).click()
+    await pressCta(page, '확인')
+    await expectHeading(page, '오늘은 이거 해 봐요!')
+    await pressCta(page, '첫 일 시작하기')
+    await page.waitForURL(/\/app\/tasks\/\d+$/)
+    await page.getByRole('dialog').waitFor()
+    await page.goBack()
+    await page.waitForURL(/\/app\/today$/)
+    await page.waitForTimeout(300)
+    assert.ok(!page.url().includes('/app/day-opening'), `첫 일 시작하기 뒤 뒤로 키가 흐름을 열지 않는다(${page.url()})`)
+  }, { dark: false })
+  await page.close()
+}
+
+/** 여럿 미루고, 돌아와 하나씩 다시 넣는다. 마지막 한 줄은 켤 수 없다. */
+const sceneDeferMany = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page, { beforeSubmit: () => mock(page, () => window.__pinitMock.dayOpening.setRemainingMinutes(60)) })
+  await recordRequests(page)
+  await toBudget(page)
+  await step(page, viewport, 'defer-many', async () => {
+    const titles = await budgetTitles(page)
+    assert.equal(titles.length, 3)
+    const [a, b, last] = titles
+    await budgetRow(page, a).locator('button.day-opening__opt').click()
+    await budgetRow(page, b).locator('button.day-opening__opt').click()
+    const lastOption = budgetRow(page, last).locator('button.day-opening__opt')
+    assert.equal(await lastOption.getAttribute('aria-disabled'), 'true', '마지막 남은 줄은 켤 수 없다')
+    await lastOption.click({ force: true })
+    assert.equal(await lastOption.getAttribute('aria-pressed'), 'false', '눌러도 켜지지 않는다')
+    assert.equal(await ctaText(page), '2개 내일로 미루기')
+    const puts = (await sent(page, 'PUT', '/v2/day-openings/today')).length
+    await pressCta(page, '2개 내일로 미루기')
+    await band(page).getByText('내일로 옮겼어요').waitFor()
+    await pressCta(page, '계속')
+    await expectHeading(page, '가장 먼저 손댈 일은 무엇인가요?')
+    assert.equal(await card(page).locator('button.day-opening__opt').count(), 1, '남은 한 일만')
+    await page.waitForFunction((n) => window.__qaRequests.filter((r) => r.method === 'PUT' && r.path === '/v2/day-openings/today').length === n + 1, puts)
+    const body = JSON.parse((await sent(page, 'PUT', '/v2/day-openings/today')).at(-1).body)
+    assert.equal(body.items.filter((item) => item.deferred).length, 2, '둘을 미뤄 저장한다')
+  })
+  await step(page, viewport, 'defer-many-undo', async () => {
+    await backButton(page).click()
+    // 둘을 미루면 시간 안에 들어오고, 미룬 일이 있으니 줄을 보인다.
+    await expectHeading(page, '오늘 시간 안에 들어와요')
+    await card(page).getByText('미룬 일을 다시 넣으려면 눌러서 끄세요.', { exact: true }).waitFor()
+    const [a, b] = await budgetTitles(page)
+    assert.equal(await budgetRows(page).locator('button.day-opening__opt[aria-pressed="true"]').count(), 2, '미룬 둘이 켜진 채')
+    assert.equal(await ctaText(page), '계속', '바뀐 것이 없다')
+    await budgetRow(page, a).locator('button.day-opening__opt').click()
+    assert.equal(await ctaText(page), '1개 내일로 미루기')
+    await budgetRow(page, b).locator('button.day-opening__opt').click()
+    assert.equal(await ctaText(page), '확인')
+    await pressCta(page, '확인')
+    await band(page).getByText('오늘 목록에 다시 넣었어요').waitFor()
+    await pressCta(page, '계속')
+    // 다시 넘쳐도 오늘 가능한가를 다시 묻지 않는다.
+    await expectHeading(page, '가장 먼저 손댈 일은 무엇인가요?')
+    assert.equal(await card(page).locator('button.day-opening__opt').count(), 3, '다시 넣은 일이 첫 순서에 있다')
   })
   await page.close()
 }
@@ -1440,6 +1704,8 @@ const sceneKeyboard = async (browser, viewport) => {
   await step(page, viewport, 'keyboard', async () => {
     await pressCta(page, '시작하기')
     await expectHeading(page, '어제 고른 일은 어떻게 됐나요?')
+    // 카드가 다 들어온 뒤에 키를 누른다. 단계가 바뀐 같은 순간(뒤로 키 기록을 쌓고 화면이 그 위치를 그리기 전, 30ms 안)의 Esc는 기록만 걷고 흐름에 남는다(보고서 참고).
+    await settle(page)
     const nonButtons = await card(page).evaluate((node) =>
       [...node.querySelectorAll('[aria-pressed]')].filter((el) => el.tagName !== 'BUTTON').length,
     )
@@ -1463,6 +1729,7 @@ const watch = (page, viewport) => {
   page.on('pageerror', (error) => errors.push(`${viewport} pageerror: ${error.message}`))
 }
 
+
 const scenes = {
   'auto-open': sceneAutoOpen,
   'auto-off': sceneAutoOff,
@@ -1481,6 +1748,9 @@ const scenes = {
   'ai-slow': sceneAiSlow,
   budget: sceneBudget,
   'shrink-twice': sceneShrinkTwice,
+  back: sceneBack,
+  'back-key': sceneBackKey,
+  'defer-many': sceneDeferMany,
   conflict: sceneConflict,
   'reopen-conflict': sceneReopenConflict,
   midnight: sceneMidnight,

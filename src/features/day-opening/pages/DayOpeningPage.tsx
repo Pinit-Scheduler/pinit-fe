@@ -23,10 +23,11 @@ import TimeStep from '../components/steps/TimeStep'
 import WarmupStep from '../components/steps/WarmupStep'
 import YesterdayStep from '../components/steps/YesterdayStep'
 import { useDayKey } from '../hooks/useDayOpeningToday'
-import { useDayOpeningFlow, type Session } from '../hooks/useDayOpeningFlow'
+import { useDayOpeningFlow } from '../hooks/useDayOpeningFlow'
 import { useFinale } from '../hooks/useFinale'
 import { usePlanOpen } from '../hooks/usePlanOpen'
-import { activeItems, budgetOf } from '../model/flow'
+import { useStepBackGuard } from '../hooks/useStepBackGuard'
+import { activeItems } from '../model/flow'
 import { keyIntent } from '../model/keys'
 import { calibrationChips, disclosureFor, LABELS } from '../model/labels'
 import { focusFromDraft, focusSearch } from '../model/planFocus'
@@ -36,8 +37,6 @@ import { PLAN_PATH, TODAY_PATH } from '../paths'
 import '../day-opening.css'
 
 type Card = { key: string; element: ReactElement; phase: 'in' | 'out' }
-
-const budgetFor = (session: Session) => budgetOf(session.draft, session.today.remainingMinutes)
 
 /** 연속 숫자가 오르기 전에 기다리는 시간. */
 const STREAK_BUMP_DELAY_MS = 700
@@ -100,13 +99,29 @@ const DayOpeningPage = () => {
   // 숫자가 올라가는 것은 이번에 처음 마쳤을 때뿐이다. 그 밖에는 받은 값을 그대로 보인다.
   const streakShown = celebrating && finish.bumped ? tweened : streakTarget
 
+  /** 그만하기: 오늘 화면에서 열었으면 그 기록으로 돌아가고, 아니면 오늘 화면으로 바꾼다. */
+  const closeNow = useCallback(() => {
+    const action = closeAction(location.state, (window.history.state as { idx?: number } | null)?.idx)
+    if (action.back) navigate(-1)
+    else navigate(action.to, { replace: true })
+  }, [location.state, navigate])
+
+  // 뒤로 키는 한 단계 뒤로. 떠나는 길은 모두 exit를 지나 막아 주는 기록을 먼저 걷는다.
+  const { exit } = useStepBackGuard({
+    canGoBack: flow.canGoBack,
+    hasPrevious: flow.hasPreviousStep,
+    onBack: flow.goBack,
+    onLeave: closeNow,
+  })
+  const close = useCallback(() => exit(closeNow), [exit, closeNow])
+
   /** 첫 일 시작하기: 오늘 일정이 있으면 시작하고 오늘 화면으로, 없으면 오늘 화면을 배경으로 작업 상세를 연다. */
   const startFirst = async () => {
     if (!session) return
     const draft = session.draft
     const taskId = draft.firstTaskId ?? activeItems(draft)[0]?.taskId
     if (taskId === undefined) {
-      navigate(TODAY_PATH, { replace: true })
+      exit(() => navigate(TODAY_PATH, { replace: true }))
       return
     }
     try {
@@ -122,21 +137,15 @@ const DayOpeningPage = () => {
           setActiveSchedule(saved.id)
           dispatchScheduleChanged({ scheduleId: saved.id, reason: 'state-mutated', payload: { state: saved.state } })
         }
-        navigate(TODAY_PATH, { replace: true })
+        exit(() => navigate(TODAY_PATH, { replace: true }))
         return
       }
       const background = { pathname: TODAY_PATH, search: '', hash: '', state: null, key: 'day-opening' }
-      navigate(`/app/tasks/${taskId}`, { replace: true, state: { backgroundLocation: background, returnTo: TODAY_PATH } })
+      exit(() => navigate(`/app/tasks/${taskId}`, { replace: true, state: { backgroundLocation: background, returnTo: TODAY_PATH } }))
     } catch (error) {
       addToast(getRequestFailureMessage(error, LABELS.finish.startFirstFailed), 'error')
     }
   }
-
-  const close = useCallback(() => {
-    const action = closeAction(location.state, (window.history.state as { idx?: number } | null)?.idx)
-    if (action.back) navigate(-1)
-    else navigate(action.to, { replace: true })
-  }, [location.state, navigate])
 
   const ctaRef = useRef(cta)
   useEffect(() => {
@@ -281,14 +290,10 @@ const DayOpeningPage = () => {
           <></>
         )
       case 'budget':
-        return (
-          <BudgetStep
-            budget={budgetFor(session)}
-            deferTitle={flow.deferTitle}
-            choice={selection.budget}
-            locked={locked}
-            onChoose={(choice) => setSelection((previous) => ({ ...previous, budget: choice }))}
-          />
+        return flow.budgetView ? (
+          <BudgetStep view={flow.budgetView} locked={locked} onToggle={flow.toggleDeferRow} onShrink={flow.shrink} />
+        ) : (
+          <></>
         )
       case 'first':
         return (
@@ -348,7 +353,7 @@ const DayOpeningPage = () => {
     atFinish && finish.status === 'done' ? { ...cta, run: () => void startFirst() } : cta
   const footerSecondary =
     atFinish && finish.status === 'done' && planFocus
-      ? { label: LABELS.finish.toPlan, onClick: () => navigate(`${PLAN_PATH}?${focusSearch(planFocus)}`) }
+      ? { label: LABELS.finish.toPlan, onClick: () => exit(() => navigate(`${PLAN_PATH}?${focusSearch(planFocus)}`)) }
       : null
   const shownBand = band ?? finishBand
   const chips = band?.chips
@@ -360,6 +365,7 @@ const DayOpeningPage = () => {
         progress={flow.progress}
         count={flow.count}
         streak={streakShown}
+        onBack={flow.canGoBack ? flow.goBack : null}
         onClose={close}
         saveFailed={flow.saveFailed}
         onRetry={flow.retrySave}

@@ -14,6 +14,8 @@ export type PlanPanelInput = {
   step: Step | null
   pending: PendingAnswer | null
   picking: readonly PickCatalogEntry[] | null
+  /** 오늘 가능한가에서 켜 둔 줄. 그 단계에서만 판이 이 집합을 미룬 것으로 본다. */
+  deferPreview: readonly number[] | null
   remainingMinutes: number
   pinned: boolean
 }
@@ -76,8 +78,18 @@ const blank = (entry: Pick<PickCatalogEntry, 'taskId' | 'title'>): Pick<DraftIte
   plannedMinutes: null,
 })
 
+/** 오늘 가능한가에서 켜 둔 줄을 미룬 것으로 본 초안. 미룬 첫 순서는 비운다. */
+const previewed = (draft: Draft, deferIds: readonly number[]): Draft => {
+  const on = new Set(deferIds)
+  return {
+    items: draft.items.map((item) => (item.deferred === on.has(item.taskId) ? item : { ...item, deferred: on.has(item.taskId) })),
+    firstTaskId: draft.firstTaskId !== null && on.has(draft.firstTaskId) ? null : draft.firstTaskId,
+  }
+}
+
 export const planPanelView = (input: PlanPanelInput): PlanPanelView => {
-  const { draft, step, pending, picking, remainingMinutes, pinned } = input
+  const { step, pending, picking, remainingMinutes, pinned } = input
+  const draft = input.deferPreview !== null && step?.kind === 'budget' ? previewed(input.draft, input.deferPreview) : input.draft
   const base: Pick<DraftItem, 'taskId' | 'title' | 'impact' | 'doneCondition' | 'plannedMinutes'>[] = picking
     ? picking.map((entry) => draft.items.find((item) => item.taskId === entry.taskId) ?? blank(entry))
     : orderedActive(draft)

@@ -63,6 +63,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--workspace-ink);
 }
+.day-opening__back,
 .day-opening__close {
   display: grid;
   place-items: center;
@@ -444,6 +445,42 @@
   background: var(--c-emerald-600);
   color: var(--workspace-on-accent);
 }
+/* 오늘 가능한가: 줄 하나는 선택 행과 줄이기 단추가 나란히 선다. 단추 안에 단추를 넣지 않는다. */
+.day-opening__budget-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.day-opening__budget-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.day-opening__budget-row .day-opening__opt {
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+}
+.day-opening__budget-row .day-opening__opt[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+.day-opening__budget-min {
+  flex: none;
+  color: var(--workspace-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.day-opening__shrink {
+  flex: none;
+  align-self: center;
+  padding-inline: 12px;
+  font-size: 13px;
+  white-space: nowrap;
+}
 .day-opening__chips-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -482,6 +519,7 @@
 .day-opening__free:focus-visible,
 .day-opening__opt:focus-visible,
 .day-opening__cta:focus-visible,
+.day-opening__back:focus-visible,
 .day-opening__close:focus-visible,
 .day-opening__chip:focus-visible,
 .day-opening__mini:focus-visible,
