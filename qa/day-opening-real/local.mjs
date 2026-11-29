@@ -254,6 +254,39 @@ const sameKeys = (label, actual, expectedKeys) => {
   const extra = got.filter((key) => !wanted.includes(key))
   assert.ok(missing.length === 0 && extra.length === 0, `${label}: 모자란 키 [${missing}] 남는 키 [${extra}]`)
 }
+const shiftDate = (value, days) => new Date(Date.parse(value + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10)
+
+/**
+ * ADR §7의 다짐 요약을 R6 응답(`openings`)에서 따로 센다. 앱의 코드·mock을 불러 쓰지 않는다.
+ * 마친 날(`finishedAt`)만 세고, 미룬 항목은 `deferred`에만, 실제·예상 분은 둘 다 있을 때만 두 합에 더한다.
+ */
+const expectedCommitments = (openings, weekStart) => {
+  const last = shiftDate(weekStart, 6)
+  const days = openings.filter((day) => day.date >= weekStart && day.date <= last && day.finishedAt).sort((a, b) => (a.date < b.date ? -1 : 1))
+  const result = { openedDays: days.length, longestStreak: 0, items: 0, met: 0, partly: 0, notMet: 0, unknown: 0, deferred: 0, plannedMinutes: 0, actualMinutes: 0, actualUnknown: 0, misses: [] }
+  let run = 0
+  let previous = null
+  for (const day of days) {
+    run = previous !== null && shiftDate(previous, 1) === day.date ? run + 1 : 1
+    previous = day.date
+    result.longestStreak = Math.max(result.longestStreak, run)
+    for (const item of [...day.items].sort((a, b) => a.position - b.position)) {
+      if (item.deferred) { result.deferred += 1; continue }
+      result.items += 1
+      if (item.outcome === 'MET') result.met += 1
+      else if (item.outcome === 'PARTLY') result.partly += 1
+      else if (item.outcome === 'NOT_MET') result.notMet += 1
+      else result.unknown += 1
+      if (item.actualMinutes !== null && item.plannedMinutes !== null) {
+        result.actualMinutes += item.actualMinutes
+        result.plannedMinutes += item.plannedMinutes
+      } else result.actualUnknown += 1
+      if (item.outcome === 'PARTLY' || item.outcome === 'NOT_MET')
+        result.misses.push({ date: day.date, taskId: item.taskId, taskTitle: item.taskTitle, outcome: item.outcome, doneCondition: item.doneCondition })
+    }
+  }
+  return result
+}
 const KEYS = {
   today: ['date', 'zoneId', 'opening', 'candidates', 'remainingMinutes', 'streak', 'warmup', 'yesterdayPending', 'suggestions'],
   opening: ['id', 'date', 'startedAt', 'finishedAt', 'firstTaskId', 'version', 'items'],
@@ -272,6 +305,8 @@ const KEYS = {
   error: ['timestamp', 'status', 'error', 'message', 'path', 'errors'],
   violation: ['field', 'rejectedValue', 'reason'],
   range: ['from', 'to', 'openings'],
+  commitments: ['openedDays', 'longestStreak', 'items', 'met', 'partly', 'notMet', 'unknown', 'deferred', 'plannedMinutes', 'actualMinutes', 'actualUnknown', 'misses'],
+  miss: ['date', 'taskId', 'taskTitle', 'outcome', 'doneCondition'],
 }
 const checkOpening = (label, view) => {
   sameKeys(`${label} opening`, view, KEYS.opening)
@@ -662,8 +697,8 @@ try {
     assert.equal(await toastCount(message), 1, '토스트는 한 번')
   }, { errors: [/status of 409/, /API Error.*409/, /status: 409/] })
 
-  // 10. real-review-hidden ----------------------------------------------------------------------------------
-  await step('real-review-hidden', async () => {
+  // 10. real-review ------------------------------------------------------------------------------------------
+  await step('real-review', async () => {
     await button(page, '그만하기').click()
     await page.waitForURL(/\/app\/today$/)
     const links = page.locator('.workspace-sidebar a, .bottom-tab a').filter({ hasText: '통계' })
@@ -675,11 +710,23 @@ try {
     await page.getByRole('heading', { name: '이번 주 통계' }).waitFor()
     const weekly = await until(() => native.filter((entry) => entry.method === 'GET' && entry.path === '/v2/statistics/weekly-review').at(-1), 'weekly-review')
     assert.equal(weekly.status, 200)
-    assert.equal('commitments' in weekly.response, false, 'D5 전의 서버는 commitments를 주지 않는다')
+    const commitments = weekly.response.commitments
+    sameKeys('commitments', commitments, KEYS.commitments)
+    for (const miss of commitments.misses) sameKeys('commitments.misses', miss, KEYS.miss)
+    // R6으로 따로 센 값과 같다
+    const weekStart = weekly.response.weekStart
+    assert.match(weekStart, /^\d{4}-\d{2}-\d{2}$/)
+    const range = await direct(MAIN, 'GET', '/v2/day-openings', undefined, { from: weekStart, to: shiftDate(weekStart, 6) })
+    assert.equal(range.status, 200, JSON.stringify(range.json))
+    assert.deepEqual(commitments, expectedCommitments(range.json.openings, weekStart))
+    assert.ok(commitments.openedDays >= 1, '오늘 마친 하루가 센다')
     await page.locator('.weekly-review:not([aria-busy="true"])').waitFor()
-    await page.waitForTimeout(500)
-    assert.equal(await page.getByRole('heading', { name: '다짐 회고' }).count(), 0)
-    assert.equal(await page.locator('.commitment-review').count(), 0)
+    await page.getByRole('heading', { name: '다짐 회고' }).waitFor()
+    await page.locator('.commitment-review:not([aria-busy="true"])').waitFor()
+    await page.locator('.commitment-review').scrollIntoViewIfNeeded()
+    assert.equal(await page.locator('.commitment-review__stats li').first().innerText(), `하루를 연 날 ${commitments.openedDays}/7일`)
+    const colored = ['met', 'partly', 'notMet', 'unknown'].filter((key) => commitments[key] > 0).length
+    assert.equal(await page.locator('.commitment-review__bar [aria-label]').count(), colored, '결과별 띠의 수')
     // 주간 리뷰 구역 밖에 읽는 중·오류 패널이 더 없다
     assert.equal(await page.locator('[aria-busy="true"], [role="alert"]').evaluateAll((nodes) => nodes.filter((node) => !node.closest('.weekly-review')).length), 0)
   })
