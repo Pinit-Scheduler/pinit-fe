@@ -39,6 +39,7 @@ import { useTweenedNumber } from '@shared/motion/useTweenedNumber'
 import type { PresenceEntry } from '@shared/motion/presence'
 import WorkspaceIcon from '@shared/components/common/WorkspaceIcon'
 import MindMapHomeCard from '@features/mind-map/components/MindMapHomeCard'
+import DayOpeningTodayCard from '@features/day-opening/components/DayOpeningTodayCard'
 import { useSettlingList } from '../settle'
 import { moveFocusOutOfLeavingRow } from '../focus'
 import './TodayPage.css'
@@ -268,6 +269,7 @@ export default function TodayPage() {
           </button>
         </div>
       </header>
+      <DayOpeningTodayCard />
       <div className="today-workspace" ref={workspaceRef}>
         <section
           className="workspace-panel today-workspace__tasks"

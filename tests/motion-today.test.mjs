@@ -162,6 +162,7 @@ const todayHarness = () => {
     '@shared/motion/useTweenedNumber': { useTweenedNumber: (value) => value },
     '@shared/components/common/WorkspaceIcon': { default: () => null },
     '@features/mind-map/components/MindMapHomeCard': { default: () => React.createElement('aside', { className: 'mind-map-card-stub' }) },
+    '@features/day-opening/components/DayOpeningTodayCard': { default: () => React.createElement('aside', { className: 'day-opening-card-stub' }) },
     '../settle': load('features/today/settle.ts', { react: React, '@shared/motion/tokens': { COMPLETION_HOLD_MS: 480 } }),
     '../focus': { moveFocusOutOfLeavingRow: () => { h.focus++ } },
     './TodayPage.css': {},
@@ -198,6 +199,15 @@ test('Today puts the mind-map card after the schedule panel without a query of i
   assert.ok(at('today-workspace__tasks') < at('today-workspace__schedules'))
   assert.ok(at('today-workspace__schedules') < at('mind-map-card-stub'))
   assert.equal(h.queries.length, 2)
+})
+
+test('Today puts the day-opening card right under its header, before both panels, without a query of its own', () => {
+  const h = todayHarness()
+  const html = h.render(loaded)
+  const at = (name) => html.indexOf(name)
+  assert.ok(at('data-onboarding-anchor="today.header"') < at('day-opening-card-stub'))
+  assert.ok(at('day-opening-card-stub') < at('today-workspace'))
+  assert.equal(h.queries.length, 2, 'the card reads its own data')
 })
 
 test('Today seeds the tasks and schedules it shows into the caches the cards read', () => {

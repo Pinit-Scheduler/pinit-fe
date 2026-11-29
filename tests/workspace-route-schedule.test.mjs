@@ -94,7 +94,8 @@ const harness = ({
     updates = [],
     published = [],
     events = [],
-    requests = []
+    requests = [],
+    checks = []
   let hookIndex = 0,
     pending = null,
     failing = fail,
@@ -137,6 +138,7 @@ const harness = ({
         id: 9,
         state,
         version: 1,
+        taskId: 4,
         allowedActions: {
           start: ['NOT_STARTED', 'SUSPENDED'].includes(state),
           suspend: state === 'IN_PROGRESS',
@@ -197,6 +199,9 @@ const harness = ({
         syncTaskStateWithSchedule: async () => {},
       }),
     },
+    '@features/day-opening/completionCheckStore': {
+      requestCompletionCheck: (request) => checks.push(request),
+    },
   })
   return {
     actions: hooks.default(9, state),
@@ -205,6 +210,7 @@ const harness = ({
     published,
     events,
     requests,
+    checks,
     states,
     succeed: () => {
       failing = false
@@ -219,6 +225,7 @@ for (const action of ['complete', 'cancel'])
     assert.deepEqual(h.active, [])
     assert.deepEqual(h.updates, [])
     assert.deepEqual(h.events, [])
+    assert.deepEqual(h.checks, [], 'no day-opening check for a failed save')
     assert.equal(
       h.states[2],
       '일정 상태를 바꾸지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.',
@@ -232,6 +239,11 @@ for (const action of ['complete', 'cancel'])
     assert.equal(h.published[0].state, action === 'complete' ? 'COMPLETED' : 'NOT_STARTED')
     assert.equal(h.events.length, 1)
     assert.equal(h.states[2], null)
+    assert.deepEqual(
+      h.checks.map((c) => ({ ...c })),
+      action === 'complete' ? [{ taskId: 4, via: 'COMPLETION' }] : [],
+      'only a completion asks for the day-opening check',
+    )
   })
 test('a version conflict reloads the schedule instead of resending the stale version', async () => {
   const h = harness({ fail: 'conflict' })

@@ -30,6 +30,7 @@ import { registerTransitionNavigate } from '@shared/routing/viewTransitionNaviga
 import ScheduleDetailPage from '@features/schedules/pages/ScheduleDetailPage'
 import { TaskMapPage } from '@features/task-map'
 import MindMapPage from '@features/mind-map/pages/MindMapPage'
+import DayOpeningPage from '@features/day-opening/pages/DayOpeningPage'
 import SplitInboxPage from '@features/task-split/pages/SplitInboxPage'
 import SplitProposalPage from '@features/task-split/pages/SplitProposalPage'
 import { useEffect, useMemo, useState } from 'react'
@@ -127,6 +128,7 @@ const WorkspaceRoutes = () => {
           <Route index element={<Navigate to="/app/today" replace />} />
           <Route path="today" element={<TodayPage />} />
           <Route path="mind-map" element={<MindMapPage />} />
+          <Route path="day-opening" element={<DayOpeningPage />} />
           <Route path="plan" element={<PlanPage />} />
           <Route path="deadline-risk" element={<DeadlineRiskPage />} />
           <Route path="schedules" element={<SchedulesTabPage />} />

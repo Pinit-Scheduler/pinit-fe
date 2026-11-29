@@ -1,0 +1,147 @@
+/* 통계 주간 보기의 다짐 회고. 주간 리뷰 구역과 같은 카드 모양. */
+.commitment-review {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  background-color: var(--c-surface);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  animation: motion-rise-in var(--motion-enter) var(--motion-ease) both;
+}
+.commitment-review__head h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.commitment-review__head p,
+.commitment-review__empty,
+.commitment-review__line {
+  margin: 4px 0 0;
+  color: var(--c-slate-500);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.commitment-review__line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+}
+.commitment-review__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.commitment-review__stats li {
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: var(--c-slate-100);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.commitment-review__bar {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--c-slate-100);
+}
+.commitment-review__segment {
+  flex-basis: 0;
+  min-width: 6px;
+}
+.commitment-review__segment--met {
+  background: var(--c-emerald-500);
+}
+.commitment-review__segment--partly {
+  background: var(--c-amber-400);
+}
+.commitment-review__segment--notMet {
+  background: var(--c-orange-500);
+}
+.commitment-review__segment--unknown {
+  background: var(--c-slate-300);
+}
+.commitment-review__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--c-slate-600);
+}
+.commitment-review__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.commitment-review__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.commitment-review__misses h3 {
+  margin: 4px 0 8px;
+  font-size: 15px;
+}
+.commitment-review__misses ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.commitment-review__misses li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--c-slate-100);
+}
+.commitment-review__misses li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.commitment-review__misses li span {
+  color: var(--c-slate-500);
+  font-size: 13px;
+}
+.commitment-review__badge {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.commitment-review__misses li .commitment-review__badge--partly {
+  background: color-mix(in srgb, var(--c-amber-400) 22%, transparent);
+  color: var(--c-slate-800);
+}
+.commitment-review__misses li .commitment-review__badge--not_met {
+  background: var(--c-orange-50);
+  color: var(--c-orange-600);
+}
+@media (max-width: 520px) {
+  .commitment-review__stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .commitment-review__stats li {
+    text-align: left;
+  }
+}

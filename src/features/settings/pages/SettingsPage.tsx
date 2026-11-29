@@ -23,6 +23,7 @@ import {
 import { DailyObjectiveSetting, TimeZoneSetting } from '../components/ProfileSettingRows'
 import useProfileSettings from '../hooks/useProfileSettings'
 import useSavedFlash from '../hooks/useSavedFlash'
+import DayOpeningSettingsCard from '@features/day-opening/components/DayOpeningSettingsCard'
 import './SettingsPage.css'
 
 const SettingsPage = () => {
@@ -155,6 +156,8 @@ const SettingsPage = () => {
           </span>
         </Link>
       </section>
+
+      <DayOpeningSettingsCard />
 
       <section className="settings__card" aria-label="자동 계획">
         <h2>자동 계획</h2>

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import useRevalidatingQuery from '@shared/hooks/useRevalidatingQuery'
 import { sameData } from '@shared/utils/sameData'
 import { fetchDayPlan } from '../api/plans'
+import type { PlanFocus } from '@features/day-opening/model/planFocus'
 import type { DayPlanResponse } from '../types/plan'
 import { dayPlanKey } from '../utils/planData'
 
@@ -13,6 +14,8 @@ type UseDayPlanParams = {
   date: string
   zoneId: string
   horizonDays: number
+  /** 하루 열기에서 고른 할 일만 볼 때 */
+  focus?: PlanFocus | null
 }
 
 type UseDayPlanReturn = {
@@ -46,9 +49,10 @@ const loadDayPlan = async (
   date: string,
   zoneId: string,
   horizonDays: number,
+  focus: PlanFocus | null,
 ): Promise<LoadedPlan> => {
   const [plan, sameDay] = await Promise.all([
-    fetchDayPlan({ date, zoneId, horizonDays }),
+    fetchDayPlan({ date, zoneId, horizonDays, focus }),
     fetchSchedulesOn(date, zoneId),
   ])
   // 취침이 기상보다 이르면 시간창이 다음 날까지 이어지므로 그날 일정도 장애물로 보여 준다.
@@ -86,6 +90,7 @@ const useDayPlan = ({
   date,
   zoneId,
   horizonDays,
+  focus = null,
 }: UseDayPlanParams): UseDayPlanReturn => {
   const {
     selectedSpaceId,
@@ -98,14 +103,15 @@ const useDayPlan = ({
     date,
     zoneId,
     horizonDays,
-    spaceId: selectedSpaceId,
-    projectId: selectedProjectId,
+    spaceId: focus ? null : selectedSpaceId,
+    projectId: focus ? null : selectedProjectId,
+    focus,
   })
   const shown = useRef<{ key: string; loaded: LoadedPlan } | null>(null)
   const query = useRevalidatingQuery<LoadedPlan>(
     'plan/day/' + key,
     async () => {
-      const loaded = await loadDayPlan(date, zoneId, horizonDays)
+      const loaded = await loadDayPlan(date, zoneId, horizonDays, focus)
       const previous = shown.current
       return previous?.key === key ? keepUnchanged(previous.loaded, loaded) : loaded
     },

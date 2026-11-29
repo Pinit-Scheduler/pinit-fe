@@ -52,6 +52,22 @@ test('the plan key names every condition the plan depends on', () => {
   assert.equal(key, '2026-11-10@Asia/Seoul/7/3/all')
   for (const change of [{ date: '2026-11-11' }, { zoneId: 'UTC' }, { horizonDays: 0 }, { spaceId: null }, { projectId: 5 }])
     assert.notEqual(planData.dayPlanKey({ ...base, ...change }), key, JSON.stringify(change))
+  const focused = planData.dayPlanKey({ ...base, focus: { taskIds: [4, 1], minutes: [90, 60] } })
+  assert.notEqual(focused, key, 'the tasks picked in the day opening are a condition too')
+  assert.notEqual(planData.dayPlanKey({ ...base, focus: { taskIds: [4, 1], minutes: [90, 30] } }), focused)
+})
+
+test('the tasks picked in the day opening are sent without the selected space', async () => {
+  const urls = []
+  const plans = load('features/planner/api/plans.ts', {
+    '@features/spaces/store': { getSelectedScope: () => ({ spaceId: 3, projectId: 9 }) },
+    '@shared/api/config': { buildApiUrl: (path, version) => `https://api.test/${version}${path}` },
+    '@shared/api/httpClient': { httpClient: async (url) => urls.push(url) },
+  }, { URLSearchParams })
+  await plans.fetchDayPlan({ date: '2026-11-10', zoneId: 'UTC', horizonDays: 7 })
+  await plans.fetchDayPlan({ date: '2026-11-10', zoneId: 'UTC', horizonDays: 7, focus: { taskIds: [4, 1], minutes: [90, 60] } })
+  assert.equal(urls[0], 'https://api.test/v2/plans?date=2026-11-10&zoneId=UTC&spaceId=3&projectId=9&horizonDays=7')
+  assert.equal(urls[1], 'https://api.test/v2/plans?date=2026-11-10&zoneId=UTC&horizonDays=7&taskIds=4%2C1&minutes=90%2C60')
 })
 
 test('the arrival stagger is capped so a long proposal never waits', () => {
@@ -370,6 +386,7 @@ test('the plan avoids my schedules from every space, not the schedules of the se
 /* ---------------------------------------------------------------- */
 
 let report
+let pageSearch = ''
 const links = []
 const opened = []
 const listPresence = (items, getKey) =>
@@ -383,9 +400,13 @@ const planPage = load('features/planner/pages/PlanPage.tsx', {
       links.push({ to, onClick })
       return React.createElement('a', { href: to, className }, children)
     },
-    useSearchParams: () => [new URLSearchParams(), () => {}],
+    useSearchParams: () => [new URLSearchParams(pageSearch), () => {}],
   },
   '@shared/components/common/WorkspaceIcon': () => null,
+  '@features/day-opening/model/planFocus': load('features/day-opening/model/planFocus.ts', {}, { URLSearchParams }),
+  '@features/day-opening/model/labels': load('features/day-opening/model/labels.ts', {
+    './format': load('features/day-opening/model/format.ts'),
+  }),
   '@shared/components/common/StatusPanel': ({ variant, title, description }) =>
     React.createElement('div', { className: `status-panel status-panel--${variant}` }, title, description),
   '@shared/api/httpClient': { ApiError: class ApiError extends Error {} },
@@ -452,10 +473,20 @@ const plan = {
   windowSource: 'SLEEP_ROUTINE',
   calibrationApplied: false,
 }
-const renderPlan = (state) => {
+const renderPlan = (state, search = '') => {
   report = { plan: null, planKey: null, schedules: [], isLoading: false, isInitialLoading: false, error: null, ...state }
+  pageSearch = search
   return renderToStaticMarkup(React.createElement(planPage))
 }
+
+test('the day opening hands over only its picked tasks for today, with a way back to every task', () => {
+  const focused = renderPlan({ plan, planKey: 'k1' }, 'taskIds=4,1&minutes=90,60')
+  assert.match(focused, /하루 열기에서 고른 2개만 오늘 몫 시간으로 보여 줘요\./)
+  assert.match(focused, /모든 작업 보기/)
+  assert.doesNotMatch(renderPlan({ plan, planKey: 'k1' }), /하루 열기에서 고른/)
+  assert.doesNotMatch(renderPlan({ plan, planKey: 'k1' }, 'taskIds=4,1&minutes=90'), /하루 열기에서 고른/, 'a malformed pair is ignored')
+  assert.doesNotMatch(renderPlan({ plan, planKey: 'k1' }, 'date=2026-11-11&taskIds=4&minutes=30'), /하루 열기에서 고른/, 'only for today')
+})
 
 test('the first proposal for a request arrives with a staggered entrance', () => {
   const html = renderPlan({ plan, planKey: 'k1' })

@@ -34,6 +34,25 @@
   margin-inline: auto;
   width: 100%;
 }
+/* 카드 흐름만 보이는 화면(하루 열기): 한 칸, 안쪽 여백과 본문 스크롤이 없다. 사이드바·위 막대·아래 탭이 없다. */
+.app-shell--focus {
+  --workspace-sidebar-width: 0px;
+  --workspace-nav-height: 0px;
+  --workspace-player-height: 0px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.app-shell--focus .app-shell__content {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.app-shell--focus .app-shell__content > * {
+  max-width: none;
+}
 /* 본문 전체를 캔버스로 쓰는 화면(마인드맵): 안쪽 여백과 스크롤이 없다. */
 .app-shell--canvas .app-shell__content {
   display: flex;
@@ -292,6 +311,12 @@
   }
   .app-shell--editing .app-shell__content {
     padding-bottom: 24px;
+  }
+  .app-shell--focus {
+    --workspace-nav-height: 0px;
+  }
+  .app-shell--focus .app-shell__content {
+    padding: 0;
   }
   /* 캔버스 화면은 문서가 스크롤되지 않으므로, 키보드가 보이는 영역을 밀면(iOS) 틀을 보이는 영역에 붙인다. */
   .app-shell--canvas {

@@ -1,7 +1,7 @@
 export type RouteScope = 'selected' | 'all' | 'personal'
 
 // 일정(`/app/schedules`)은 여기에 없다. 오늘·마인드맵·통계처럼 스페이스를 고르지 않는 내 화면이고
-// 모든 스페이스의 일정을 보여 준다.
+// 모든 스페이스의 일정을 보여 준다. 하루 열기(`/app/day-opening`)도 모든 스페이스의 할 일을 함께 고른다.
 const selectedListPaths = [
   '/app/tasks',
   '/app/task-map',
@@ -9,7 +9,7 @@ const selectedListPaths = [
   '/app/settings/recurrences',
 ]
 const personalListPaths = ['/app/deadline-risk']
-const spaceFreePaths = ['/app/mind-map', '/app/schedules']
+const spaceFreePaths = ['/app/mind-map', '/app/schedules', '/app/day-opening']
 
 function listPath(pathname: string) {
   return pathname.length > 1 && pathname.endsWith('/')
@@ -26,6 +26,7 @@ export function routeScope(pathname: string): RouteScope {
 
 /**
  * 스페이스와 상관없는 내 화면인지. 마인드맵과 일정은 개인 것이고 어느 스페이스에도 속하지 않는다.
+ * 하루 열기는 회원 본인 것이고 개인·협업 스페이스의 할 일을 함께 고른다(ADR-0038 §3).
  * 이런 화면에는 범위 표시("모든 스페이스", 고른 스페이스의 목적·프로젝트)를 두지 않는다.
  */
 export function isSpaceFreeScreen(pathname: string): boolean {

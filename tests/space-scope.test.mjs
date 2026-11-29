@@ -37,6 +37,7 @@ test('route scope follows the screen, not the selection', () => {
   assert.equal(routeScope('/app/tasks/'), 'selected')
   assert.equal(routeScope('/app/deadline-risk'), 'personal')
   assert.equal(routeScope('/app/today'), 'all')
+  assert.equal(routeScope('/app/day-opening'), 'all')
   assert.equal(routeScope('/app/statistics'), 'all')
   assert.equal(routeScope('/app/settings/trash'), 'all')
   assert.equal(routeScope('/app/spaces'), 'all')
@@ -53,6 +54,7 @@ test('the mind map and the schedules are mine alone: no space scope is shown on 
   assert.equal(isSpaceFreeScreen('/app/schedules'), true)
   assert.equal(isSpaceFreeScreen('/app/schedules/'), true)
   assert.equal(isSpaceFreeScreen('/app/mind-map'), true)
+  assert.equal(isSpaceFreeScreen('/app/day-opening'), true, 'the day opening picks tasks from every space')
   // 통계와 오늘은 모든 스페이스를 모아 보여 주므로 범위를 말한다. 작업은 고른 스페이스의 것이다.
   for (const path of ['/app/statistics', '/app/today', '/app/tasks', '/app/plan', '/app/spaces', '/app/schedules/5'])
     assert.equal(isSpaceFreeScreen(path), false, path)
@@ -64,6 +66,7 @@ test('the top bar names a scope everywhere except on the screens that belong to 
   const project = { name: '작업 카드 개선' }
   assert.equal(scopeLabelFor('/app/schedules', mine, team, project), null, 'a schedule belongs to no space')
   assert.equal(scopeLabelFor('/app/mind-map', mine, team, project), null)
+  assert.equal(scopeLabelFor('/app/day-opening', mine, team, project), null)
   assert.equal(scopeLabelFor('/app/tasks', mine, team, project), '핀잇 개선 › 작업 카드 개선')
   assert.equal(scopeLabelFor('/app/statistics', mine, team, project), '모든 스페이스')
   assert.equal(scopeLabelFor('/app/deadline-risk', mine, team, project), '나의 스페이스')

@@ -7,13 +7,18 @@ export const dayPlanKey = ({
   horizonDays,
   spaceId,
   projectId,
+  focus,
 }: {
   date: string
   zoneId: string
   horizonDays: number
   spaceId: number | null
   projectId: number | null
-}) => `${date}@${zoneId}/${horizonDays}/${spaceId ?? 'all'}/${projectId ?? 'all'}`
+  /** 하루 열기에서 고른 할 일과 분(ADR-0038 §5). 있으면 스페이스와 상관없이 그 할 일만 계획한다 */
+  focus?: { taskIds: readonly number[]; minutes: readonly number[] } | null
+}) =>
+  `${date}@${zoneId}/${horizonDays}/${spaceId ?? 'all'}/${projectId ?? 'all'}` +
+  (focus ? `/focus:${focus.taskIds.join(',')}:${focus.minutes.join(',')}` : '')
 
 /**
  * Schedules on the timeline: the ones read with the plan plus the ones this page just created,

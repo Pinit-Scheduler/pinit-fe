@@ -65,4 +65,13 @@ export const STORAGE_KEYS = {
   displayZoneId: 'pinit.time.displayZoneId',
   /** 오늘 화면의 마인드맵 카드를 접었다(`'1'`) 폈다(`'0'`). 이 기기에만 기억한다 */
   mindMapCardCollapsed: 'pinit.mindMap.cardCollapsed',
+  /** 그날 처음 오늘 화면을 열면 하루 열기를 띄운다(`'0'`이면 끈다, 없으면 켜짐). 이 기기에만 기억한다 */
+  dayOpeningAutoOpen: 'pinit.dayOpening.autoOpen',
+  /** 하루 열기를 저절로 연 날(`{계정}|{날짜}`). 하루에 한 번만 띄운다. 계정마다 `accountStorageKey`로 둔다 */
+  dayOpeningAutoOpenedOn: 'pinit.dayOpening.autoOpenedOn',
+  /** AI 제안 동의를 거절한 계정과 안내 버전(`{계정}|{버전}`). 설정의 다시 묻기가 지운다. 계정마다 `accountStorageKey`로 둔다 */
+  dayOpeningAiDeclined: 'pinit.dayOpening.aiDeclined',
 } as const
+
+/** 계정마다 따로 두는 값의 키(`{키}.{계정}`). 같은 기기의 다른 계정이 덮거나 지우지 않는다. */
+export const accountStorageKey = (key: string, account: string): string => `${key}.${account}`
