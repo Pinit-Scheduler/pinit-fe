@@ -8,6 +8,7 @@ import { requestCompletionCheck } from '../completionCheckStore'
 import { useDayOpeningToday } from '../hooks/useDayOpeningToday'
 import { formatMinutes } from '../model/format'
 import { LABELS, streakBadge } from '../model/labels'
+import StreakPill from './StreakPill'
 import { cardState, openedOnValue, shouldAutoOpen, type CommitmentRow } from '../model/today'
 import { DAY_OPENING_PATH } from '../paths'
 import './day-opening-card.css'
@@ -85,7 +86,7 @@ export default function DayOpeningTodayCard() {
   }
 
   const state = cardState(data)
-  const streak = state.streak > 0 ? <span className="day-opening-card__streak">{streakBadge(state.streak)}</span> : null
+  const streak = state.streak > 0 ? <StreakPill className="day-opening-card__streak" count={state.streak} label={streakBadge(state.streak)} /> : null
 
   if (state.kind !== 'commitments') {
     const start = state.kind === 'start'

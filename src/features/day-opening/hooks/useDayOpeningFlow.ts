@@ -31,6 +31,7 @@ import {
   reopenFlow,
   resumeFlow,
   startFlow,
+  stepCountOf,
   type BudgetChoice,
   type Draft,
   type DraftItem,
@@ -47,6 +48,7 @@ import {
   pickCta,
   timeBand,
 } from '../model/labels'
+import { pendingAnswer, planPanelView, type PlanPanelView } from '../model/planPanel'
 import { streakTransition } from '../model/streak'
 import { gradeWarmup, type WarmupResult } from '../model/warmup'
 import { currentSaver, startSaver, type DayOpeningSaver } from './dayOpeningSaver'
@@ -626,6 +628,26 @@ export const useDayOpeningFlow = (dayKey: string) => {
     }
   })()
 
+  // 판은 흐름의 지금 답에서 계산한다. 값이 바뀔 때만 새 판(화면은 판이 바뀐 것을 보고 새로 들어간 칸을 밝힌다).
+  const confirmed = band !== null
+  const panelMinutes = selection.bandMinutes ?? selection.minutes
+  const pinned = step?.kind === 'finish' && finish.status === 'done'
+  const panel = useMemo(
+    (): PlanPanelView =>
+      planPanelView({
+        draft: session?.draft ?? { items: [], firstTaskId: null },
+        step,
+        pending: pendingAnswer(step, { confirmed, text: answerText, minutes: panelMinutes }),
+        picking:
+          session && step?.kind === 'pick'
+            ? selection.pick.flatMap((id) => session.catalog.filter((entry) => entry.taskId === id))
+            : null,
+        remainingMinutes: session?.today.remainingMinutes ?? 0,
+        pinned,
+      }),
+    [session, step, confirmed, answerText, panelMinutes, selection.pick, pinned],
+  )
+
   return {
     load,
     reload,
@@ -645,6 +667,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
     retrySave: () => saverRef.current?.retry(),
     saver: saverRef,
     progress: session ? progressOf(session.flow) : 0,
+    count: session ? stepCountOf(session.flow) : { n: 0, m: 0 },
+    panel,
     optionsView,
     timeChips: item ? timeChips(item.plannedMinutes ?? item.defaultMinutes) : [],
     deferTitle: session ? (session.draft.items.find((entry) => entry.taskId === deferTarget(session.draft))?.title ?? null) : null,

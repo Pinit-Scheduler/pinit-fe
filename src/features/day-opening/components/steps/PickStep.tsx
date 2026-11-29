@@ -23,8 +23,8 @@ const PickCard = ({ entry, pressed, today, onClick }: { entry: PickCatalogEntry;
   const deadline = deadlineLabel(entry.deadlineDate, today)
   return (
     <button type="button" className="day-opening__opt day-opening__opt--pick" aria-pressed={pressed} onClick={onClick}>
-      <span className="day-opening__box" aria-hidden="true">
-        <WorkspaceIcon name="check" width={14} height={14} />
+      <span className="day-opening__mark" aria-hidden="true">
+        <WorkspaceIcon name="check" width={12} height={12} />
       </span>
       <span className="day-opening__pick-text">
         <b>{entry.title}</b>

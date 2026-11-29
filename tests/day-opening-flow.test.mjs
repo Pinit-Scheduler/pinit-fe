@@ -230,3 +230,19 @@ test('기록 항목을 초안으로', () => {
   assert.equal(draft.items[2].defaultMinutes, 60)
   assert.equal(draft.firstTaskId, 4)
 })
+
+test('단계 세기는 진행 어림과 같고 마무리에서 N = M', () => {
+  const start = flow.startFlow(ctx({ preselectedCount: 3 }))
+  assert.deepEqual(plain(flow.stepCountOf(start)), { n: 1, m: 14 })
+  const draft = { items: [item(1), item(2), item(3)], firstTaskId: null }
+  let f = flow.afterPick(advanceTo(start, 'pick'), draft, ctx())
+  assert.deepEqual(plain(flow.stepCountOf(f)), { n: 3, m: 14 })
+  for (;;) {
+    const { n, m } = flow.stepCountOf(f)
+    assert.ok(n <= m)
+    if (flow.current(f).kind === 'finish') break
+    f = flow.advance(f)
+  }
+  const last = flow.stepCountOf(f)
+  assert.equal(last.n, last.m)
+})

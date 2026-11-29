@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import NoteLine from './NoteLine'
 
 export type FooterTone = 'none' | 'good' | 'miss'
 
@@ -21,26 +22,32 @@ const FeedbackFooter = ({ tone, title, body, extra, error, ctaLabel, ctaEnabled,
   <footer className={`day-opening__foot day-opening__foot--${tone}`}>
     <div className="day-opening__foot-inner">
       <div className="day-opening__band" role="status" aria-live="polite">
-        {tone !== 'none' && title && (
+        {tone === 'good' && title && (
           <div className="day-opening__band-text">
             <strong>{title}</strong>
             {body && <span>{body}</span>}
             {extra}
           </div>
         )}
+        {tone === 'miss' && title && (
+          <NoteLine tone="warn" title={title}>
+            {body}
+            {extra}
+          </NoteLine>
+        )}
       </div>
       {error && (
-        <p className="day-opening__foot-error" role="alert">
+        <NoteLine tone="warn" role="alert" className="day-opening__foot-error">
           {error}
-        </p>
+        </NoteLine>
       )}
       <div className="day-opening__foot-actions">
         {secondary && (
-          <button type="button" className="day-opening__secondary" onClick={secondary.onClick}>
+          <button type="button" className="workspace-button day-opening__secondary" onClick={secondary.onClick}>
             {secondary.label}
           </button>
         )}
-        <button type="button" className="day-opening__cta" disabled={!ctaEnabled} onClick={onCta} data-cta="">
+        <button type="button" className="workspace-button workspace-button--primary day-opening__cta" disabled={!ctaEnabled} onClick={onCta} data-cta="">
           {ctaLabel}
         </button>
       </div>

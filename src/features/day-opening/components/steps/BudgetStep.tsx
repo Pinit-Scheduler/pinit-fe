@@ -1,3 +1,4 @@
+import WorkspaceIcon from '@shared/components/common/WorkspaceIcon'
 import type { Budget, BudgetChoice } from '../../model/flow'
 import { budgetBar, budgetOverLead, deferOption, LABELS } from '../../model/labels'
 import StepHeading from './StepHeading'
@@ -50,7 +51,10 @@ const BudgetStep = ({ budget, deferTitle, choice, locked, onChoose }: BudgetStep
                 disabled={locked}
                 onClick={() => onChoose(value)}
               >
-                {label}
+                <span className="day-opening__mark" aria-hidden="true">
+                  <WorkspaceIcon name="check" width={12} height={12} />
+                </span>
+                <span className="day-opening__opt-text">{label}</span>
               </button>
             ))}
           </div>

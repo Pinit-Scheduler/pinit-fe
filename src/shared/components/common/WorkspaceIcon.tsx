@@ -31,6 +31,8 @@ const paths = {
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
   moon: 'M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z',
   meal: 'M4 3v5a3 3 0 0 0 6 0V3M7 3v18M17 3v18m0-10h4V3a4 4 0 0 0-4 4v4Z',
+  calendarCheck: 'M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1Zm2-3v6m10-6v6M4 10h16m-11 4.5 2 2 4-4',
+  info: 'M12 11v5m0-8h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4',
 } as const
 export type WorkspaceIconName = keyof typeof paths

@@ -1,24 +1,27 @@
 /*
  * 하루 열기. 공유 움직임 토큰과 키프레임(shared/styles/motion.css)을 쓴다.
- * 이 기능의 축하(배지 튀어나옴, 틀린 답의 흔들림)만 `day-opening-` 키프레임을 여기에 둔다.
  * 움직임 줄이기에서는 motion.css가 모든 움직임을 끊고 --motion-distance를 0으로 한다.
+ *
+ * 배치는 흐름 루트의 폭(container `day-opening`)으로 정한다. 기본은 폰(한 칸, 오늘 계획은 위의 접이식 줄),
+ * 640px 이상은 가운데 한 칸(질문 아래 계획 카드), 1024px 이상은 질문과 오늘 계획 두 칸이다.
+ * 스크롤은 `.day-opening__body` 하나가 한다. 단추 띠는 폰에서만 아래에 붙고(sticky), 넓으면 질문 바로 아래에 있다.
  */
 
 .day-opening {
-  --day-opening-pop: 600ms;
-  --day-opening-shake: 350ms;
   --day-opening-slide: calc(var(--motion-distance) * 4);
-  --day-opening-edge: var(--workspace-control-line);
-  --day-opening-cta-edge: color-mix(in srgb, var(--workspace-blue) 72%, #000);
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  overflow: hidden;
+  container: day-opening / inline-size;
   background: var(--workspace-bg);
   color: var(--workspace-ink);
 }
 .day-opening--status {
   align-items: center;
+  justify-content: center;
   padding: 24px 16px;
 }
 .day-opening__status-actions {
@@ -26,31 +29,39 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.day-opening__column {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-width: 440px;
-  min-height: 0;
-  height: 100%;
-  background: var(--workspace-surface);
-}
-@media (min-width: 900px) {
-  .day-opening__column {
-    border-inline: 1px solid var(--workspace-line);
-  }
-}
 
 /* 위 막대 */
 .day-opening__top {
-  padding: 14px 16px 4px;
+  flex: none;
+  padding: 14px 16px;
   padding-top: max(14px, env(safe-area-inset-top, 0px));
+  border-bottom: 1px solid var(--workspace-line);
+  background: var(--workspace-surface);
 }
 .day-opening__top-row {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+.day-opening__top-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.day-opening__top-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--workspace-muted);
+}
+.day-opening__top-count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--workspace-ink);
 }
 .day-opening__close {
   display: grid;
@@ -64,30 +75,86 @@
   cursor: pointer;
 }
 .day-opening__progress {
-  flex: 1;
   height: 12px;
   border-radius: 99px;
   background: var(--c-slate-100);
   overflow: hidden;
 }
 .day-opening__progress i {
+  position: relative;
   display: block;
   height: 100%;
   border-radius: 99px;
   background: var(--workspace-blue);
-  transform-origin: left;
-  transition: transform var(--motion-enter) var(--motion-ease);
+  transition: width 500ms var(--motion-ease);
+}
+.day-opening__progress i::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 3px;
+  height: 3px;
+  border-radius: 9px;
+  background: rgb(255 255 255 / .35);
 }
 .day-opening__streak {
+  flex: none;
+}
+.day-opening-streak {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  min-width: 36px;
-  justify-content: flex-end;
-  font-weight: 800;
-  font-size: 14px;
-  color: var(--c-orange-600);
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--c-slate-200);
+  border-radius: 99px;
+  background: var(--workspace-surface);
+  color: var(--workspace-muted);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.day-opening-streak svg {
+  color: var(--workspace-blue);
+}
+.day-opening-streak__n {
+  font-weight: 600;
+  color: var(--workspace-ink);
+}
+.day-opening-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-slate-200);
+  border-radius: 10px;
+  background: var(--workspace-surface);
+  line-height: 1.55;
+  animation: motion-rise-in 300ms var(--motion-ease) both;
+}
+.day-opening-note > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--workspace-blue);
+}
+.day-opening-note--warn > svg {
+  color: var(--c-amber-600);
+}
+.day-opening-note__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.day-opening-note b {
+  display: block;
+  font-weight: 600;
+}
+.day-opening-note__body {
+  display: block;
+  color: var(--workspace-muted);
+  font-size: 14px;
+}
+.day-opening-note__text > .day-opening-note__body:first-child {
+  color: var(--workspace-ink);
 }
 .day-opening__save-failed {
   display: flex;
@@ -112,21 +179,44 @@
   cursor: pointer;
 }
 
-/* 카드 */
-.day-opening__stage {
-  position: relative;
+/* 본문: 폰은 판(위 줄)과 질문 칸 한 줄씩, 질문 칸이 남은 높이를 채워 단추 띠가 아래 끝에 온다. */
+.day-opening__body {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  gap: 16px;
+  padding: 16px 16px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.day-opening__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.day-opening__aside {
+  order: -1;
+  min-width: 0;
+}
+/* 꽂힌 판: 핀이 판 위로 24px 솟는다. 그 자리가 스크롤 상자 안에 있어야 위 막대에 잘리지 않는다(본문 여백 16 + 8). */
+.day-opening__aside.is-final {
+  padding-top: 8px;
+}
+
+/* 카드: 바뀌는 동안 옛 카드와 새 카드가 같은 칸에 겹친다. */
+.day-opening__stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: 24px;
 }
 .day-opening__card {
-  position: absolute;
-  inset: 0;
+  grid-area: 1 / 1;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  overflow-y: auto;
-  padding: 18px 16px 24px;
+  min-width: 0;
   animation: day-opening-card-in var(--motion-enter) var(--motion-ease) both;
 }
 .day-opening__card[data-phase='out'] {
@@ -147,7 +237,7 @@
 }
 .day-opening__card h1 {
   margin: 0;
-  font-size: 24px;
+  font-size: 22px;
   line-height: 1.35;
   font-weight: 800;
   letter-spacing: -0.01em;
@@ -188,15 +278,32 @@
 }
 .day-opening__taskline {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--c-slate-100);
+  padding: 10px 12px;
+  border: 1px solid var(--c-slate-200);
+  border-radius: 10px;
+  background: var(--workspace-surface);
+}
+.day-opening__taskline-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--workspace-blue);
+}
+.day-opening__taskline-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: center;
+}
+.day-opening__taskline-meta {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--workspace-muted);
 }
 .day-opening__empty,
-.day-opening__note,
 .day-opening__sends {
   margin: 0;
   color: var(--workspace-muted);
@@ -205,8 +312,9 @@
 }
 .day-opening__sends {
   padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--c-slate-100);
+  border: 1px solid var(--c-slate-200);
+  border-radius: 10px;
+  background: var(--workspace-surface);
 }
 
 /* 시작 */
@@ -238,8 +346,9 @@
   flex-direction: column-reverse;
   gap: 2px;
   padding: 12px 6px;
-  border: 2px solid var(--workspace-line);
-  border-radius: 14px;
+  border: 1px solid var(--c-slate-200);
+  border-radius: 13px;
+  background: var(--workspace-surface);
 }
 .day-opening__stats dt {
   font-size: 12px;
@@ -258,37 +367,25 @@
   flex-direction: column;
   gap: 10px;
 }
-.day-opening__opts--grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
 .day-opening__opt {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: flex-start;
   padding: 13px 14px;
-  border: 2px solid var(--day-opening-edge);
-  border-bottom-width: 5px;
-  border-radius: 16px;
+  border: 1px solid var(--c-slate-200);
+  border-radius: 10px;
   background: var(--workspace-surface);
   color: var(--workspace-ink);
   font: inherit;
-  line-height: 1.4;
+  line-height: 1.5;
   text-align: left;
   cursor: pointer;
   transition:
-    transform var(--motion-fast) var(--motion-ease),
     border-color var(--motion-base) var(--motion-ease),
     background-color var(--motion-base) var(--motion-ease);
 }
-.day-opening__opts--grid .day-opening__opt {
-  justify-content: center;
-  text-align: center;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.day-opening__opt:active:not(:disabled) {
-  transform: translateY(3px) scale(var(--motion-press-scale));
+.day-opening__opt:hover:not(:disabled):not([aria-pressed='true']) {
+  border-color: var(--c-slate-300);
 }
 .day-opening__opt[aria-pressed='true'] {
   border-color: var(--workspace-blue);
@@ -304,32 +401,67 @@
 }
 .day-opening__opt.is-wrong {
   border-color: var(--c-orange-600);
-  background: var(--c-orange-50);
-  animation: day-opening-shake var(--day-opening-shake) var(--motion-ease);
+  background: var(--workspace-surface);
 }
-@keyframes day-opening-shake {
-  25% {
-    transform: translateX(-5px);
-  }
-  75% {
-    transform: translateX(5px);
-  }
+.day-opening__opt.is-wrong[aria-pressed='true'] .day-opening__mark,
+.day-opening__opt.is-wrong .day-opening__mark {
+  border-color: var(--c-orange-600);
+  background: transparent;
+  color: transparent;
 }
-.day-opening__box {
+.day-opening__opt-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.day-opening__src {
+  flex: none;
+  align-self: center;
+  font-size: 11px;
+  color: var(--workspace-muted);
+}
+.day-opening__mark {
   display: grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   margin-top: 1px;
-  border: 2px solid var(--day-opening-edge);
-  border-radius: 7px;
+  border: 1.5px solid var(--c-slate-300);
+  border-radius: 50%;
   color: transparent;
+  transition:
+    border-color var(--motion-base) var(--motion-ease),
+    background-color var(--motion-base) var(--motion-ease);
 }
-.day-opening__opt[aria-pressed='true'] .day-opening__box {
+.day-opening__opt[aria-pressed='true'] .day-opening__mark {
   border-color: var(--workspace-blue);
   background: var(--workspace-blue);
   color: var(--workspace-on-accent);
+}
+.day-opening__opt.is-right .day-opening__mark {
+  border-color: var(--c-emerald-600);
+  background: var(--c-emerald-600);
+  color: var(--workspace-on-accent);
+}
+.day-opening__chips-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.day-opening__opt--chip[aria-pressed='true'],
+.day-opening__opt--chip[aria-pressed='true']:disabled {
+  border-color: var(--workspace-blue);
+  background: var(--workspace-blue-soft);
+  color: var(--workspace-blue);
+}
+.day-opening__opt--chip {
+  justify-content: center;
+  padding: 11px 0;
+  border-radius: 8px;
+  font-weight: 500;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 .day-opening__pick-text {
   display: flex;
@@ -340,8 +472,8 @@
 .day-opening__free {
   width: 100%;
   padding: 12px 14px;
-  border: 2px dashed var(--day-opening-edge);
-  border-radius: 16px;
+  border: 1px dashed var(--c-slate-300);
+  border-radius: 10px;
   background: transparent;
   color: var(--workspace-ink);
   font: inherit;
@@ -366,8 +498,8 @@
 .day-opening__skeletons span {
   display: block;
   height: 50px;
-  border-radius: 16px;
-  background: var(--c-slate-100);
+  border-radius: 10px;
+  background: var(--c-slate-200);
 }
 .day-opening__link {
   display: inline-flex;
@@ -402,8 +534,9 @@
   flex-direction: column;
   gap: 8px;
   padding: 14px;
-  border: 2px solid var(--workspace-line);
-  border-radius: 16px;
+  border: 1px solid var(--c-slate-200);
+  border-radius: 10px;
+  background: var(--workspace-surface);
 }
 .day-opening__chips {
   display: flex;
@@ -412,13 +545,13 @@
 }
 .day-opening__chip {
   padding: 8px 12px;
-  border: 2px solid var(--day-opening-edge);
+  border: 1px solid var(--c-slate-200);
   border-radius: 99px;
   background: var(--workspace-surface);
   color: var(--workspace-ink);
   font: inherit;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 500;
   cursor: pointer;
 }
 .day-opening__chip[aria-pressed='true'] {
@@ -436,7 +569,7 @@
   position: relative;
   height: 18px;
   border-radius: 99px;
-  background: var(--c-slate-100);
+  background: var(--c-slate-200);
   overflow: hidden;
 }
 .day-opening__fill {
@@ -468,9 +601,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 아래 단추 띠 */
+/* 아래 단추 띠: 폰은 질문 칸 아래 끝에 붙는 화면 폭의 띠(sticky). 넓으면 질문 바로 아래 단추 줄(초록 띠는 둥근 상자). */
 .day-opening__foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   flex: none;
+  margin: auto -16px 0;
   border-top: 1px solid var(--workspace-line);
   background: var(--workspace-surface);
   transition: background-color var(--motion-base) var(--motion-ease);
@@ -478,10 +615,6 @@
 .day-opening__foot--good {
   border-color: transparent;
   background: var(--c-emerald-50);
-}
-.day-opening__foot--miss {
-  border-color: transparent;
-  background: var(--c-orange-50);
 }
 .day-opening__foot-inner {
   display: flex;
@@ -506,9 +639,6 @@
 .day-opening__foot--good .day-opening__band-text strong {
   color: var(--c-emerald-600);
 }
-.day-opening__foot--miss .day-opening__band-text strong {
-  color: var(--c-orange-600);
-}
 .day-opening__band-text span {
   font-size: 14px;
   line-height: 1.5;
@@ -516,10 +646,6 @@
 }
 .day-opening__foot-error {
   margin: 0;
-  color: var(--c-orange-600);
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.5;
 }
 .day-opening__mini-row {
   display: flex;
@@ -529,7 +655,7 @@
 }
 .day-opening__mini {
   padding: 7px 12px;
-  border: 2px solid var(--c-emerald-600);
+  border: 1px solid var(--c-emerald-600);
   border-radius: 99px;
   background: var(--workspace-surface);
   color: var(--c-emerald-600);
@@ -546,160 +672,122 @@
   display: flex;
   gap: 10px;
 }
-.day-opening__cta {
+.day-opening__foot-actions .day-opening__cta {
   flex: 1;
-  padding: 14px;
-  border: 0;
-  border-bottom: 5px solid var(--day-opening-cta-edge);
-  border-radius: 16px;
-  background: var(--workspace-blue);
-  color: var(--workspace-on-accent);
-  font: inherit;
+  min-height: 44px;
+  border-radius: 8px;
   font-size: 16px;
-  font-weight: 800;
-  cursor: pointer;
-  transition: transform var(--motion-fast) var(--motion-ease);
+  font-weight: 600;
 }
-.day-opening__cta:active:not(:disabled) {
-  transform: translateY(3px) scale(var(--motion-press-scale));
-}
-.day-opening__cta:disabled {
-  border-bottom-color: var(--day-opening-edge);
-  background: var(--c-slate-100);
+.day-opening .day-opening__foot-actions .day-opening__cta:disabled {
+  border-color: var(--workspace-line);
+  background: color-mix(in srgb, var(--workspace-line) 55%, var(--workspace-surface));
   color: var(--workspace-muted);
   cursor: default;
 }
-.day-opening__foot--good .day-opening__cta {
-  border-bottom-color: color-mix(in srgb, var(--c-emerald-600) 72%, #000);
+.day-opening__foot--good .day-opening__foot-actions .day-opening__cta {
+  border-color: var(--c-emerald-600);
   background: var(--c-emerald-600);
 }
-.day-opening__foot--miss .day-opening__cta {
-  border-bottom-color: color-mix(in srgb, var(--c-orange-600) 72%, #000);
-  background: var(--c-orange-600);
-}
-.day-opening__secondary {
+.day-opening__foot-actions .day-opening__secondary {
   flex: none;
-  padding: 14px 16px;
-  border: 2px solid var(--day-opening-edge);
-  border-radius: 16px;
-  background: var(--workspace-surface);
-  color: var(--workspace-ink);
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
+  min-height: 44px;
+  border-radius: 8px;
+  font-weight: 600;
 }
 
 /* 마무리 */
 .day-opening__finish {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-}
-.day-opening__badge--pop {
-  animation: day-opening-pop var(--day-opening-pop) var(--motion-ease) both 100ms;
-}
-@keyframes day-opening-pop {
-  0% {
-    opacity: 0;
-    transform: scale(0.4);
-  }
-  60% {
-    transform: scale(1.12);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
+  gap: 12px;
 }
 .day-opening__summary {
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
-}
-.day-opening__plan {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.day-opening__plan li {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: start;
-  padding: 12px;
-  border: 2px solid var(--workspace-line);
-  border-radius: 14px;
-  animation: motion-rise-in var(--motion-enter) var(--motion-ease) both;
-  animation-delay: calc(var(--motion-stagger) * var(--day-opening-order, 0));
-}
-.day-opening__plan-n {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--workspace-blue);
-  color: var(--workspace-on-accent);
-  font-size: 13px;
-  font-weight: 800;
-}
-.day-opening__plan-text {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-.day-opening__plan-text b {
-  font-size: 15px;
-}
-.day-opening__plan-why {
-  color: var(--workspace-muted);
-}
-.day-opening__plan-min {
-  font-size: 13px;
-  color: var(--workspace-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.day-opening__deferred {
-  opacity: 0.6;
-}
-.day-opening__deferred h2 {
-  margin: 0 0 8px;
-  font-size: 14px;
-  color: var(--workspace-muted);
-}
-.day-opening__deferred ul {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.day-opening__deferred li {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 14px;
 }
 .day-opening__reopen {
-  align-self: center;
+  align-self: flex-start;
 }
+/* 색종이는 흐름 전체(위 막대와 두 칸) 위에서 날린다. 핀이 오른쪽 칸에 있어도 왼쪽 칸까지 걸친다. */
 .day-opening__confetti {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 5;
   width: 100%;
   height: 100%;
   pointer-events: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .day-opening__plan li {
-    animation-delay: 0ms;
+
+/*
+ * 640px 이상: 가운데 한 칸(672px). 스크롤 상자는 화면 폭 그대로라 옆 여백에서도 굴려 스크롤된다.
+ * 단추 띠는 질문 바로 아래에 있고(아래에 붙지 않는다), 판은 그 아래의 카드이며 늘 펼쳐 있다.
+ */
+@container day-opening (min-width: 640px) {
+  .day-opening__body {
+    grid-template-columns: minmax(0, 672px);
+    grid-template-rows: none;
+    justify-content: center;
+    align-content: start;
+    padding: 24px;
+  }
+  .day-opening__aside {
+    order: 0;
+  }
+  /* 질문 아래 카드: 핀이 바로 위 단추 띠에 닿지 않게 띄운다. */
+  .day-opening__aside.is-final {
+    padding-top: 16px;
+  }
+  .day-opening__chips-grid {
+    grid-template-columns: repeat(6, 1fr);
+  }
+  .day-opening__foot,
+  .day-opening__foot--good {
+    position: static;
+    margin: 0;
+    border: 0;
+    background: none;
+  }
+  .day-opening__foot-inner {
+    padding: 0;
+  }
+  .day-opening__foot--good .day-opening__band-text {
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: var(--c-emerald-50);
+  }
+  .day-opening__foot-actions {
+    justify-content: flex-end;
+  }
+  .day-opening__foot-actions .day-opening__cta {
+    flex: none;
+    min-width: 160px;
+  }
+}
+
+/* 1024px 이상: 질문 칸(가운데 640px)과 오른쪽 360px 오늘 계획 판. 판은 스크롤해도 위에 남는다. */
+@container day-opening (min-width: 1024px) {
+  .day-opening__body {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 24px;
+    padding: 28px 32px;
+  }
+  .day-opening__main {
+    width: 100%;
+    max-width: 640px;
+    justify-self: center;
+    padding-top: 8px;
+  }
+  .day-opening__aside {
+    position: sticky;
+    top: 16px;
+    align-self: start;
+  }
+  /* 오른쪽 칸은 본문 위 여백(28px)에 핀 자리가 있다. 스크롤해 붙어 있을 때도 핀이 잘리지 않게 조금 아래에 붙는다. */
+  .day-opening__aside.is-final {
+    top: 24px;
+    padding-top: 0;
+  }
+  .day-opening__card h1 {
+    font-size: 26px;
   }
 }

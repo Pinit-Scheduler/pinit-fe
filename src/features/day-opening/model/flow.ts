@@ -77,6 +77,13 @@ const rawProgress = (flow: Flow): number => {
 /** 0~100 정수. 단계를 끼워 넣어도 뒤로 가지 않는다. 마무리는 100. */
 export const progressOf = (flow: Flow): number => Math.max(flow.shownProgress, rawProgress(flow))
 
+/** 진행 표시 "N / M". N = 지금 차례 + 1, M = 고른 뒤는 단계 수, 고르기 전은 진행 어림과 같은 값. 마무리는 N = M. */
+export const stepCountOf = (flow: Flow): { n: number; m: number } => {
+  const m = flow.picked ? flow.steps.length : flow.steps.length + flow.preselectedCount * 3 + 3
+  if (flow.steps[flow.at]?.kind === 'finish') return { n: m, m }
+  return { n: Math.min(flow.at + 1, m), m }
+}
+
 const withProgress = (flow: Flow): Flow => ({ ...flow, shownProgress: progressOf(flow) })
 
 export const startFlow = (ctx: FlowContext): Flow => {

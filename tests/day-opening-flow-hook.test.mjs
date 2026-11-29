@@ -98,6 +98,7 @@ const setup = (overrides = {}, storage = new Map()) => {
     '../model/consent': model('consent'),
     '../model/flow': model('flow'),
     '../model/labels': labels,
+    '../model/planPanel': model('planPanel'),
     '../model/streak': model('streak'),
     '../model/warmup': model('warmup'),
     './dayOpeningSaver': saver,
@@ -256,4 +257,33 @@ test('검색으로 더한 할 일은 충돌 뒤 다시 읽어도 예상 시간�
   const item = flow.session.draft.items.find((candidate) => candidate.taskId === 7)
   assert.equal(item.defaultMinutes, 45)
   assert.equal(item.importance, 5)
+})
+
+test('확인한 답은 계속 전에 판에만 보이고 저장은 계속에서 한 번 간다', async () => {
+  const unanswered = { ...opening.items[0], impact: null, impactSource: null }
+  const { render, requests } = setup({ opening: { ...opening, items: [unanswered] } })
+  render()
+  await settle()
+  let flow = render()
+  assert.equal(flow.step.kind, 'why')
+  assert.equal(flow.panel.rows[0].impact, null)
+  const puts = () => requests.filter((r) => r.method === 'PUT' && r.url.endsWith('/today')).length
+  const before = puts()
+
+  flow.setSelection((previous) => ({ ...previous, choice: { text: '면접에서 막힘 없이 말한다', source: 'AI' } }))
+  flow = render()
+  flow.cta.run()
+  flow = render()
+  assert.ok(flow.band, '확인하면 띠가 뜬다')
+  assert.equal(flow.panel.rows[0].impact, '면접에서 막힘 없이 말한다', '판에는 바로 보인다')
+  assert.equal(flow.panel.rows[0].now, true)
+  assert.equal(flow.session.draft.items[0].impact, null, '초안에는 아직 넣지 않는다')
+  assert.equal(puts(), before, '확인만으로는 저장하지 않는다')
+
+  flow.cta.run()
+  flow = render()
+  assert.equal(puts(), before + 1, '계속에서 한 번 저장한다')
+  assert.equal(flow.session.draft.items[0].impact, '면접에서 막힘 없이 말한다')
+  assert.equal(flow.step.kind, 'done')
+  assert.equal(flow.panel.rows[0].impact, '면접에서 막힘 없이 말한다')
 })
