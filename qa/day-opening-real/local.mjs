@@ -61,6 +61,12 @@ const minutesText = (minutes) => {
   const rest = minutes % 60
   return hours === 0 ? `${rest}분` : rest === 0 ? `${hours}시간` : `${hours}시간 ${rest}분`
 }
+/** '1시간 30분' → 90 */
+const minutesFrom = (text) => {
+  const hours = /(\d+)시간/.exec(text)
+  const rest = /(\d+)분/.exec(text)
+  return (hours ? Number(hours[1]) * 60 : 0) + (rest ? Number(rest[1]) : 0)
+}
 const durationMinutes = (value) => {
   const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(value)
   assert.ok(match, `ISO 길이가 아니다: ${value}`)
@@ -536,8 +542,63 @@ try {
     const total = latest.opening.items.filter((item) => !item.deferred).reduce((sum, item) => sum + item.plannedMinutes, 0)
     await card().getByText(`고른 일 ${minutesText(total)}`, { exact: true }).waitFor()
     await card().getByText(`남은 시간 ${minutesText(latest.remainingMinutes)}`, { exact: true }).waitFor()
-    await pressCta('계속')
+    assert.equal(await card().locator('li.day-opening__budget-row').count(), 0, '시간 안이고 미룬 일이 없으면 줄 목록이 없다')
   })
+  // 이전 단계: ←는 저장하지 않고 마지막 일의 얼마나로 돌아가 저장된 분을 고른 채 들어간다. 다른 분을 골라 계속하면 서버 기록이 바뀐다.
+  // 이어서 브라우저의 뒤로 키(막아 주는 기록 하나)가 같은 주소에서 한 단계 돌아간다.
+  await step('real-back', async () => {
+    const backButton = page.locator('button.day-opening__back')
+    const chip = (text) => card().locator('.day-opening__opt--chip').filter({ hasText: new RegExp(`^${text}$`) })
+    const pressedChip = async () => (await card().locator('.day-opening__opt--chip[aria-pressed="true"]').textContent()).trim()
+    const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
+    const fits = '오늘 시간 안에 들어와요'
+    await quiet(puts().length, puts, '오늘 가능한가에서는 저장하지 않는다')
+    const before = await readToday(MAIN)
+    const saves = puts().length
+    assert.equal(await backButton.getAttribute('aria-label'), '이전 단계')
+    await backButton.click()
+    await expectHeading('오늘 이 일에 몇 분 쓸까요?')
+    const title = (await card().locator('.day-opening__taskline b').textContent()).trim()
+    const kept = before.opening.items.filter((item) => !item.deferred)
+    const item = kept.find((entry) => entry.taskTitle === title)
+    assert.ok(item, `돌아간 단계의 일(${title})이 오늘 기록에 있다`)
+    assert.equal(item.taskId, [...kept].sort((a, b) => a.position - b.position).at(-1).taskId, '마지막 일')
+    assert.equal(await pressedChip(), minutesText(item.plannedMinutes), `저장된 분(${minutesText(item.plannedMinutes)})이 골라져 있다`)
+    await quiet(saves, puts, '돌아가기만으로는 저장하지 않는다')
+    // 시간 안에 남는 다른 칩 가운데 가장 짧은 것.
+    const total = kept.reduce((sum, entry) => sum + entry.plannedMinutes, 0)
+    const chips = (await card().locator('.day-opening__opt--chip[aria-pressed="false"]').allTextContents()).map((text) => text.trim())
+    const other = chips.find((text) => total - item.plannedMinutes + minutesFrom(text) <= before.remainingMinutes)
+    assert.ok(other, `시간 안에 남는 다른 칩이 있다(${chips})`)
+    const picked = minutesFrom(other)
+    await chip(other).click()
+    assert.equal(await pressedChip(), other)
+    await pressCta('확인')
+    if (await keep.count()) await keep.click()
+    await pressCta('계속')
+    await expectHeading(fits)
+    await until(() => puts().length > saves && puts().slice(saves).every((entry) => entry.status === 200), '계속의 저장')
+    const after = await readToday(MAIN)
+    assert.equal(after.opening.items.find((entry) => entry.taskId === item.taskId).plannedMinutes, picked, `서버 기록의 분이 ${picked}`)
+    const newTotal = after.opening.items.filter((entry) => !entry.deferred).reduce((sum, entry) => sum + entry.plannedMinutes, 0)
+    await card().getByText(`고른 일 ${minutesText(newTotal)}`, { exact: true }).waitFor()
+    assert.equal(await card().locator('li.day-opening__budget-row').count(), 0)
+    // 브라우저의 뒤로 키: 막아 주는 기록이 쌓이고 화면이 그 위치를 받은 뒤에 누른다.
+    await page.waitForFunction(() => window.history.state?.usr?.dayOpeningBackGuard === true)
+    await settle()
+    const savesBeforeKey = puts().length
+    await page.goBack()
+    await expectHeading('오늘 이 일에 몇 분 쓸까요?')
+    assert.equal((await card().locator('.day-opening__taskline b').textContent()).trim(), title, '뒤로 키도 마지막 일의 얼마나')
+    assert.ok(page.url().endsWith('/app/day-opening'), `흐름 화면 주소 그대로(${page.url()})`)
+    assert.equal(await pressedChip(), other, '방금 저장한 분이 골라져 있다')
+    await quiet(savesBeforeKey, puts, '뒤로 키만으로는 저장하지 않는다')
+    await pressCta('확인')
+    if (await keep.count()) await keep.click()
+    await pressCta('계속')
+    await expectHeading(fits)
+  })
+  await pressCta('계속')
   await step('real-first', async () => {
     await expectHeading('가장 먼저 손댈 일은 무엇인가요?')
     await card().locator('button.day-opening__opt', { hasText: '첫 번째 할 일' }).click()
@@ -574,6 +635,7 @@ try {
     assert.equal(schedule.json.state, 'IN_PROGRESS', '09:20 NOT_STARTED였던 일정이 진행 중이 된다')
   }, { dark: false })
 
+  let plannedA = null
   // 5. real-plan --------------------------------------------------------------------------------------------
   await step('real-plan', async () => {
     await todayCard().getByRole('button', { name: '다시 보기', exact: true }).click()
@@ -599,18 +661,19 @@ try {
     assert.equal(query.has('spaceId') || query.has('projectId'), false, '스페이스·프로젝트를 싣지 않는다')
     assert.equal(plan.status, 200)
     await page.locator('.plan-page__apply').waitFor()
-    // 일정이 있는 셋은 블록이 아니다. 일정이 없는 개인 할 일 A만 그 분 길이로 있다.
+    // 일정이 있는 셋은 블록이 아니다. 일정이 없는 개인 할 일 A만 그 분 길이로 있다(`real-back`이 바꾼 경우 그 저장된 분).
+    plannedA = saved.find((item) => item.taskId === personalA.id).plannedMinutes
     assert.deepEqual(plan.response.blocks.map((block) => block.taskId), [personalA.id])
-    assert.equal(durationMinutes(plan.response.blocks[0].duration), 45)
+    assert.equal(durationMinutes(plan.response.blocks[0].duration), plannedA)
   })
   await step('real-plan-apply', async () => {
     await page.locator('.plan-page__apply').click()
     const applied = await until(() => callsOf('POST', '/v2/plans/apply').at(-1), 'apply')
     assert.equal(applied.status, 201, '실제 서버는 새 일정을 만들어 201을 준다')
-    assert.equal(applied.body.blocks.find((block) => block.taskId === personalA.id).plannedMinutes, 45)
+    assert.equal(applied.body.blocks.find((block) => block.taskId === personalA.id).plannedMinutes, plannedA)
     const made = applied.response.schedules[0]
     const read = await direct(MAIN, 'GET', `/v2/schedules/${made.id}`)
-    assert.equal(durationMinutes(read.json.plannedDuration), 45, '새 일정의 계획 길이')
+    assert.equal(durationMinutes(read.json.plannedDuration), plannedA, '새 일정의 계획 길이')
   })
   await step('real-plan-all', async () => {
     await button(page, '모든 작업 보기').click()
