@@ -31,15 +31,15 @@ LC_ALL=C.UTF-8 LANG=C.UTF-8 ./gradlew --no-daemon :modules:task:replanBrowserFix
 # 3. 하네스(뷰포트 하나)
 REAL_VIEWPORT=desktop node qa/day-opening-real/local.mjs      # 마지막 줄: day-opening real QA: 모든 단계 통과
 
-# 4. fixture를 닫고(`{"fixture":true,"closing":true}`) 다른 뷰포트는 새 fixture로 한 번 더 한다
+# 4. fixture를 닫고(`{"fixture":true,"closing":true}`) 다른 두 뷰포트(`tablet`, `mobile`)도 새 fixture로 한 번씩 더 한다
 curl -s --noproxy '*' -X POST http://127.0.0.1:18086/replan-fixture/shutdown
 ```
 
-환경 변수: `REAL_FIXTURE_ORIGIN`(기본 `http://127.0.0.1:18086`, `127.0.0.1`·`http:`·경로 `/`만 받는다), `REAL_VIEWPORT=desktop|mobile`(필수, desktop 1280×860 · mobile 390×800), `REAL_CHROMIUM_PATH`(선택). 하네스를 마친 뒤에는 기본 설정 `npm run build`로 `dist/`를 다시 만든다(위 빌드는 로컬 서버 주소가 박혀 있다). 캡처와 `report.json`은 `.runtime/`(커밋하지 않는다, 매번 비운다)에 남고, 실패하면 `failure.{png,html,json}`도 남는다.
+환경 변수: `REAL_FIXTURE_ORIGIN`(기본 `http://127.0.0.1:18086`, `127.0.0.1`·`http:`·경로 `/`만 받는다), `REAL_VIEWPORT=desktop|tablet|mobile`(필수, desktop 1280×860 · tablet 768×1024 · mobile 390×800), `REAL_CHROMIUM_PATH`(선택). 하네스를 마친 뒤에는 기본 설정 `npm run build`로 `dist/`를 다시 만든다(위 빌드는 로컬 서버 주소가 박혀 있다). 캡처와 `report.json`은 `.runtime/`(커밋하지 않는다, 매번 비운다)에 남고, 실패하면 `failure.{png,html,json}`도 남는다.
 
 ## 장면(한 fixture 안에서 차례로)
 
-`seed` → `real-auto-open`(9802) → `real-flow`(9801: 시작·몸풀기·고르기(검색의 `status=OPEN`)·왜(R3 `NONE`)·`rejected`(400, 서버 문구 그대로)·`close-resume`·`conflict`(409)·`save-lost`(503 뒤 재시도의 409)·남은 답·오늘 가능한가·첫 순서·마무리 R4) → `real-start-first`(09:20 `NOT_STARTED` 일정이 `IN_PROGRESS`) → `real-plan`(고른 일만, 일정 없는 개인 할 일 A만 45분 블록, apply 201) → `real-today-share`(`TODAY_SHARE` R5 204) → `real-complete`(`COMPLETION` R5, `나중에`는 보내지 않음, 고르지 않은 할 일은 묻지 않음) → `real-redecide-kept`(R4b, 완료한 할 일도 고른 채, PUT 200) → `real-day-finished`(다른 화면이 마침 → 409 `DAY_FINISHED`) → `real-review`(주간 리뷰 `GET /v2/statistics/weekly-review`의 `commitments`·`misses`의 키 모음을 견주고, 같은 주 R6 응답에서 하네스가 ADR §7대로 따로 센 값과 `deepEqual`로 맞춘 뒤, 화면의 `다짐 회고` 제목·`하루를 연 날 N/7일`·결과별 띠의 수를 본다) → `real-contract`(하루 열기 응답마다 키 모음을 `src/features/day-opening/api/dayOpeningApi.ts` 타입에서 옮겨 적은 목록과 견준다. 모자라거나 남는 키가 있으면 실패하고 이름을 낸다. R6 `GET /v2/day-openings?from&to`와 `PUT /v2/day-openings/consent`의 409 `CONSENT_OUTDATED`는 하네스가 직접 불러 같이 견준다).
+`seed` → `real-auto-open`(9802) → `real-flow`(9801: 시작·몸풀기·고르기(검색의 `status=OPEN`)·왜(R3 `NONE`)·`rejected`(400, 서버 문구 그대로)·`close-resume`·`conflict`(409)·`save-lost`(503 뒤 재시도의 409)·남은 답·오늘 가능한가·첫 순서·마무리 R4 — 마무리 뒤 오늘 계획 판의 줄 수·첫 줄·합계 글과 꽂힌 핀, 폰은 펼친 판) → `real-start-first`(09:20 `NOT_STARTED` 일정이 `IN_PROGRESS`) → `real-plan`(다시 연 날은 핀이 꽂힌 채·색종이 없음·마무리 연출 없음, 고른 일만, 일정 없는 개인 할 일 A만 45분 블록, apply 201) → `real-today-share`(`TODAY_SHARE` R5 204) → `real-complete`(`COMPLETION` R5, `나중에`는 보내지 않음, 고르지 않은 할 일은 묻지 않음) → `real-redecide-kept`(R4b, 완료한 할 일도 고른 채, PUT 200) → `real-day-finished`(다른 화면이 마침 → 409 `DAY_FINISHED`) → `real-review`(주간 리뷰 `GET /v2/statistics/weekly-review`의 `commitments`·`misses`의 키 모음을 견주고, 같은 주 R6 응답에서 하네스가 ADR §7대로 따로 센 값과 `deepEqual`로 맞춘 뒤, 화면의 `다짐 회고` 제목·`하루를 연 날 N/7일`·결과별 띠의 수를 본다) → `real-contract`(하루 열기 응답마다 키 모음을 `src/features/day-opening/api/dayOpeningApi.ts` 타입에서 옮겨 적은 목록과 견준다. 모자라거나 남는 키가 있으면 실패하고 이름을 낸다. R6 `GET /v2/day-openings?from&to`와 `PUT /v2/day-openings/consent`의 409 `CONSENT_OUTDATED`는 하네스가 직접 불러 같이 견준다).
 
 후보는 8개까지다(BE `DayOpeningPolicy.MAX_CANDIDATES`). 하네스는 `seed`에서 오늘 마감인 일정 없는 할 일 넷(`채움 할 일 1~4`)을 더 만들어 개인 할 일 A·B가 후보 밖에 있게 하고, 고르기에서 `다른 할 일 찾기`로 A를 더한다(검색은 후보에 이미 있는 할 일을 빼고 보인다).
 

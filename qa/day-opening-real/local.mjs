@@ -13,8 +13,8 @@ assert.equal(fixture.hostname, '127.0.0.1')
 assert.equal(fixture.pathname, '/')
 assert.equal(fixture.username + fixture.password, '')
 const viewportName = process.env.REAL_VIEWPORT
-const viewports = { desktop: { width: 1280, height: 860 }, mobile: { width: 390, height: 800 } }
-assert.ok(viewportName in viewports, 'REAL_VIEWPORT=desktop|mobile 가 필요하다(한 번에 하나, fixture 하나)')
+const viewports = { desktop: { width: 1280, height: 860 }, tablet: { width: 768, height: 1024 }, mobile: { width: 390, height: 800 } }
+assert.ok(viewportName in viewports, 'REAL_VIEWPORT=desktop|tablet|mobile 가 필요하다(한 번에 하나, fixture 하나)')
 const viewport = viewports[viewportName]
 
 const frontend = 'http://127.0.0.1:5187'
@@ -546,8 +546,22 @@ try {
     const finish = await until(() => callsOf('POST', '/v2/day-openings/today/finish').at(-1), 'R4')
     assert.equal(finish.status, 200)
     assert.equal(finish.response.streak.current, 1)
-    await page.getByText('연속 1일', { exact: false }).first().waitFor()
-    assert.equal((await readToday(MAIN)).opening.firstTaskId, 1)
+    await page.locator('.day-opening__streak .day-opening-streak__n').filter({ hasText: /^1$/ }).waitFor()
+    const latest = await readToday(MAIN)
+    assert.equal(latest.opening.firstTaskId, 1)
+    // 오늘 계획 판: 서버에 다시 묻지 않고 흐름의 답에서 채운 값이 저장된 하루 열기와 맞는다.
+    const kept = latest.opening.items.filter((item) => !item.deferred)
+    const panel = page.locator('.day-opening-panel')
+    await panel.waitFor()
+    assert.equal(await page.locator('.day-opening-panel__row').count(), kept.length, '판의 줄 수 = 미루지 않은 일')
+    assert.equal((await page.locator('.day-opening-panel__row .day-opening-panel__title').first().textContent()).trim(), '첫 번째 할 일', '첫 순서가 맨 위')
+    const sum = kept.reduce((total, item) => total + (item.plannedMinutes ?? 0), 0)
+    assert.ok((await page.locator('.day-opening-panel__head h2').textContent()).includes(minutesText(sum)), `판의 합계 ${minutesText(sum)}`)
+    await page.locator('.day-opening-panel.is-final').waitFor()
+    await page.locator('.day-opening-panel__pin').waitFor({ state: 'attached' })
+    if (viewportName === 'mobile') {
+      assert.equal(await page.locator('.day-opening-panel__toggle').getAttribute('aria-expanded'), 'true', '폰은 마무리에서 판을 펼친다')
+    }
   })
 
   // 4. real-start-first -------------------------------------------------------------------------------------
@@ -566,6 +580,8 @@ try {
     await page.waitForURL(/\/app\/day-opening$/)
     await expectHeading('오늘은 이거 해 봐요!')
     assert.equal(await page.locator('.day-opening__confetti').count(), 0, '축하 없이')
+    await page.locator('.day-opening-panel__pin.is-placed').waitFor({ state: 'attached' })
+    assert.equal(await page.locator('.day-opening').getAttribute('data-finale'), null, '마무리 연출 없음')
     await button(page, '하루 계획에 배치하기').click()
     await page.waitForURL(/\/app\/plan\?taskIds=\d+(,\d+)*&minutes=\d+(,\d+)*$/)
     const params = new URL(page.url()).searchParams
