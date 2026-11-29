@@ -151,3 +151,21 @@ test('주간 리뷰가 다짐을 센다', async () => {
   assert.equal(other.items, 0)
   assert.deepEqual(other.misses, [])
 })
+
+test('주간 리뷰의 commitments 키는 BE WeeklyReviewResponse와 같다', async () => {
+  const { api, load } = setup()
+  load('src/mocks/dayOpening.ts').mockDayOpeningControls.setNow(Date.parse('2026-11-28T00:30:00Z'))
+  const { body } = await api('/v2/statistics/weekly-review?weekStart=2026-11-23')
+  assert.deepEqual(
+    Object.keys(body.commitments).sort(),
+    [
+      'openedDays', 'longestStreak', 'items', 'met', 'partly', 'notMet', 'unknown', 'deferred',
+      'plannedMinutes', 'actualMinutes', 'actualUnknown', 'misses',
+    ].sort(),
+  )
+  assert.ok(body.commitments.misses.length > 0)
+  for (const miss of body.commitments.misses) {
+    assert.deepEqual(Object.keys(miss).sort(), ['date', 'doneCondition', 'outcome', 'taskId', 'taskTitle'])
+  }
+  assert.match(body.commitments.misses[0].date, /^\d{4}-\d{2}-\d{2}$/)
+})

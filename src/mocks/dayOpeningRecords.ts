@@ -24,8 +24,8 @@ export type MockItem = {
   outcome: MockOutcome
   outcomeVia: string | null
   /**
-   * [D5가 확정할 가정] 주간 리뷰 `commitments`의 실제 시간 시드. 서버 항목 행에는 없는 값이라 R1·R6은 쓰지 않는다
-   * (R6의 `actualMinutes`는 `dayOpening.ts`가 그날 완료와 연결 일정으로 계산한다).
+   * 주간 리뷰 `commitments`의 실제 시간 시드. 서버 항목 행에는 없는 값이라 R1·R6은 쓰지 않는다
+   * (BE는 그날 완료와 연결 일정으로 계산하지만, mock에는 지난날의 완료·일정 기록이 없어 시드 값으로 단순화한다. R6의 `actualMinutes`는 `dayOpening.ts`가 그날 완료와 연결 일정으로 계산한다).
    */
   weeklyActualMinutes: number | null
 }
@@ -119,8 +119,9 @@ export const longestStreakIn = (memberId: number, from: string, to: string) => {
 }
 
 /**
- * 주(월~일)의 다짐 집계. [D5가 확정할 가정] 마친 날만 센다: `items`와 결과 넷은 미루지 않은 항목,
+ * 주(월~일)의 다짐 집계. 집계 규칙은 BE `WeeklyCommitments`와 같다. 마친 날만 센다: `items`와 결과 넷은 미루지 않은 항목,
  * `deferred`는 미룬 항목, 시간은 실제 시간을 아는 항목끼리의 합.
+ * 다만 실제 시간은 지난날의 완료·일정 기록이 없는 mock의 단순화로 시드 값을 쓴다.
  */
 export const commitmentsFor = (memberId: number, weekStart: string): WeeklyCommitmentsLike => {
   ensureDayOpeningFixture()

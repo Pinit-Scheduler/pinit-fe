@@ -105,7 +105,7 @@ export type CommitmentMiss = {
   doneCondition: string | null
 }
 
-/** 주간 리뷰의 `commitments`(ADR §7, 뜻은 D5가 확정할 가정). */
+/** 주간 리뷰의 `commitments`(ADR §7). BE WeeklyReviewResponse.Commitments·CommitmentMiss와 같다. */
 export type WeeklyCommitments = {
   openedDays: number
   longestStreak: number
