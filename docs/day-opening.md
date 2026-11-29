@@ -14,7 +14,7 @@
 - **`/app/day-opening`**: 앱 셸 `app-shell--focus`(메뉴·탭 없이 한 장). 닫으면 `/app/today`로 가고 저장된 답은 남아 `이어 하기`로 돌아온다.
 - **하루 계획**: 흐름의 마지막에서 고른 일만 `?taskIds=&minutes=`로 하루 계획에 넘긴다.
 - **완료 확인 시트**: 어느 화면에서든 할 일을 완료하는 세 경로(일정 완료, 작업 상세의 완료, 작업 카드의 완료)에서, 오늘 하루 열기에서 고른 할 일이면 결과를 묻는다. 고르지 않은 할 일은 묻지 않는다. 오늘 화면의 `오늘 몫 끝냈어요`도 같은 시트로 이어진다. `나중에`는 아무것도 보내지 않는다.
-- **통계 주간 보기의 다짐 회고**: 주간 리뷰에 `commitments`가 있을 때만 그린다. BE에 아직 없어서(D5) 실제 서버에서는 보이지 않는다.
+- **통계 주간 보기의 다짐 회고**: 주간 리뷰 `commitments`가 있을 때만 그린다. D5 BE(`808daee`)가 `commitments`를 주고, 실제 BE로 그려지는 것을 봤다(`real-review`).
 
 ## 화면이 계산하지 않는 것
 
@@ -40,7 +40,7 @@ TS 타입(`src/features/day-opening/api/dayOpeningApi.ts`), mock(`src/mocks/dayO
 
 - 기준: BE는 D3 리뷰(`7df8964`) 이후 하루 열기·하루 계획 소스가 바뀌지 않았다(`git log 7df8964..HEAD -- interfaces/dayopening application/dayopening domain/dayopening interfaces/planning application/planning`가 비어 있다. `782920d`는 ADR 글만 고쳤다).
 - 결과: D3 리뷰의 C1~C20이 모두 반영돼 있고, 새로 찾은 계약 차이는 없다. 그래서 ui-design도 FE의 `src`도 고치지 않았고 다시 옮길 것이 없다.
-- 남은 가정은 C21 하나(주간 리뷰 `commitments`)다. BE에는 아직 없다(D5).
+- C21(주간 리뷰 `commitments`)은 D5 BE로 확정됐다. 열두 이름과 `misses` 다섯 이름이 FE 타입과 같다(BE 근거: `pinit-monolith`의 `docs/day-opening/evidence/d5-review-mcp.md`, head `808daee`). FE 타입·화면은 바꾸지 않았다.
 
 ### 경로와 본문
 
@@ -119,13 +119,13 @@ TS `classifySaveError`는 400의 `errors[i].field`·`rejectedValue`·`reason`을
 
 ### 주간 리뷰 `commitments`
 
-BE에 `commitments`가 없다(`modules` 전체에서 검색해 0건). `WeeklyCommitments`(TS 109-122)와 mock의 값은 가정이다. D5가 BE에 넣을 때 그 모양과 견주고, 그때까지 화면은 `commitments`가 없으면 다짐 회고를 그리지 않는다(`CommitmentReviewSection.tsx`).
+D5 BE가 `commitments`를 준다(`WeeklyReviewResponse.Commitments`·`CommitmentMiss`). 이름·차례·`null` 여부가 `WeeklyCommitments`·`CommitmentMiss`(TS)와 같다. 실제 BE 확인 `real-review`가 키 모음을 견주고, 같은 주의 R6 응답에서 하네스가 ADR §7대로 따로 센 값과 `deepEqual`로 맞춘다. `commitments?`의 `?`는 FE가 D5 BE보다 먼저 나갈 수 있어 남기고, 없으면 구역을 그리지 않는다(`CommitmentReviewSection.tsx`).
 
 ### 남긴 차이
 
 1. `MEMBER_WITHDRAWN`은 D3 계획대로 `lost`(잃은 저장)로 분류한다. mock은 `setWithdrawn`을 켜야만 낸다.
 2. mock은 BE의 Jackson 형 변환을 모두 흉내 내지 않는다. 날짜·정수·불리언·`AnswerSource`처럼 화면이 보내는 종류만 가린다.
-3. mock R6 `actualMinutes`는 "그날 완료 + 내 일정의 경과 분"으로 BE와 같게 계산하지만, 주간 리뷰 `commitments`의 실제 시간(`weeklyActualMinutes`)은 D5 규칙과 별개다.
+3. mock R6 `actualMinutes`는 "그날 완료 + 내 일정의 경과 분"으로 BE와 같게 계산한다. 주간 리뷰 `commitments`의 실제 시간은 BE가 R6의 `actualMinutes` 규칙으로 센다(그날 완료하고 연결 일정이 있는 항목만 예상 분과 함께 더하고 나머지는 `actualUnknown`). mock의 `weeklyActualMinutes`는 시드 값이라 이 규칙과 별개다.
 4. `dayOpeningApi.ts`의 R6 주석("응답 모양은 D1이 확정할 가정")은 모양을 확인한 뒤 D4에서 고쳤다(ui-design 2ea54d2, FE a5d2f15).
 5. mock 하루 계획 응답은 `calibrationApplied`와 블록의 `baseDuration`·`calibrationFactor`·`factorSource`를 싣지 않는다(BE `DayPlanResponse`에는 있다). TS는 `calibrationApplied?`가 선택이라 화면은 보정 안내를 띄우지 않을 뿐 깨지지 않는다. 하루 열기 이전부터 있던 mock이고 고른 일 길과 무관하다.
 6. mock R1의 `defaultMinutes`는 오늘 행의 항목도 "가장 최근 기록"에 센다. BE는 `findLatestPlannedMinutes`가 그 할 일의 가장 최근 날짜 항목을 쓰며 오늘 행도 같은 표라 같게 동작한다.
@@ -180,18 +180,22 @@ D4에서 ui-design을 먼저 고쳐 옮긴 것: 다짐 회고는 `commitments`�
 
 하루 열기(`/app/day-opening`)는 웹 화면이지만 앱 안에는 들어가는 길이 없다. 오늘 탭이 앱 화면이라 웹의 오늘 카드와 자동 열기가 그려지지 않는다(`shouldAutoOpen`은 `nativeShell`이면 `false`). 설정의 `아침에 자동으로 열기` 줄도 앱 안에서는 뜻이 없다. `CompletionCheckHost`는 `AppShell`에 있으므로 앱의 웹뷰 화면(작업·일정)에서 완료하면 완료 확인 시트가 뜬다. 앱 오늘 탭에서 완료한 것은 다음 날 하루 열기의 "어제 다짐"에서 묻는다. 흐름의 닫기는 `/app/today`로 가고, 앱 안에서는 그 이동이 `route` 메시지로 앱의 오늘 탭이 된다([native-app](native-app.md)). 앱 쪽 카드는 `pinit-ios`·`pinit-android`의 일로 남는다.
 
-## D5에 남는 것
+## D5에서 한 것
 
-| 무엇 | 지금(D4) | D5에서 |
-|---|---|---|
-| 완료 확인 시트(세 경로)·`오늘 몫 끝냈어요` | D3가 만들고 D4가 옮겼다. D1의 R1·R5만 쓴다. 실제 BE로 확인했다(`real-today-share`·`real-complete`) | 새로 만들 것 없음. ADR D5 체크에 D4 증거를 쓴다 |
-| 통계 "다짐 회고" | 화면은 있다. 실제 BE의 주간 리뷰에 `commitments`가 없어 그리지 않는다. mock은 `commitments`를 주므로 mock 화면에서만 보인다 | BE가 `weekly_review`(REST)에 `commitments`를 더하면 그 모양을 `WeeklyCommitments`·`CommitmentMiss`(`dayOpeningApi.ts:100-122`)와 견준다. 다르면 ui-design에서 타입·mock·구역을 고쳐 다시 옮기고, 실제 BE로 구역을 본다(`commitments`의 뜻은 D3 계획의 가정이다) |
-| `commitments`의 실제 시간 | mock은 시드 값(`weeklyActualMinutes`) | BE 규칙(그날 완료하고 연결 일정이 있는 항목)으로 계산. FE는 받은 값을 그린다 |
-| MCP `weekly_review` 확장, `list_day_openings`, `PinitMcpEndToEndTest` | 없음 | BE만 |
-| R6(`GET /v2/day-openings`) | API 함수와 mock만, 화면은 쓰지 않는다. 실제 응답 모양은 `real-contract`에서 확인했다 | 화면에 쓸 계획 없음 |
-| AI 동의 카드·AI 선택지 | mock으로만 확인. 실제 BE는 스위치가 꺼져 `available:false`라 카드가 나오지 않는다 | D6(스위치 켜기)에서 실제 서버로 확인 |
+BE head `808daee`, FE head 기준으로 실제 BE(`replanBrowserFixture`, 뷰포트마다 새 fixture)에 `qa/day-opening-real/local.mjs`를 돌렸다. desktop 25단계, mobile 25단계가 모두 통과했고 마지막 줄은 `day-opening real QA: 모든 단계 통과`다.
 
-D5의 FE 일은 `commitments`가 BE에 오면 모양을 견주고 화면을 실제 BE로 보는 것뿐이다. 그때까지 통계의 다짐 회고 구역은 아무것도 그리지 않는다.
+| 무엇 | 결과 |
+|---|---|
+| 완료 확인 시트(세 경로)·`오늘 몫 끝냈어요` | D3가 만들고 D4가 옮겼다. D1의 R1·R5만 쓴다. 실제 BE로 확인했다(`real-today-share`·`real-complete`). 새로 만든 것 없음 |
+| 통계 "다짐 회고" | 실제 BE의 주간 리뷰가 `commitments`를 준다. `real-review`가 열두 이름·`misses` 다섯 이름을 견주고, R6으로 따로 센 값과 같음을 확인했다. 화면은 제목 `다짐 회고`, 첫 줄 `하루를 연 날 N/7일`, 결과별 띠의 수가 맞다. 390px에서 놓친 일 목록의 글이 넘치지 않는다. mock 화면과 다른 것은 숫자·제목뿐이다. FE 타입·화면·mock 변경 없음 |
+| `commitments`의 실제 시간 | BE가 R6 규칙(그날 완료 + 연결 일정)으로 센다. FE는 받은 값을 그린다. 본 값: 실제 시간을 아는 항목 2개(예상 1시간, 실제 0분), 모름 2개. fixture의 고정 시계라 경과가 0분이다 |
+| MCP `weekly_review` 확장, `list_day_openings`, `PinitMcpEndToEndTest` | BE만 했다(BE 기록 `docs/day-opening/evidence/d5-review-mcp.md`) |
+| R6(`GET /v2/day-openings`) | 화면은 쓰지 않는다. `real-review`가 하네스에서 직접 불러 `commitments`를 따로 세는 데 쓴다 |
+| AI 동의 카드·AI 선택지 | mock으로만 확인. 실제 BE는 스위치가 꺼져 `available:false`라 카드가 나오지 않는다. D6(스위치 켜기)에서 실제 서버로 확인 |
+
+실제 BE로 보지 않은 것: 여러 날에 걸친 기록(fixture는 오늘 하루뿐이라 `하루를 연 날`은 1/7, 가장 긴 연속은 1), 실제 시간이 0분보다 큰 항목, 미룬 항목이 있는 주(`deferred` 0). 이 값들은 BE의 단위 시험과 mock 장면이 본다.
+
+배포 차례는 ADR §9(D4 FE 뒤 D5 BE)다. 차례를 바꾸면 `list_day_openings`에 스위치를 더할지 정한다. ADR의 D5 칸은 유지관리자가 체크한다.
 
 ## 두 저장소를 같게 두는 방법
 
