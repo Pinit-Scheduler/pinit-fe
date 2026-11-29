@@ -6,16 +6,23 @@ type FlowTopBarProps = {
   progress: number
   count: { n: number; m: number }
   streak: number
+  /** 돌아갈 단계가 없으면 null(← 단추를 그리지 않는다). */
+  onBack: (() => void) | null
   onClose: () => void
   /** 응답을 받지 못한 저장이 있으면 위 막대 아래 줄. */
   saveFailed: boolean
   onRetry: () => void
 }
 
-/** 흐름의 위 막대: 그만하기, 연속, 머리 줄(하루 열기·N / M)과 진행 막대(뒤로 가지 않는다). */
-const FlowTopBar = ({ progress, count, streak, onClose, saveFailed, onRetry }: FlowTopBarProps) => (
+/** 흐름의 위 막대: 이전 단계, 그만하기, 연속, 머리 줄(하루 열기·N / M)과 진행 막대(뒤로 가지 않는다). */
+const FlowTopBar = ({ progress, count, streak, onBack, onClose, saveFailed, onRetry }: FlowTopBarProps) => (
   <header className="day-opening__top">
     <div className="day-opening__top-row">
+      {onBack && (
+        <button type="button" className="day-opening__back" aria-label={LABELS.topBar.back} onClick={onBack}>
+          <WorkspaceIcon name="back" width={22} height={22} />
+        </button>
+      )}
       <button type="button" className="day-opening__close" aria-label={LABELS.topBar.close} onClick={onClose}>
         <WorkspaceIcon name="close" width={22} height={22} />
       </button>

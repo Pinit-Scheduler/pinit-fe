@@ -35,7 +35,7 @@ const entry = (id, extra = {}) => {
   const { taskId, title, importance, deadlineDate, defaultMinutes, calibrationFactor } = item(id, extra)
   return { taskId, title, importance, deadlineDate, defaultMinutes, calibrationFactor }
 }
-const input = (draft, extra = {}) => ({ draft, step: null, pending: null, picking: null, remainingMinutes: 200, pinned: false, ...extra })
+const input = (draft, extra = {}) => ({ draft, step: null, pending: null, picking: null, deferPreview: null, remainingMinutes: 200, pinned: false, ...extra })
 
 test('줄은 미루지 않은 항목이고 첫 순서가 맨 앞이다', () => {
   const draft = { items: [item(1), item(2, { deferred: true }), item(3)], firstTaskId: 3 }
@@ -319,4 +319,22 @@ test('같은 화면에서 마무리를 떠났다 다시 마치면 핀을 처음�
   assert.ok(timers.size > 0, '시간표를 다시 밟는다')
   runAll()
   assert.equal(render().phase, 'done')
+})
+
+test('오늘 가능한가에서 켜 둔 줄은 판에서 빠진다', () => {
+  const draft = { items: [1, 2, 3].map((id) => item(id, { plannedMinutes: 60 })), firstTaskId: 2 }
+  const plainView = panel.planPanelView(input(draft, { step: { kind: 'budget' } }))
+  assert.equal(plainView.totalMinutes, 180)
+  const view = panel.planPanelView(input(draft, { step: { kind: 'budget' }, deferPreview: [2] }))
+  assert.deepEqual(plain(view.rows.map((r) => r.taskId)), [1, 3])
+  assert.equal(view.totalMinutes, 120)
+  assert.deepEqual(plain(view.deferred), [{ taskId: 2, title: 't2' }])
+  assert.equal(view.over, false)
+  const same = panel.planPanelView(input(draft, { step: { kind: 'budget' }, deferPreview: null }))
+  assert.deepEqual(plain(same), plain(plainView))
+  const back = panel.planPanelView(
+    input({ items: [item(1, { plannedMinutes: 60 }), item(2, { plannedMinutes: 60, deferred: true })], firstTaskId: null }, { step: { kind: 'budget' }, deferPreview: [] }),
+  )
+  assert.deepEqual(plain(back.rows.map((r) => r.taskId)), [1, 2], '끈 줄은 다시 판에 들어온다')
+  assert.equal(back.deferred.length, 0)
 })

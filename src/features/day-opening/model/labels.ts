@@ -18,6 +18,7 @@ export const LABELS = {
     close: '그만하기',
     progress: '진행',
     streakTitle: '연속으로 하루를 연 날',
+    back: '이전 단계',
   },
   intro: {
     title: '오늘 하루를 열어 볼까요?',
@@ -94,11 +95,12 @@ export const LABELS = {
     fitsTitle: '오늘 시간 안에 들어와요',
     fitsBody: '좋아요. 이대로 해 봐요.',
     overTitle: '오늘 남은 시간보다 많아요',
-    shrink: '완료 조건을 줄여서 다시 정하기',
     keep: '그대로 해 보기',
+    deferredTag: '내일로',
+    shrinkRow: '줄이기',
+    fitsDeferredLead: '미룬 일을 다시 넣으려면 눌러서 끄세요.',
+    undeferTitle: '오늘 목록에 다시 넣었어요',
     deferTitle: '내일로 옮겼어요',
-    shrinkTitle: '가장 긴 일의 완료 조건을 다시 정해요',
-    shrinkBody: '오늘 끝낼 수 있는 만큼만 남겨요.',
     keepTitle: '좋아요, 도전해 봐요',
     keepBody: '시간이 모자라면 하루 계획의 "오늘 남은 일정 다시 짜기"로 조정할 수 있어요.',
   },
@@ -183,17 +185,20 @@ export const pickLead = (n: number): string =>
 
 export const expectedLabel = (minutes: number): string => `예상 ${formatMinutes(minutes)}`
 
-export const budgetOverLead = (overMinutes: number): string => `${formatMinutes(overMinutes)}이 넘쳐요. 어떻게 할까요?`
+export const budgetOverLead = (overMinutes: number): string => `${formatMinutes(overMinutes)}이 넘쳐요. 내일로 미룰 일을 눌러 고르세요.`
 
 export const budgetBar = (total: number, remaining: number): { total: string; remaining: string } => ({
   total: `고른 일 ${formatMinutes(total)}`,
   remaining: `남은 시간 ${formatMinutes(remaining)}`,
 })
 
-export const deferOption = (title: string): string => `${title} 내일로 미루기`
-
 export const deferBand = (total: number): string =>
   `할 일은 그대로 남고 오늘 목록에서만 빠져요. 이제 ${formatMinutes(total)}이에요.`
+
+export const deferCta = (n: number): string => `${n}개 내일로 미루기`
+
+export const deferOverBand = (total: number, over: number): string =>
+  `할 일은 그대로 남고 오늘 목록에서만 빠져요. 이제 ${formatMinutes(total)}, 아직 ${formatMinutes(over)}이 넘쳐요. 하루 계획의 "오늘 남은 일정 다시 짜기"로 조정할 수 있어요.`
 
 export const timeBand = (minutes: number): string => `${formatMinutes(minutes)}으로 잡았어요`
 

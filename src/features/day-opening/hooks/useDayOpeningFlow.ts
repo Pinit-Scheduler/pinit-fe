@@ -21,18 +21,26 @@ import {
   activeItems,
   advance,
   afterPick,
-  applyBudgetChoice,
+  applyDeferrals,
   applyPick,
+  applyShrink,
   budgetOf,
+  budgetRows,
+  budgetWith,
   current,
-  deferTarget,
+  deferChanged,
+  deferredIds,
   draftFromOpening,
+  goBack as flowGoBack,
+  previousIndex,
   progressOf,
   reopenFlow,
   resumeFlow,
+  showBudgetList,
   startFlow,
   stepCountOf,
-  type BudgetChoice,
+  toggleDefer,
+  type BudgetView,
   type Draft,
   type DraftItem,
   type Flow,
@@ -44,6 +52,8 @@ import {
   calibrationLine,
   DAY_OPENING_DISCLOSURE_VERSION,
   deferBand,
+  deferCta,
+  deferOverBand,
   LABELS,
   pickCta,
   timeBand,
@@ -54,7 +64,16 @@ import { gradeWarmup, type WarmupResult } from '../model/warmup'
 import { currentSaver, startSaver, type DayOpeningSaver } from './dayOpeningSaver'
 import { useSuggestions } from './useSuggestions'
 
-export type Band = { tone: 'good' | 'miss'; title: string; body?: string; chips?: { values: number[]; labels: string[] } }
+/**
+ * `deferred`는 오늘 가능한가에서 확인한 미루기의 결과. 띠의 계속에서 초안에 넣고 저장한다(돌아가면 버린다).
+ */
+export type Band = {
+  tone: 'good' | 'miss'
+  title: string
+  body?: string
+  chips?: { values: number[]; labels: string[] }
+  deferred?: { flow: Flow; draft: Draft }
+}
 
 /** 단계마다 화면이 들고 있는 답(아직 초안에 넣지 않은 것). 단계가 바뀌면 처음부터. */
 export type Selection = {
@@ -66,7 +85,7 @@ export type Selection = {
   typed: string
   minutes: number | null
   bandMinutes: number | null
-  budget: BudgetChoice | null
+  defer: number[]
   first: number | null
 }
 
@@ -79,7 +98,7 @@ const EMPTY_SELECTION: Selection = {
   typed: '',
   minutes: null,
   bandMinutes: null,
-  budget: null,
+  defer: [],
   first: null,
 }
 
@@ -90,6 +109,8 @@ export type Session = {
   ctx: FlowContext
   catalog: PickCatalogEntry[]
   finished: boolean
+  /** 이번 흐름에서 확인한 어제 다짐의 결과. 돌아오면 고른 채로 보이고, 다시 확인하면 바뀐 것만 보낸다. */
+  yesterdayAnswers: Record<number, Exclude<Outcome, 'NONE'>>
 }
 
 /** 지금 계정의 저장 줄. 보내기 전에 계정을 다시 보아 로그아웃·다른 계정 로그인 뒤에는 쌓인 것을 보내지 않는다. */
@@ -160,8 +181,12 @@ const selectionFor = (session: Session): Selection => {
       }
     case 'time':
       return { ...EMPTY_SELECTION, minutes: item ? (item.plannedMinutes ?? item.defaultMinutes) : null }
+    case 'budget':
+      return { ...EMPTY_SELECTION, defer: deferredIds(session.draft) }
     case 'first':
       return { ...EMPTY_SELECTION, first: session.draft.firstTaskId }
+    case 'yesterday':
+      return { ...EMPTY_SELECTION, yesterday: session.yesterdayAnswers }
     default:
       return EMPTY_SELECTION
   }
@@ -180,7 +205,7 @@ export const sessionFrom = (today: DayOpeningToday): Session => {
   const opening = today.opening
   if (!opening) {
     const draft: Draft = { items: [], firstTaskId: null }
-    return { today, flow: startFlow(ctx), draft, ctx, catalog: catalogOf(today, draft), finished: false }
+    return { today, flow: startFlow(ctx), draft, ctx, catalog: catalogOf(today, draft), finished: false, yesterdayAnswers: {} }
   }
   const base = draftFromOpening(opening.items, opening.firstTaskId, catalogOf(today, { items: [], firstTaskId: null }))
   const flow = resumeFlow(base, ctx)
@@ -192,6 +217,7 @@ export const sessionFrom = (today: DayOpeningToday): Session => {
     ctx: { ...ctx, askConsent: false },
     catalog: catalogOf(today, base),
     finished,
+    yesterdayAnswers: {},
   }
 }
 
@@ -479,7 +505,11 @@ export const useDayOpeningFlow = (dayKey: string) => {
             goNext(session, nextDraft)
             return
           }
-          if (step.kind === 'budget' && selection.budget === 'defer') persist(session, draft)
+          if (step.kind === 'budget' && band.deferred) {
+            persist(session, band.deferred.draft)
+            goNext(session, band.deferred.draft, band.deferred.flow)
+            return
+          }
           goNext(session)
         },
       }
@@ -494,11 +524,21 @@ export const useDayOpeningFlow = (dayKey: string) => {
           enabled: chosen.length > 0,
           secondary: { label: LABELS.yesterday.skip, onClick: () => goNext(session) },
           run: () => {
+            // 이미 보낸 결과와 같은 항목은 다시 보내지 않는다(돌아와 하나만 바꿨을 때).
             for (const [itemId, outcome] of chosen) {
-              saveOutcome(Number(itemId), { outcome, via: 'NEXT_MORNING' }).catch((error: unknown) =>
-                addToast(getRequestFailureMessage(error, LABELS.completionSheet.failed), 'error'),
-              )
+              if (session.yesterdayAnswers[Number(itemId)] === outcome) continue
+              saveOutcome(Number(itemId), { outcome, via: 'NEXT_MORNING' }).catch((error: unknown) => {
+                addToast(getRequestFailureMessage(error, LABELS.completionSheet.failed), 'error')
+                // 보내지 못한 결과는 확인한 것으로 남기지 않는다. 돌아와 같은 결과로 확인하면 다시 보낸다.
+                setSession((previous) => {
+                  if (!previous || previous.yesterdayAnswers[Number(itemId)] !== outcome) return previous
+                  const rest = { ...previous.yesterdayAnswers }
+                  delete rest[Number(itemId)]
+                  return { ...previous, yesterdayAnswers: rest }
+                })
+              })
             }
+            setSession({ ...session, yesterdayAnswers: { ...selection.yesterday } })
             setBand({ tone: 'good', title: LABELS.yesterday.bandTitle, body: LABELS.yesterday.bandBody })
           },
         }
@@ -522,15 +562,18 @@ export const useDayOpeningFlow = (dayKey: string) => {
             const picked = applyPick(draft, selection.pick, session.catalog)
             persist(session, picked)
             const nextFlow = afterPick(flow, picked, session.ctx)
-            const nextSession: Session = { ...session, draft: picked, flow: nextFlow, ctx: { ...session.ctx, askConsent: false } }
+            // 동의는 답했을 때만 끈다. 동의 단계에서 고르기로 돌아와 다시 골라도 동의를 다시 묻는다.
+            const nextSession: Session = { ...session, draft: picked, flow: nextFlow }
             enter(nextSession)
             if (current(nextFlow).kind !== 'consent') askSuggestions(nextSession)
           },
         }
       case 'consent': {
+        // 답한 동의는 이 흐름에서 다시 묻지 않는다(고르기로 돌아와 다시 골라도).
+        const answered: Session = { ...session, ctx: { ...session.ctx, askConsent: false } }
         const proceed = () => {
-          askSuggestions(session)
-          goNext(session)
+          askSuggestions(answered)
+          goNext(answered)
         }
         return {
           label: LABELS.consent.accept,
@@ -543,7 +586,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
                 accountStorageKey(STORAGE_KEYS.dayOpeningAiDeclined, account),
                 declinedValue(account, today.suggestions.consent.currentVersion),
               )
-              askSuggestions(session)
+              askSuggestions(answered)
+              setSession(answered)
               setBand({ tone: 'good', title: LABELS.consent.declinedTitle, body: LABELS.consent.declinedBody })
             },
           },
@@ -592,23 +636,29 @@ export const useDayOpeningFlow = (dayKey: string) => {
           },
         }
       case 'budget': {
-        const budget = budgetOf(draft, today.remainingMinutes)
-        if (budget.fits) return { label: next, enabled: true, run: () => goNext(session) }
+        // 켠 줄이 지금 미룬 일과 같으면 바뀐 것이 없다. 넘치면 그대로 해 보기, 시간 안이면 계속.
+        if (!deferChanged(draft, selection.defer)) {
+          if (budgetOf(draft, today.remainingMinutes).fits) return { label: next, enabled: true, run: () => goNext(session) }
+          return {
+            label: LABELS.budget.keep,
+            enabled: true,
+            run: () => setBand({ tone: 'good', title: LABELS.budget.keepTitle, body: LABELS.budget.keepBody }),
+          }
+        }
+        const on = selection.defer.length
         return {
-          label: confirm,
-          enabled: selection.budget !== null,
+          label: on > 0 ? deferCta(on) : confirm,
+          enabled: true,
           run: () => {
-            const choice = selection.budget
-            if (!choice) return
-            const result = applyBudgetChoice(flow, draft, choice, today.remainingMinutes)
-            setSession({ ...session, flow: result.flow, draft: result.draft })
-            if (choice === 'defer') {
-              setBand({ tone: 'good', title: LABELS.budget.deferTitle, body: deferBand(budgetOf(result.draft, today.remainingMinutes).total) })
-            } else if (choice === 'shrink') {
-              setBand({ tone: 'good', title: LABELS.budget.shrinkTitle, body: LABELS.budget.shrinkBody })
-            } else {
-              setBand({ tone: 'good', title: LABELS.budget.keepTitle, body: LABELS.budget.keepBody })
-            }
+            // 띠에 들고 있다가 계속에서 넣는다. 그동안 줄·막대·판은 켠 줄을 뺀 값으로 보인다.
+            const result = applyDeferrals(flow, draft, selection.defer)
+            const after = budgetOf(result.draft, today.remainingMinutes)
+            setBand({
+              tone: 'good',
+              title: on > 0 ? LABELS.budget.deferTitle : LABELS.budget.undeferTitle,
+              body: after.fits ? deferBand(after.total) : deferOverBand(after.total, after.over),
+              deferred: { flow: result.flow, draft: result.draft },
+            })
           },
         }
       }
@@ -628,6 +678,42 @@ export const useDayOpeningFlow = (dayKey: string) => {
     }
   })()
 
+  /** 오늘 가능한가: 켠 줄을 미룬 것으로 보고 센다. 띠가 떠 있는 동안은 줄을 그대로 둔다. */
+  const budgetView = ((): BudgetView | null => {
+    if (!session || step?.kind !== 'budget') return null
+    const { draft, today } = session
+    return {
+      budget: budgetWith(draft, selection.defer, today.remainingMinutes),
+      rows: budgetRows(draft, selection.defer),
+      list: band !== null || showBudgetList(draft, today.remainingMinutes),
+      changed: deferChanged(draft, selection.defer),
+    }
+  })()
+
+  const toggleDeferRow = (taskId: number) => {
+    const active = sessionRef.current
+    if (!active) return
+    setSelection((previous) => ({ ...previous, defer: toggleDefer(active.draft, previous.defer, taskId) }))
+  }
+
+  /** 줄이기: 켜 둔 미루기를 저장하고 그 일의 어디까지로 간다(띠 없이). */
+  const shrink = (taskId: number) => {
+    if (!session || step?.kind !== 'budget' || band !== null || selection.defer.includes(taskId)) return
+    const result = applyShrink(session.flow, session.draft, selection.defer, taskId)
+    persist(session, result.draft)
+    enter({ ...session, ...result })
+  }
+
+  /** 앞 단계가 있는지. 저장 중이라 지금 돌아갈 수 없어도 참이다(뒤로 키는 그때 흐름을 떠나지 않는다). */
+  const hasPreviousStep = session !== null && previousIndex(session.flow, session.draft) !== null
+  /** 저장하지 않고 한 단계 돌아간다. 띠·거절 문구·선택을 비우고 그 단계의 저장된 답을 고른 채 들어간다. */
+  const canGoBack = hasPreviousStep && finish.status !== 'finishing' && !busy
+  const goBack = () => {
+    if (!session || !canGoBack) return
+    setRejection(null)
+    enter({ ...session, flow: flowGoBack(session.flow, session.draft) })
+  }
+
   // 판은 흐름의 지금 답에서 계산한다. 값이 바뀔 때만 새 판(화면은 판이 바뀐 것을 보고 새로 들어간 칸을 밝힌다).
   const confirmed = band !== null
   // 확인하기 전에는 판에 글을 보이지 않으니, 직접 쓰기의 글자마다 판을 새로 만들지 않는다.
@@ -644,10 +730,11 @@ export const useDayOpeningFlow = (dayKey: string) => {
           session && step?.kind === 'pick'
             ? selection.pick.flatMap((id) => session.catalog.filter((entry) => entry.taskId === id))
             : null,
+        deferPreview: step?.kind === 'budget' ? selection.defer : null,
         remainingMinutes: session?.today.remainingMinutes ?? 0,
         pinned,
       }),
-    [session, step, confirmed, panelText, panelMinutes, selection.pick, pinned],
+    [session, step, confirmed, panelText, panelMinutes, selection.pick, selection.defer, pinned],
   )
 
   return {
@@ -673,7 +760,12 @@ export const useDayOpeningFlow = (dayKey: string) => {
     panel,
     optionsView,
     timeChips: item ? timeChips(item.plannedMinutes ?? item.defaultMinutes) : [],
-    deferTitle: session ? (session.draft.items.find((entry) => entry.taskId === deferTarget(session.draft))?.title ?? null) : null,
+    budgetView,
+    toggleDeferRow,
+    shrink,
+    canGoBack,
+    hasPreviousStep,
+    goBack,
     cta,
     begin,
     enter,

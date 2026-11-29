@@ -88,43 +88,6 @@ test('합계와 넘침', () => {
   assert.deepEqual(plain(flow.activeItems(draft).map((i) => i.taskId)), [1, 2])
 })
 
-test('미루기 대상은 중요도가 가장 낮은 것, 같으면 뒤', () => {
-  const of = (importances) => ({ items: importances.map((importance, i) => item(i + 1, { importance })), firstTaskId: null })
-  assert.equal(flow.deferTarget(of([5, 3, 3])), 3)
-  assert.equal(flow.deferTarget(of([null, 4])), 2)
-  assert.equal(flow.deferTarget(of([4, null])), 1)
-  assert.equal(flow.deferTarget(of([null, null])), 2)
-  assert.equal(flow.deferTarget(of([5])), null)
-  assert.equal(flow.deferTarget({ items: [item(1), item(2, { deferred: true })], firstTaskId: null }), null)
-})
-
-test('줄이기 대상은 가장 긴 것, 같으면 앞', () => {
-  const draft = { items: [60, 90, 90].map((m, i) => item(i + 1, { plannedMinutes: m })), firstTaskId: null }
-  assert.equal(flow.shrinkTarget(draft), 2)
-})
-
-const throughToBudget = (draft) => {
-  const picked = flow.afterPick(advanceTo(flow.startFlow(ctx()), 'pick'), draft, ctx())
-  return advanceTo(picked, 'budget')
-}
-
-test('미룬 뒤에도 넘치면 오늘 가능한가를 한 번 더 본다', () => {
-  const draft = {
-    items: [item(1, { plannedMinutes: 120, importance: 9 }), item(2, { plannedMinutes: 120, importance: 8 }), item(3, { plannedMinutes: 30, importance: 1 })],
-    firstTaskId: null,
-  }
-  const atBudget = throughToBudget(draft)
-  const over = flow.applyBudgetChoice(atBudget, draft, 'defer', 100)
-  assert.equal(over.draft.items[2].deferred, true)
-  assert.equal(over.flow.at, atBudget.at, '띠의 계속이 넘긴다')
-  assert.equal(flow.current(flow.advance(over.flow)).kind, 'budget')
-  const fits = flow.applyBudgetChoice(atBudget, draft, 'defer', 250)
-  assert.equal(flow.current(flow.advance(fits.flow)).kind, 'first')
-  const keep = flow.applyBudgetChoice(atBudget, draft, 'keep', 100)
-  assert.deepEqual(kinds(keep.flow), kinds(atBudget))
-  assert.equal(keep.draft, draft)
-})
-
 test('줄이기를 두 번 해도 막대는 뒤로 가지 않고 매번 새 분으로 잰다', () => {
   let draft = { items: [item(1, { plannedMinutes: 60 }), item(2, { plannedMinutes: 120 })], firstTaskId: null }
   let f = flow.afterPick(advanceTo(flow.startFlow(ctx({ hasWarmup: true })), 'pick'), draft, ctx())
@@ -135,20 +98,19 @@ test('줄이기를 두 번 해도 막대는 뒤로 가지 않고 매번 새 분�
   }
   while (flow.current(f).kind !== 'budget') step(flow.advance(f))
   assert.equal(flow.budgetOf(draft, 120).total, 180)
-  let result = flow.applyBudgetChoice(f, draft, 'shrink', 120)
+  let result = flow.applyShrink(f, draft, [], 2)
   step(result.flow)
   draft = result.draft
-  step(flow.advance(f))
-  assert.equal(kinds(f)[f.at], 'done:2')
+  assert.equal(kinds(f)[f.at], 'done:2', '줄이기는 바로 그 일의 어디까지로 간다')
   step(flow.advance(f))
   assert.equal(kinds(f)[f.at], 'time:2')
   draft = { ...draft, items: draft.items.map((i) => (i.taskId === 2 ? { ...i, plannedMinutes: 90 } : i)) }
   step(flow.advance(f))
   assert.equal(flow.current(f).kind, 'budget')
   assert.deepEqual(plain(flow.budgetOf(draft, 120)), { total: 150, remaining: 120, over: 30, fits: false })
-  result = flow.applyBudgetChoice(f, draft, 'shrink', 120)
+  result = flow.applyShrink(f, draft, [], 2)
   step(result.flow)
-  assert.deepEqual(kinds(f).slice(f.at + 1, f.at + 4), ['done:2', 'time:2', 'budget'])
+  assert.deepEqual(kinds(f).slice(f.at, f.at + 3), ['done:2', 'time:2', 'budget'])
   assert.equal(kinds(f).filter((k) => k === 'done:2').length, 3)
   while (flow.current(f).kind !== 'finish') step(flow.advance(f))
   const beforeFinish = seen.slice(0, -1)
@@ -157,14 +119,6 @@ test('줄이기를 두 번 해도 막대는 뒤로 가지 않고 매번 새 분�
     assert.ok(value < 100)
   })
   assert.equal(seen.at(-1), 100)
-})
-
-test('미룬 일이 첫 순서면 첫 순서를 비운다', () => {
-  const draft = { items: [item(1, { importance: 9 }), item(2, { importance: 1 })], firstTaskId: 2 }
-  const result = flow.applyBudgetChoice(throughToBudget(draft), draft, 'defer', 30)
-  assert.equal(result.draft.firstTaskId, null)
-  const other = { ...draft, firstTaskId: 1 }
-  assert.equal(flow.applyBudgetChoice(throughToBudget(other), other, 'defer', 30).draft.firstTaskId, 1)
 })
 
 test('고르기 전 막대는 어림한다', () => {
@@ -245,4 +199,179 @@ test('단계 세기는 진행 어림과 같고 마무리에서 N = M', () => {
   }
   const last = flow.stepCountOf(f)
   assert.equal(last.n, last.m)
+})
+
+const pickedFlow = (draft, extra = {}) => flow.afterPick(advanceTo(flow.startFlow(ctx()), 'pick'), draft, ctx(extra))
+const at = (f, label) => {
+  let next = f
+  while (kinds(next)[next.at] !== label) {
+    const after = flow.advance(next)
+    assert.notEqual(after.at, next.at, label + '에 닿지 못했다')
+    next = after
+  }
+  return next
+}
+
+test('처음과 이어 하기의 고르기에서는 돌아갈 곳이 없다', () => {
+  assert.equal(flow.previousIndex(flow.startFlow(ctx()), { items: [], firstTaskId: null }), null)
+  const draft = { items: [item(1)], firstTaskId: null }
+  const resumed = flow.resumeFlow(draft, ctx())
+  assert.equal(kinds(resumed)[resumed.at], 'why:1')
+  const back = flow.goBack(resumed, draft)
+  assert.equal(flow.current(back).kind, 'pick')
+  assert.equal(flow.previousIndex(back, draft), null)
+})
+
+test('할 일마다의 단계를 한 칸씩 돌아간다', () => {
+  const draft = { items: [item(1), item(2)], firstTaskId: null }
+  let f = at(pickedFlow(draft), 'why:2')
+  const seen = []
+  while (flow.previousIndex(f, draft) !== null) {
+    f = flow.goBack(f, draft)
+    seen.push(kinds(f)[f.at])
+  }
+  assert.deepEqual(seen, ['time:1', 'done:1', 'why:1', 'pick', 'intro'])
+})
+
+test('미룬 일의 단계와 동의는 건너뛴다', () => {
+  const draft = { items: [item(1), item(2), item(3, { deferred: true })], firstTaskId: null }
+  const atBudget = at(pickedFlow({ items: [item(1), item(2), item(3)], firstTaskId: null }, { askConsent: true }), 'budget')
+  assert.equal(kinds(flow.goBack(atBudget, draft))[flow.goBack(atBudget, draft).at], 'time:2')
+  const atWhy = at(pickedFlow({ items: [item(1), item(2), item(3)], firstTaskId: null }, { askConsent: true }), 'why:1')
+  const back = flow.goBack(atWhy, draft)
+  assert.equal(flow.current(back).kind, 'pick')
+  const first = at(atBudget, 'first')
+  assert.equal(kinds(flow.goBack(first, draft))[flow.goBack(first, draft).at], 'budget')
+})
+
+test('마무리에서는 돌아가지 않는다', () => {
+  const draft = { items: [item(1)], firstTaskId: null }
+  const finish = advanceTo(pickedFlow(draft), 'finish')
+  assert.equal(flow.previousIndex(finish, draft), null)
+  assert.equal(flow.goBack(finish, draft), finish)
+})
+
+test('돌아가면 막대와 단계 세기가 줄고, 다시 앞으로 가면 끼워 넣기 규칙대로', () => {
+  const draft = { items: [item(1), item(2)], firstTaskId: null }
+  const f = at(pickedFlow(draft), 'why:2')
+  const p2 = flow.progressOf(f)
+  const back = flow.goBack(f, draft)
+  assert.ok(flow.progressOf(back) < p2)
+  assert.equal(flow.stepCountOf(back).n, flow.stepCountOf(f).n - 1)
+  assert.equal(flow.progressOf(flow.advance(back)), p2)
+})
+
+test('돌아가도 입력을 바꾸지 않는다', () => {
+  const draft = { items: [item(1), item(2)], firstTaskId: null }
+  const f = at(pickedFlow(draft), 'why:2')
+  const before = plain(f)
+  const draftBefore = plain(draft)
+  flow.goBack(f, draft)
+  assert.deepEqual(plain(f), before)
+  assert.deepEqual(plain(draft), draftBefore)
+})
+
+// ---- 미룰 일을 회원이 고른다 ----
+
+const draftOf = (items, firstTaskId = null) => ({ items, firstTaskId })
+const budgetFlow = (draft, extra = {}) => advanceTo(flow.afterPick(flow.startFlow(ctx()), draft, ctx(extra)), 'budget')
+
+test('처음에는 아무것도 켜지 않고 이미 미룬 일만 켜진다', () => {
+  const draft = draftOf([answered(1), answered(2, { deferred: true }), answered(3)])
+  const rows = flow.budgetRows(draft, flow.deferredIds(draft))
+  assert.deepEqual(rows.map((r) => r.deferred), [false, true, false])
+  assert.deepEqual(rows.map((r) => r.locked), [false, false, false])
+})
+
+test('여럿을 켜고 끄며 막대는 켜진 줄을 뺀다', () => {
+  const draft = draftOf([answered(1), answered(2), answered(3)])
+  let ids = flow.toggleDefer(draft, [], 1)
+  ids = flow.toggleDefer(draft, ids, 3)
+  assert.deepEqual(plain(ids), [1, 3])
+  assert.deepEqual(plain(flow.budgetWith(draft, ids, 120)), { total: 60, remaining: 120, over: 0, fits: true })
+  assert.deepEqual(plain(flow.toggleDefer(draft, ids, 1)), [3])
+})
+
+test('마지막 한 줄은 켤 수 없다', () => {
+  const draft = draftOf([answered(1), answered(2), answered(3)])
+  const rows = flow.budgetRows(draft, [1, 2])
+  assert.equal(rows[2].locked, true)
+  assert.equal(rows[0].locked, false)
+  assert.deepEqual(plain(flow.toggleDefer(draft, [1, 2], 3)), [1, 2])
+})
+
+test('미루면 그 일의 남은 단계를 지우고 다시 넘쳐도 오늘 가능한가를 끼우지 않는다', () => {
+  const draft = draftOf([answered(1), answered(2), answered(3)])
+  const f = budgetFlow(draft)
+  const out = flow.applyDeferrals(f, draft, [3])
+  assert.equal(out.draft.items[2].deferred, true)
+  assert.equal(kinds(out.flow).filter((k) => k === 'budget').length, kinds(f).filter((k) => k === 'budget').length)
+  assert.equal(out.flow.at, f.at)
+  // 남은 60분에 세 일 180분이어도 끼우지 않는다
+  assert.equal(flow.budgetWith(out.draft, [], 60).fits, false)
+  assert.equal(kinds(out.flow).filter((k) => k === 'budget').length, 1)
+})
+
+test('첫 순서를 미루면 비운다', () => {
+  const draft = draftOf([answered(1), answered(2), answered(3)], 3)
+  const f = budgetFlow(draft)
+  assert.equal(flow.applyDeferrals(f, draft, [3]).draft.firstTaskId, null)
+  assert.equal(flow.applyDeferrals(f, draft, [2]).draft.firstTaskId, 3)
+})
+
+test('다시 넣은 일의 빈 답을 묻는다', () => {
+  const draft = draftOf([answered(1), answered(2, { deferred: true, plannedMinutes: null }), answered(3)])
+  const f = budgetFlow(draft)
+  const out = flow.applyDeferrals(f, draft, [])
+  assert.equal(out.draft.items[1].deferred, false)
+  assert.deepEqual(kinds(out.flow).slice(out.flow.at + 1, out.flow.at + 3), ['time:2', 'budget'])
+  const full = draftOf([answered(1), answered(2, { deferred: true }), answered(3)])
+  const g = budgetFlow(full)
+  assert.equal(flow.applyDeferrals(g, full, []).flow.steps.length, g.steps.length)
+})
+
+test('줄이기는 켜 둔 미루기를 먼저 넣는다', () => {
+  const draft = draftOf([answered(1), answered(2), answered(3)])
+  const f = budgetFlow(draft)
+  const out = flow.applyShrink(f, draft, [1], 3)
+  assert.equal(out.draft.items[0].deferred, true)
+  assert.equal(kinds({ steps: [flow.current(out.flow)] })[0], 'done:3')
+  assert.deepEqual(kinds(out.flow).slice(out.flow.at + 1, out.flow.at + 3), ['time:3', 'budget'])
+  assert.ok(flow.progressOf(out.flow) >= flow.progressOf(f))
+  const same = flow.applyShrink(f, draft, [3], 3)
+  assert.equal(same.flow.at, f.at)
+  assert.deepEqual(kinds(same.flow), kinds(f))
+})
+
+test('목록은 넘치거나 미룬 일이 있을 때 보인다', () => {
+  const over = draftOf([answered(1), answered(2)])
+  assert.equal(flow.showBudgetList(over, 60), true)
+  assert.equal(flow.showBudgetList(over, 120), false)
+  const deferred = draftOf([answered(1), answered(2, { deferred: true })])
+  assert.equal(flow.showBudgetList(deferred, 120), true)
+})
+
+test('deferChanged는 차례와 상관없이 집합을 비교한다', () => {
+  const draft = draftOf([answered(1), answered(2, { deferred: true }), answered(3, { deferred: true })])
+  assert.equal(flow.deferChanged(draft, [3, 2]), false)
+  assert.equal(flow.deferChanged(draft, [2]), true)
+  assert.equal(flow.deferChanged(draft, []), true)
+})
+
+test('미룰 일 고르기는 입력을 바꾸지 않는다', () => {
+  const draft = draftOf([answered(1), answered(2, { deferred: true, plannedMinutes: null }), answered(3)], 1)
+  const f = budgetFlow(draft)
+  const before = [plain(f), plain(draft)]
+  flow.applyDeferrals(f, draft, [1])
+  flow.applyShrink(f, draft, [], 3)
+  assert.deepEqual([plain(f), plain(draft)], before)
+})
+
+test('새로 미룬 일의 지금 뒤 단계는 지운다', () => {
+  const draft = draftOf([item(1), item(2), item(3)])
+  const f = flow.afterPick(flow.startFlow(ctx()), draft, ctx())
+  const out = flow.applyDeferrals(f, draft, [3])
+  assert.ok(!kinds(out.flow).includes('why:3'))
+  assert.ok(!kinds(out.flow).includes('time:3'))
+  assert.equal(out.flow.at, f.at)
 })

@@ -163,6 +163,13 @@ node qa/day-opening/local.mjs
 - 결과: desktop(1280x860)·tablet(768x1024)·mobile(390x800) 세 폭 모두 `day-opening real QA: 모든 단계 통과`(폭마다 25줄 `ok`, 폭마다 새 fixture), `fallbacks`·`escaped` 비어 있음. 마무리·다시 연 날 캡처를 세 폭에서 mock 캡처와 견주면 다른 것은 할 일 이름과 숫자뿐이다.
 - 판 단언(`real-first`): R4 뒤 R1을 다시 읽은 `opening.items` 가운데 미루지 않은 수와 판의 줄 수가 같고, 첫 줄이 첫 순서(`첫 번째 할 일`)이며, 머리의 합계 글이 저장된 `plannedMinutes` 합과 같고, `.is-final` 판에 핀이 있다. 다시 연 날(`real-plan`)은 핀이 `is-placed`, 색종이 0, `data-finale` 없음.
 
+**이전 단계(`real-back`, 2026-11-30)**: BE `ec4e9da1`(fixture 전용 worktree, 읽기 전용, 소스를 바꾸지 않았다), FE `d145486`(ui-design `73a9d33`을 옮긴 커밋)에 로컬 서버 주소를 박아 빌드했다. 뷰포트마다 fixture를 새로 띄웠다.
+
+- `real-budget`: 시간 안이고 미룬 일이 없는 날은 "오늘 시간 안에 들어와요"만 있고 줄 목록(`li.day-opening__budget-row`)이 0이다.
+- `real-back`(그 바로 뒤, "계속"을 누르기 전): 위 막대의 ←(`aria-label` `이전 단계`)가 마지막 일(`position`이 가장 큰 미루지 않은 항목)의 `오늘 이 일에 몇 분 쓸까요?`로 돌아가고, R1에 저장된 분의 칩이 골라져 있으며, R2(`PUT /v2/day-openings/today`) 수가 그대로다. 시간 안에 남는 다른 칩을 골라 확인·계속하면 R1을 다시 읽은 그 항목의 `plannedMinutes`가 새 값이고 오늘 가능한가의 "고른 일" 합계도 바뀐다. 이어서 막아 주는 기록(`history.state.usr.dayOpeningBackGuard`)이 쌓인 뒤 `page.goBack()` 한 번이 주소 `/app/day-opening`을 그대로 둔 채 같은 일의 얼마나로 한 단계 돌아가고(방금 저장한 분이 골라짐, `PUT` 없음), 다시 계속해 오늘 가능한가에서 `real-first`로 이어 간다.
+- `real-back`이 마지막 일(검색으로 더한 개인 할 일 A, 45분)의 분을 바꾸므로 `real-plan`·`real-plan-apply`의 블록 길이 단언은 45 대신 R1에서 읽은 A의 `plannedMinutes`와 견준다.
+- 결과: desktop·tablet·mobile 세 폭 모두 `day-opening real QA: 모든 단계 통과`(폭마다 26줄 `ok` = 지난 25줄 + `real-back`, 폭마다 새 fixture). `escaped`·하루 열기와 하루 계획의 fallback이 비어 있다는 하네스 끝 단언이 세 번 모두 통과했다.
+
 실제 BE로 보지 않은 것(fixture가 보여 줄 수 없다): 자정(`DAY_CHANGED` 화면), AI 동의·AI 선택지(스위치가 꺼져 `available:false`), `MEMBER_WITHDRAWN`, 다짐 회고 화면(`commitments` 없음). 이들은 mock 장면과 "계약 대조"로만 본다.
 
 ## 화면이 정한 것
@@ -192,6 +199,14 @@ D3 계획의 "이 계획이 정한 것" 표를 따르고, D3 실행에서 바뀐
 - 색종이 캔버스는 `devicePixelRatio`를 1.5까지만 쓴다(큰 화면에서 캔버스 한도를 넘지 않게).
 - `plan-panel.css`의 움직임 줄이기 규칙은 움직임 규칙과 같은 선택자로 뒤에 두어 실제로 이긴다(시험이 선택자마다 본다). 배치 시험의 `z-index: 5`는 `.day-opening__confetti` 블록 안에서만 본다.
 - 다시 확인: 두 저장소 시험 1158개 통과·lint·build, mock QA 세 폭(desktop 44·tablet 44·mobile 45줄 `ok`), 실제 BE 하네스 desktop·mobile(폭마다 새 fixture, 25줄 `ok`씩). 남긴 것: 리뷰 Minor 2(프레임마다의 중력), 5(판의 `max-height`), 7(빈 칸 대비), 8(연속 알약 스타일 위치), 9(폰 펼친 줄의 초점), 11(하네스 합계의 부분 문자열 비교).
+
+**이전 단계와 미룰 일 고르기**(설계: [이전 단계와 미룰 일 고르기 설계](https://github.com/Pinit-Scheduler/pinit-docs/blob/main/docs/superpowers/specs/2026-11-29-day-opening-back-and-defer-design.md), ui-design `73a9d33`(`90a64e7..73a9d33`), FE `d145486`로 옮김, 서비스 워커 캐시 `v47`):
+
+- **← 자리**: 위 막대 `.day-opening__top-row`의 맨 왼쪽, 그만하기(`.day-opening__close`) 앞의 `button.day-opening__back`(`aria-label` `이전 단계`, 아이콘 `WorkspaceIcon name="back"`, 크기·포커스는 그만하기와 같다). 돌아갈 단계는 지금 차례보다 앞에서 가장 가까운, 동의(`consent`)가 아니고 미룬 일의 단계가 아닌 단계다. 돌아갈 단계가 없거나 마무리이거나 마치는 중이거나 저장 중(`busy`)이면 그리지 않는다(자리를 비워 두지 않는다). 돌아가면 막대·"N / M"이 그 자리의 값으로 줄어든다.
+- **돌아갈 때는 저장하지 않는다**: R2(`PUT /v2/day-openings/today`)를 보내지 않고, 띠·거절 문구·선택을 비운 뒤 그 단계에 저장된 답을 고른 채 들어간다. 다시 저장하는 것은 "계속"을 누를 때뿐이다. 이미 받은 AI 선택지를 다시 부르지 않는다. 어제 다짐은 이번 흐름에서 확인한 결과를 고른 채이고 다시 확인하면 바뀐 항목만 보낸다(보내기가 실패한 항목은 확인한 것에서 뺀다). 답하지 않은 동의에서 고르기로 돌아와 다시 골라도 동의를 다시 묻는다. 미루기 띠에서 돌아가면 그 미루기를 버린다.
+- **뒤로 키의 기록 하나**: 돌아갈 단계가 생기면 흐름 화면이 `navigate(지금 주소, { state: { ...location.state, dayOpeningBackGuard: true } })`로 같은 주소의 기록을 하나만 더 쌓는다(`history.pushState`를 직접 부르지 않는다). 브라우저·안드로이드의 뒤로 키로 그 기록이 빠지면(`POP`) 돌아갈 단계가 있으면 한 단계 돌아가고(아직 있으면 다시 쌓는다), 앞 단계는 있지만 저장 중이라 지금 돌아갈 수 없으면 기록만 다시 쌓고 그대로 있고(`hold`), 앞 단계가 없으면 그만하기처럼 떠난다. 판단은 순수 함수 `model/backGuard.ts`, 실행은 `hooks/useStepBackGuard.ts`. Esc는 지금처럼 그만하기다.
+- **떠나는 길**: 그만하기(×·Esc·빈 화면의 단추), 첫 일 시작하기, 하루 계획에 배치하기는 모두 막아 주는 기록을 먼저 `navigate(-1)`로 걷어 낸 뒤 그 `POP` 다음에 이동한다. 그래서 떠난 뒤의 뒤로 키가 흐름 화면을 다시 열지 않는다.
+- **넘칠 때 줄 고르기**: 오늘 가능한가는 넘치거나 오늘 미룬 일이 하나라도 있을 때만 미루지 않은 일과 오늘 미룬 일을 초안 차례로 줄(`li.day-opening__budget-row`)로 보인다. 둘 다 아니면 "오늘 시간 안에 들어와요"와 본문만 보이고 줄이 없다. 처음에는 이미 미룬 일만 켜져 있고, 줄을 눌러 여럿 켜고 끈다. 막대·넘친 시간·판은 켠 줄을 뺀 값으로 바로 바뀐다. 켜지지 않은 줄이 하나뿐이면 그 줄은 눌리지 않는다(`aria-disabled`). 켠 줄에는 `내일로` 표시, 켜지지 않은 줄에는 `줄이기` 단추(줄 단추 밖의 형제)가 있다. 아래 단추는 바뀐 것이 없으면 넘칠 때 `그대로 해 보기`·시간 안이면 `계속`, 켠 줄이 N개면 `N개 내일로 미루기`, 다시 넣기만 했으면 `확인`이다. 미루기는 띠의 "계속"에서 초안에 넣고 R2를 한 번 보내며, 다시 넘쳐도 `budget` 단계를 끼우지 않는다. 첫 순서가 미룬 일이면 `firstTaskId`를 비운다. 줄이기는 켜 둔 미루기를 먼저 넣고 R2 한 번 뒤 그 일의 어디까지·얼마나·오늘 가능한가를 끼워 바로 어디까지로 간다. 다시 넣은 일의 빈 답은 그 단계를 끼워 묻는다.
 
 D4에서 ui-design을 먼저 고쳐 옮긴 것: 다짐 회고는 `commitments`가 없거나 읽는 중이거나 실패하면 아무것도 그리지 않는다(D5 전에 통계 화면이 흔들리지 않게). 고르기의 검색은 `status=OPEN`을 보낸다(담당 필터는 BE 검색에 없다). AI 제안은 `source === 'AI'`일 때만 기억한다(동의 전의 `NONE`·`HISTORY`가 같은 날 동의 뒤의 AI를 막지 않게). `/app/day-opening`은 앱 셸의 "웹이 그린다" 목록에 있다. 다시 정하기·시작 뒤에 저장 처리를 다시 붙인다(`saverEpoch`). 검색으로 더한 할 일은 충돌 뒤·이어 하기에도 예상 시간을 기본 분으로 쓴다. 검색 결과가 이미 더해졌으면 `찾는 할 일이 없어요.`를 보이지 않는다.
 
@@ -229,7 +244,9 @@ for d in src public tests qa; do
 done
 ```
 
-출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v46`, `public/sw.js`와 `constants.js`)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값(v44)보다 크다(`tests/service-worker-cache-version.test.mjs`는 두 파일이 서로 같은지만 본다. master의 v44보다 큰지는 `origin/master`와 직접 견줘 확인했다. 이 브랜치의 전 값은 v45).
+출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v47`, `public/sw.js`와 `constants.js`)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값(v46)보다 크다(`tests/service-worker-cache-version.test.mjs`는 두 파일이 서로 같은지만 본다. master의 v46보다 큰지는 2026-11-30에 받은 `origin/master`(`6fea37e`)와 직접 견줘 확인했다).
+
+이전 단계와 미룰 일 고르기(2026-11-30): ui-design `73a9d33`의 `src`·`public`·`tests`·`qa/day-opening`을 `rsync -a --delete`로 옮긴 뒤 넷 모두 `diff -rq` 출력이 없고, `qa` 전체(`screenshots`·`node_modules`·`.runtime`·`day-opening-real` 제외)도 출력이 없다. 옮긴 커밋은 FE `d145486`이고 바뀐 것은 하루 열기 파일과 캐시 두 파일뿐이다.
 
 ## 검증한 것과 하지 않은 것
 
@@ -238,6 +255,10 @@ done
 - 시험: ui-design과 FE 모두 `node --test --test-concurrency=1` 1153개 통과(최종 리뷰 수정 뒤 `npm test` 1158개), lint 깨끗, `npm run build` 통과. ui-design `afddafa`와 FE의 `src`·`public`·`tests`·`qa`(screenshots·`day-opening-real`·`.runtime` 제외)는 `diff -rq` 출력이 없다.
 - mock 화면 확인(`node qa/day-opening/local.mjs`): FE에서 desktop·tablet·mobile 세 폭 모두 `day-opening QA: 모든 단계 통과`(ui-design Task 7과 같은 파일이다). 폭마다 배치(한 칸·질문 아래 판·두 칸), 마무리 단계 순서와 간격(`pin` → `burst` 420ms ± → `done` 2400ms ±), 폰의 판 펼침, 움직임 줄이기, 다시 연 날을 본다.
 - 실제 BE 확인: 위 "실제 BE 확인". BE `6da05d9`, 폭 셋, 25단계씩 통과. 화면이 받은 모든 하루 열기 응답의 키 모음이 타입과 같다.
+- **이전 단계와 미룰 일 고르기**(2026-11-30, ui-design `73a9d33` → FE `d145486`):
+  - 시험: FE `node --test --test-concurrency=1` 1196개 중 1193개 통과. 실패 3개는 `tests/day-replanning-mocks.test.mjs`(`:58`·`:99`·`:141`)의 실제 시각에 기대는 기존 실패이고 이번 변경 전 FE `6fea37e`에서도 같다(이번에 옮긴 파일은 하루 열기 파일과 캐시 두 파일뿐이다). lint 깨끗, `npm run build` 통과. 두 저장소 같음과 캐시 `v47`은 위 "두 저장소를 같게 두는 방법".
+  - mock QA 세 폭: ui-design에서 장면마다(`QA_SCENE`) desktop·tablet·mobile을 모두 돌려 `back`·`back-key`·`defer-many`·`budget`·`shrink-twice`를 포함한 장면이 통과했다. `review` 장면만 월요일 0시에 주가 바뀌어 비는 기존 요일 의존 실패로 돌리지 못했다. FE에서도 같은 파일로 `back`(6줄 `ok`)·`back-key`(12)·`defer-many`(6)·`budget`(3)·`shrink-twice`(3)·`keyboard`(3)를 세 폭으로 다시 돌려 모두 `day-opening QA: 모든 단계 통과`였다.
+  - 실제 BE 세 폭의 `real-back`: 위 "실제 BE 확인". BE `ec4e9da1`, 폭마다 새 fixture, 26단계씩 통과.
 - **실제 BE가 찾은 버그**: 다시 정하기(R4b) 뒤에는 새 저장 줄이 만들어지지만 오류 처리(토스트·되돌아가기·다시 시도)를 다는 effect가 다시 돌지 않았다(`reopen`이 같은 `today` 객체를 유지해 의존성이 안 바뀐다). 그래서 다시 정한 뒤 다른 화면이 마치면 409 `DAY_FINISHED`가 나도 토스트도 이동도 없이 화면이 멈추고, 이후 저장이 조용히 버려졌다. 방금 연 직후의 같은 409는 정상이라 mock 확인에서는 보이지 않았다. ui-design에서 `saverEpoch`(저장 줄을 만들 때마다 올려 effect 의존성에 넣는다)로 고치고, 409·400·503 시험 셋과 mock 장면 `reopen-conflict`를 더했다. 옛 코드에서는 이 시험과 장면이 실패한다. 고친 뒤 실제 BE의 `real-day-finished`가 통과한다.
 
 **기록만 하고 고치지 않은 것(D3 Minor)**
@@ -264,17 +285,23 @@ done
 - 축하 연출의 느낌(정지 화면으로만).
 - 마무리의 시간 간격(핀 → 색종이 420ms, 색종이 2400ms)과 움직임 줄이기: mock QA에서만 쟀다. 실제 BE 하네스는 시간을 재지 않고 단계가 끝난 뒤의 판·핀 상태만 본다.
 - D3 Minor 1·7·8(위, 기록만).
+- 이전 단계의 뒤로 키를 실제 안드로이드 기기·설치한 PWA의 뒤로 키, iOS Safari의 스와이프 뒤로, 핀잇 앱 셸(`pinit-ios`·`pinit-android`의 웹뷰)에서 누르는 것. Chromium의 `page.goBack()`으로만 봤다.
+- 실제 BE에서 넘치는 날의 여러 개 미루기·다시 넣기·줄이기: fixture의 날은 시간 안에 들어와 줄 목록이 없다. mock QA(`budget`·`defer-many`·`shrink-twice`)로만 확인했다.
+
+**알고 남긴 것(고치지 않았다)**
+
+- 막아 주는 기록을 쌓은 직후 약 30ms 동안(React가 기록을 쌓은 새 위치를 아직 그리지 않은 사이) 누른 브라우저 뒤로 키·Esc는 뜻한 대로 처리되지 않고 삼켜질 수 있다. 되돌릴 수 있는 일이다(흐름을 벗어나도 오늘 카드의 '이어 하기'로 저장된 답에서 이어 간다). mock QA의 `back-key`는 기록이 쌓이고 화면이 그 위치를 받은 뒤에 누른다. 나중에 고친다면 기록을 `queueMicrotask`로 미룬 `navigate(..., { flushSync: true })`로 쌓는 길이 있다(시험하지 않은 제안).
 
 ## 구현 위치
 
 `src/features/day-opening/` 아래:
 
-- `model/`: 순수 규칙(`flow`, `answers`, `today`, `format`, `labels`, `keys`, `streak`, `warmup`, `consent`, `saveQueue`, `planFocus`, 오늘 계획 판 `planPanel`, 마무리 시간표·핀 자리 `finale`).
+- `model/`: 순수 규칙(`flow`, `answers`, `today`, `format`, `labels`, `keys`, `streak`, `warmup`, `consent`, `saveQueue`, `planFocus`, 오늘 계획 판 `planPanel`, 마무리 시간표·핀 자리 `finale`, 뒤로 키의 막아 주는 기록 판단 `backGuard`).
 - `api/`: `dayOpeningApi.ts`(R1~R6·동의, 저장 오류 분류 `classifySaveError`), `dayOpeningQuery.ts`.
-- `hooks/`: `useDayOpeningFlow`(흐름·저장·다시 정하기·판), `dayOpeningSaver`, `useDayOpeningToday`, `useSuggestions`, `useFinale`(마무리 단계 `pin` → `burst` → `done`), `usePlanOpen`(폰의 판 펼침).
+- `hooks/`: `useDayOpeningFlow`(흐름·저장·다시 정하기·판), `dayOpeningSaver`, `useDayOpeningToday`, `useSuggestions`, `useFinale`(마무리 단계 `pin` → `burst` → `done`), `usePlanOpen`(폰의 판 펼침), `useStepBackGuard`(막아 주는 기록을 쌓고 `POP`을 이전 단계·떠나기로 바꾸며 떠나는 길 `exit`를 준다).
 - `components/`: 흐름 단계(`steps/`), 오늘 카드, 설정 카드, 완료 확인(`CompletionCheckHost`), `CommitmentReviewSection`, `Celebration`, `FlowTopBar`, `FeedbackFooter`, 오늘 계획 판 `PlanPanel`, 안내 줄 `NoteLine`, 연속 알약 `StreakPill`.
 - `pages/DayOpeningPage.tsx`, `completionCheckStore.ts`, `paths.ts`, 스타일.
 - mock 둘: `src/mocks/dayOpening.ts`(와 `dayOpeningRecords.ts`), 하루 계획의 고른 일은 `src/mocks/planner.ts`.
-- 시험: `tests/day-opening-*.test.mjs`(answers, api, flow, flow-hook, format, layout, mocks, page, panel, parts, plan-mocks, review-section, save, saver, small, store, suggestions, today)와 `tests/native-shell.test.mjs`.
+- 시험: `tests/day-opening-*.test.mjs`(answers, api, back-guard, flow, flow-hook, format, layout, mocks, page, panel, parts, plan-mocks, review-section, save, saver, small, store, suggestions, today)와 `tests/native-shell.test.mjs`.
 - 브라우저 확인: `qa/day-opening/`(mock), `qa/day-opening-real/`(실제 BE, FE에만).
 

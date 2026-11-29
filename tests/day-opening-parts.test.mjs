@@ -44,6 +44,10 @@ const ChoiceStep = load('components/steps/ChoiceStep.tsx', {
   './StepHeading': { default: () => null },
   './TaskLine': { default: () => null },
 })
+const BudgetStep = load('components/steps/BudgetStep.tsx', {
+  './StepHeading': { default: () => null },
+  '../../model/format': modules('src/features/day-opening/model/format.ts'),
+})
 const html = (component, props) => renderToStaticMarkup(React.createElement(component, props))
 
 test('위 막대는 하루 열기와 N / M, 달력 체크 연속을 그린다', () => {
@@ -103,4 +107,54 @@ test('부품 CSS에 눌리는 두꺼운 단추와 흔들림이 없다', () => {
   assert.ok(chip.split('}')[0].includes('color: var(--workspace-blue)'))
   const wrong = css.slice(css.indexOf(".day-opening__opt.is-wrong[aria-pressed='true'] .day-opening__mark"))
   assert.ok(wrong.split('}')[0].includes('background: transparent'))
+})
+
+const budgetRows = [
+  { taskId: 1, title: '가', minutes: 60, deferred: false, locked: false },
+  { taskId: 2, title: '나', minutes: 60, deferred: true, locked: false },
+  { taskId: 3, title: '다', minutes: 30, deferred: false, locked: true },
+]
+const budgetProps = (view, extra = {}) => ({ view, locked: false, onToggle() {}, onShrink() {}, ...extra })
+const count = (out, part) => out.split(part).length - 1
+
+test('넘치면 줄마다 내일로·줄이기를 그린다', () => {
+  const view = { budget: { total: 150, remaining: 120, over: 30, fits: false }, rows: budgetRows, list: true, changed: false }
+  const out = html(BudgetStep, budgetProps(view))
+  assert.equal(count(out, 'class="day-opening__opt"'), 3)
+  assert.equal(count(out, 'aria-pressed="true"'), 1)
+  assert.equal(count(out, 'day-opening__src'), 1)
+  assert.ok(out.includes('>내일로<'))
+  assert.equal(count(out, 'aria-disabled="true"'), 1)
+  assert.equal(count(out, 'day-opening__shrink'), 2)
+  assert.ok(out.includes('aria-label="가 줄이기"') && out.includes('aria-label="다 줄이기"'), '줄이기는 어느 일인지 읽힌다')
+  assert.equal(count(out, '>줄이기</button>'), 2, '보이는 글은 줄이기 그대로')
+  assert.ok(out.includes('내일로 미룰 일을 눌러 고르세요.'))
+  assert.ok(out.includes('day-opening__budget-min'))
+  const fits = html(BudgetStep, budgetProps({ ...view, budget: { total: 90, remaining: 120, over: 0, fits: true } }))
+  assert.ok(fits.includes('미룬 일을 다시 넣으려면 눌러서 끄세요.'))
+  assert.equal(count(fits, 'class="day-opening__opt"'), 3)
+})
+
+test('목록이 없으면 시간 안이라고만 하고 줄을 그리지 않는다', () => {
+  const view = { budget: { total: 60, remaining: 120, over: 0, fits: true }, rows: budgetRows.slice(0, 1), list: false, changed: false }
+  const out = html(BudgetStep, budgetProps(view))
+  assert.ok(out.includes('좋아요. 이대로 해 봐요.'))
+  assert.ok(!out.includes('day-opening__opt'))
+  assert.ok(!out.includes('day-opening__shrink'))
+})
+
+test('띠가 떠 있으면 줄과 줄이기를 누를 수 없다', () => {
+  const view = { budget: { total: 150, remaining: 120, over: 30, fits: false }, rows: budgetRows, list: true, changed: false }
+  const out = html(BudgetStep, budgetProps(view, { locked: true }))
+  assert.equal(count(out, 'disabled=""'), 5)
+})
+
+test('위 막대는 돌아갈 곳이 있을 때만 ←를 그린다', () => {
+  const props = { progress: 40, count: { n: 2, m: 5 }, streak: 3, onClose() {}, saveFailed: false, onRetry() {} }
+  const withBack = renderToStaticMarkup(React.createElement(FlowTopBar, { ...props, onBack() {} }))
+  const back = withBack.indexOf(`aria-label="${labels.LABELS.topBar.back}"`)
+  assert.ok(back >= 0 && back < withBack.indexOf(`aria-label="${labels.LABELS.topBar.close}"`), '←가 그만하기보다 앞에 온다')
+  assert.match(withBack, /data-icon="back"/)
+  const without = renderToStaticMarkup(React.createElement(FlowTopBar, { ...props, onBack: null }))
+  assert.equal(without.includes(labels.LABELS.topBar.back), false)
 })
