@@ -152,15 +152,16 @@ demo 회원에게는 어제부터 12일 전까지 날마다 마친 기록이 있
 node qa/day-opening/local.mjs
 ```
 
-개발 서버를 5199번에 스스로 띄우고 PC 1280x860, 폰 390x800에서 장면마다 새 탭으로 로그인해 메뉴와 단추로만 옮겨 다닌다. 단계마다 가로 넘침과 기대하지 않은 console error를 보고 화면을 `qa/day-opening/screenshots/`에 밝은·어두운 테마로 찍는다(`deviceScaleFactor: 1`, 커밋하지 않는다). 환경 변수: `QA_ORIGIN`(이미 띄운 앱 사용), `QA_VIEWPORT=desktop|mobile`, `QA_SCENE=<장면>`(예: `flow`, `midnight`, `reopen-conflict`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`. 같은 내용이 ui-design README "하루 열기 화면 확인"에 있다.
+개발 서버를 5199번에 스스로 띄우고 PC 1280x860, 태블릿 768x1024, 폰 390x800에서 장면마다 새 탭으로 로그인해 메뉴와 단추로만 옮겨 다닌다. 단계마다 가로 넘침과 기대하지 않은 console error를 보고 화면을 `qa/day-opening/screenshots/`에 밝은·어두운 테마로 찍는다(`deviceScaleFactor: 1`, 커밋하지 않는다). 환경 변수: `QA_ORIGIN`(이미 띄운 앱 사용), `QA_VIEWPORT=desktop|tablet|mobile`, `QA_SCENE=<장면>`(예: `flow`, `midnight`, `reopen-conflict`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`. 같은 내용이 ui-design README "하루 열기 화면 확인"에 있다.
 
 ## 실제 BE 확인
 
 [`qa/day-opening-real/README.md`](../qa/day-opening-real/README.md)가 하네스(실행 방법, 장면, 실제로 보내는 요청과 하네스가 답하는 것)를 설명한다. `pinit-monolith`의 시험용 launcher `:modules:task:replanBrowserFixture`(로컬 전용 H2, 고정 시계)에 붙여 돌린다. FE에만 있는 파일이다.
 
-- BE: `782920d`(읽기 전용, 소스를 바꾸지 않았다). 뷰포트마다 fixture를 새로 띄웠다.
-- 장면: 첫 열기 자동 열기, 고르기(검색의 `status=OPEN`)·왜(R3 `NONE`)·400 `rejected`·`close-resume`·409 `conflict`·503 `save-lost`·마무리(R4)·첫 순서 시작·하루 계획 적용·`TODAY_SHARE`·`COMPLETION` 결과(R5)·다시 정하기(R4b)·다른 화면이 마친 뒤의 409 `DAY_FINISHED`·주간 리뷰에 다짐 회고가 없음·응답 키 모음 대조(R1~R6, 동의의 `CONSENT_OUTDATED`).
-- 결과: 마지막 실행에서 desktop·mobile 모두 `day-opening real QA: 모든 단계 통과`(`sawSearched` 단언을 더한 69ed8ee 이후 하네스로 mobile을 새 fixture에서 다시 돌려 통과를 확인했다)(25줄 `ok`), `fallbacks`·`escaped` 비어 있음.
+- BE: `6da05d9`(읽기 전용, 소스를 바꾸지 않았다). 뷰포트마다 fixture를 새로 띄웠다. FE는 ui-design `afddafa`(반응형 작업 `9859f7e..afddafa`)를 옮긴 `f9ec03b`에 로컬 서버 주소를 박아 빌드했다.
+- 장면: 첫 열기 자동 열기, 고르기(검색의 `status=OPEN`)·왜(R3 `NONE`)·400 `rejected`·`close-resume`·409 `conflict`·503 `save-lost`·마무리(R4, 이어서 오늘 계획 판의 줄 수·첫 줄·합계 글과 꽂힌 핀, 폰은 펼친 판)·첫 순서 시작·다시 연 날(핀이 꽂힌 채, 색종이·마무리 연출 없음)·하루 계획 적용·`TODAY_SHARE`·`COMPLETION` 결과(R5)·다시 정하기(R4b)·다른 화면이 마친 뒤의 409 `DAY_FINISHED`·주간 리뷰에 다짐 회고가 없음·응답 키 모음 대조(R1~R6, 동의의 `CONSENT_OUTDATED`).
+- 결과: desktop(1280x860)·tablet(768x1024)·mobile(390x800) 세 폭 모두 `day-opening real QA: 모든 단계 통과`(폭마다 25줄 `ok`, 폭마다 새 fixture), `fallbacks`·`escaped` 비어 있음. 마무리·다시 연 날 캡처를 세 폭에서 mock 캡처와 견주면 다른 것은 할 일 이름과 숫자뿐이다.
+- 판 단언(`real-first`): R4 뒤 R1을 다시 읽은 `opening.items` 가운데 미루지 않은 수와 판의 줄 수가 같고, 첫 줄이 첫 순서(`첫 번째 할 일`)이며, 머리의 합계 글이 저장된 `plannedMinutes` 합과 같고, `.is-final` 판에 핀이 있다. 다시 연 날(`real-plan`)은 핀이 `is-placed`, 색종이 0, `data-finale` 없음.
 
 실제 BE로 보지 않은 것(fixture가 보여 줄 수 없다): 자정(`DAY_CHANGED` 화면), AI 동의·AI 선택지(스위치가 꺼져 `available:false`), `MEMBER_WITHDRAWN`, 다짐 회고 화면(`commitments` 없음). 이들은 mock 장면과 "계약 대조"로만 본다.
 
@@ -173,6 +174,13 @@ D3 계획의 "이 계획이 정한 것" 표를 따르고, D3 실행에서 바뀐
 - 하루 계획에는 첫 순서를 앞에 두어 보내지 않는다(서버가 `taskIds`의 순서를 보지 않는다). 화면도 "먼저 배치된다"고 말하지 않는다.
 - 400 뒤에는 그 위반이 가리키는 단계로 돌아간다.
 - 자동 열기의 기기 기억은 계정마다다.
+
+**반응형 배치·오늘 계획 판·핀 꽂기 마무리**(설계: [day-opening 반응형 설계](https://github.com/Pinit-Scheduler/pinit-docs/blob/main/docs/superpowers/specs/2026-11-29-day-opening-responsive-design.md), ui-design `afddafa`, 서비스 워커 캐시 `v46`):
+
+- 폭 판정은 창이 아니라 `.day-opening { container: day-opening / inline-size }`다. 규칙은 `@container day-opening (min-width: 640px)`·`(min-width: 1024px)` 둘뿐이고 폰 배치가 기본(container query가 없으면 한 칸)이다. 640px 미만은 한 칸, 640–1023px은 `max-width: 720px` 가운데 한 칸(질문 → 단추 띠 → 판 순), 1024px 이상은 질문 칸과 360px 판의 두 칸(판은 `sticky`)이다. 640px 위에서는 확인 단추 띠가 질문 바로 아래에 있다.
+- 오늘 계획 판(`PlanPanel`)은 서버에 묻지 않고 흐름의 현재 답에서 계산한다(`model/planPanel.ts`). 줄은 번호·제목·왜·끝·분이고 지금 묻는 줄이 표시되며, 합계는 분이 정해진 줄만 더하고, 남은 시간 막대는 넘치면 주황이다. 확인해 띠가 떠 있는 답과 시간 칩의 지금 값도 보이지만 초안·저장은 지금처럼 "계속"에서만 한다(저장 시점 D3 그대로). 폰은 질문 위의 접이식 줄이고 기본 접힘이다. 마무리의 고른 일·미룬 일 목록은 판으로 옮겼다.
+- 부품: 선택 행(1px 테두리·체크 원·출처 `AI 제안`/`지난 답`), 칩, 안내 줄(`NoteLine`, 흔들림 없음), 연속 알약(`StreakPill`, 달력 체크 아이콘, 오늘 카드와 같은 부품), 확인 단추(`workspace-button workspace-button--primary`, 꺼진 단추도 보인다). 색은 핀잇 토큰만 쓰고 어두운 테마를 지킨다.
+- 마무리는 `finaleTimeline`(`model/finale.ts`)이 정한 `data-finale` 단계(`pin` → `burst` → `done`)로 진행한다. 판 오른쪽 위에 핀이 700ms에 떨어져 튕기고(그림자·파란 고리·판 눌림), 번호가 줄마다 120ms씩 늦춰 채워지고, 핀이 떨어지기 시작하고 420ms 뒤 핀 자리에서 색종이 2400ms(110조각)가 터진다. 폰은 접힌 판을 먼저 펼친 뒤 핀을 꽂는다. 움직임 줄이기와 다시 연 날(`celebrate: false`)은 핀이 꽂힌 채이고 색종이·튕김·고리·눌림이 없다.
 
 D4에서 ui-design을 먼저 고쳐 옮긴 것: 다짐 회고는 `commitments`가 없거나 읽는 중이거나 실패하면 아무것도 그리지 않는다(D5 전에 통계 화면이 흔들리지 않게). 고르기의 검색은 `status=OPEN`을 보낸다(담당 필터는 BE 검색에 없다). AI 제안은 `source === 'AI'`일 때만 기억한다(동의 전의 `NONE`·`HISTORY`가 같은 날 동의 뒤의 AI를 막지 않게). `/app/day-opening`은 앱 셸의 "웹이 그린다" 목록에 있다. 다시 정하기·시작 뒤에 저장 처리를 다시 붙인다(`saverEpoch`). 검색으로 더한 할 일은 충돌 뒤·이어 하기에도 예상 시간을 기본 분으로 쓴다. 검색 결과가 이미 더해졌으면 `찾는 할 일이 없어요.`를 보이지 않는다.
 
@@ -210,15 +218,15 @@ for d in src public tests qa; do
 done
 ```
 
-출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v45`, `public/sw.js`와 `constants.js`)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값(v44)보다 크다(`tests/service-worker-cache-version.test.mjs`는 두 파일이 서로 같은지만 본다. master의 v44보다 큰지는 master와 직접 견줘 확인했다).
+출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v46`, `public/sw.js`와 `constants.js`)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값(v44)보다 크다(`tests/service-worker-cache-version.test.mjs`는 두 파일이 서로 같은지만 본다. master의 v44보다 큰지는 `origin/master`와 직접 견줘 확인했다. 이 브랜치의 전 값은 v45).
 
 ## 검증한 것과 하지 않은 것
 
 **검증한 것**
 
-- 시험: ui-design과 FE 모두 `node --test --test-concurrency=1` 1127개 통과, lint 깨끗, `npm run build` 통과.
-- mock 화면 확인(`node qa/day-opening/local.mjs`): desktop 42단계, mobile 43단계 통과. ui-design 캡처와 견주면 156장 중 143장이 바이트 같고 나머지 13장은 색종이 위치·토스트 투명도·1~5px 안티앨리어싱 차이였다.
-- 실제 BE 확인: 위 "실제 BE 확인". BE `782920d`, 뷰포트 둘, 25단계씩 통과. 화면이 받은 모든 하루 열기 응답의 키 모음이 타입과 같다.
+- 시험: ui-design과 FE 모두 `node --test --test-concurrency=1` 1153개 통과, lint 깨끗, `npm run build` 통과. ui-design `afddafa`와 FE의 `src`·`public`·`tests`·`qa`(screenshots·`day-opening-real`·`.runtime` 제외)는 `diff -rq` 출력이 없다.
+- mock 화면 확인(`node qa/day-opening/local.mjs`): FE에서 desktop·tablet·mobile 세 폭 모두 `day-opening QA: 모든 단계 통과`(ui-design Task 7과 같은 파일이다). 폭마다 배치(한 칸·질문 아래 판·두 칸), 마무리 단계 순서와 간격(`pin` → `burst` 420ms ± → `done` 2400ms ±), 폰의 판 펼침, 움직임 줄이기, 다시 연 날을 본다.
+- 실제 BE 확인: 위 "실제 BE 확인". BE `6da05d9`, 폭 셋, 25단계씩 통과. 화면이 받은 모든 하루 열기 응답의 키 모음이 타입과 같다.
 - **실제 BE가 찾은 버그**: 다시 정하기(R4b) 뒤에는 새 저장 줄이 만들어지지만 오류 처리(토스트·되돌아가기·다시 시도)를 다는 effect가 다시 돌지 않았다(`reopen`이 같은 `today` 객체를 유지해 의존성이 안 바뀐다). 그래서 다시 정한 뒤 다른 화면이 마치면 409 `DAY_FINISHED`가 나도 토스트도 이동도 없이 화면이 멈추고, 이후 저장이 조용히 버려졌다. 방금 연 직후의 같은 409는 정상이라 mock 확인에서는 보이지 않았다. ui-design에서 `saverEpoch`(저장 줄을 만들 때마다 올려 effect 의존성에 넣는다)로 고치고, 409·400·503 시험 셋과 mock 장면 `reopen-conflict`를 더했다. 옛 코드에서는 이 시험과 장면이 실패한다. 고친 뒤 실제 BE의 `real-day-finished`가 통과한다.
 
 **기록만 하고 고치지 않은 것(D3 Minor)**
@@ -243,6 +251,7 @@ done
 - 자정을 넘긴 실제 서버(`DAY_CHANGED`는 mock으로만).
 - AI를 켠 실제 서버(D6).
 - 축하 연출의 느낌(정지 화면으로만).
+- 마무리의 시간 간격(핀 → 색종이 420ms, 색종이 2400ms)과 움직임 줄이기: mock QA에서만 쟀다. 실제 BE 하네스는 시간을 재지 않고 단계가 끝난 뒤의 판·핀 상태만 본다.
 - D3 Minor 1·7·8(위, 기록만).
 
 ## 구현 위치
