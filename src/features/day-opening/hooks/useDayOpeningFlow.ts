@@ -630,6 +630,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
 
   // 판은 흐름의 지금 답에서 계산한다. 값이 바뀔 때만 새 판(화면은 판이 바뀐 것을 보고 새로 들어간 칸을 밝힌다).
   const confirmed = band !== null
+  // 확인하기 전에는 판에 글을 보이지 않으니, 직접 쓰기의 글자마다 판을 새로 만들지 않는다.
+  const panelText = confirmed ? answerText : ''
   const panelMinutes = selection.bandMinutes ?? selection.minutes
   const pinned = step?.kind === 'finish' && finish.status === 'done'
   const panel = useMemo(
@@ -637,7 +639,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
       planPanelView({
         draft: session?.draft ?? { items: [], firstTaskId: null },
         step,
-        pending: pendingAnswer(step, { confirmed, text: answerText, minutes: panelMinutes }),
+        pending: pendingAnswer(step, { confirmed, text: panelText, minutes: panelMinutes }),
         picking:
           session && step?.kind === 'pick'
             ? selection.pick.flatMap((id) => session.catalog.filter((entry) => entry.taskId === id))
@@ -645,7 +647,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
         remainingMinutes: session?.today.remainingMinutes ?? 0,
         pinned,
       }),
-    [session, step, confirmed, answerText, panelMinutes, selection.pick, pinned],
+    [session, step, confirmed, panelText, panelMinutes, selection.pick, pinned],
   )
 
   return {

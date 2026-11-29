@@ -190,6 +190,8 @@ test('판은 지금 줄·넘침·접힘을 그린다', () => {
   const out = drawPanel(view)
   assert.equal(out.match(/<li class="day-opening-panel__row/g).length, 2)
   assert.equal(out.match(/day-opening-panel__row is-now/g).length, 1)
+  assert.equal(out.match(/aria-current="step"/g).length, 1, '지금 묻는 줄만 aria-current')
+  assert.match(out, /<li class="day-opening-panel__row is-now" aria-current="step">/)
   assert.ok(out.includes('· 2개 · 1시간 30분'))
   assert.ok(out.includes('aria-label="오늘 계획"'))
   assert.ok(out.includes('aria-expanded="true"') && out.includes('접기'))
@@ -271,4 +273,50 @@ test('폰의 오늘 계획 줄은 마무리에 들어서면 늘 펼친다', () =
     return m.exports.usePlanOpen
   })()
   assert.equal(revisit.render(() => hook(true))[0], true, '마무리로 열린 날도 펼친다')
+})
+
+test('같은 화면에서 마무리를 떠났다 다시 마치면 핀을 처음부터 다시 꽂는다', () => {
+  const h = hookRunner()
+  const source = readFileSync(new URL('../src/features/day-opening/hooks/useFinale.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
+  const timers = new Map()
+  let nextId = 1
+  const module = { exports: {} }
+  vm.runInNewContext(outputText, {
+    module,
+    exports: module.exports,
+    setTimeout: (fn, ms) => {
+      timers.set(nextId, { fn, ms })
+      return nextId++
+    },
+    clearTimeout: (id) => timers.delete(id),
+    require: requireFrom({
+      react: h.react,
+      '@shared/motion/tokens': { prefersReducedMotion: () => false },
+      '../model/finale': finale,
+    }),
+  })
+  const { useFinale } = module.exports
+  const refs = { root: { current: null }, pin: { current: null } }
+  let active = true
+  const render = () => h.render(() => useFinale(active, refs))
+  const runAll = () => {
+    const due = [...timers.values()].sort((a, b) => a.ms - b.ms)
+    timers.clear()
+    due.forEach((timer) => timer.fn())
+  }
+
+  assert.equal(render().phase, 'pin', '처음 마치면 바로 핀')
+  runAll()
+  assert.equal(render().phase, 'done')
+
+  active = false
+  assert.equal(render().phase, 'idle', '마무리를 떠나면 처음으로')
+  assert.equal(timers.size, 0)
+
+  active = true
+  assert.equal(render().phase, 'pin', '다시 마치면 다시 꽂는다')
+  assert.ok(timers.size > 0, '시간표를 다시 밟는다')
+  runAll()
+  assert.equal(render().phase, 'done')
 })

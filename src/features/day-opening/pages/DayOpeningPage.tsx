@@ -186,6 +186,8 @@ const DayOpeningPage = () => {
 
   const locked = band !== null
   const today = session?.today
+  // 몇 번째 할 일인지는 판의 번호를 따른다(다시 연 날은 첫 순서가 판의 맨 위다).
+  const position = (panel.currentIndex ?? 0) + 1
 
   const renderStep = (): ReactElement => {
     if (!session || !step || !today) return <></>
@@ -251,7 +253,7 @@ const DayOpeningPage = () => {
             field={step.kind === 'why' ? 'impact' : 'doneCondition'}
             title={item.title}
             deadlineDate={item.deadlineDate}
-            position={activeItems(session.draft).findIndex((entry) => entry.taskId === item.taskId) + 1}
+            position={position}
             today={today.date}
             view={flow.optionsView}
             chosen={selection.choice}
@@ -268,7 +270,7 @@ const DayOpeningPage = () => {
           <TimeStep
             title={item.title}
             deadlineDate={item.deadlineDate}
-            position={activeItems(session.draft).findIndex((entry) => entry.taskId === item.taskId) + 1}
+            position={position}
             today={today.date}
             chips={flow.timeChips}
             chosen={selection.minutes ?? item.defaultMinutes}
@@ -300,7 +302,7 @@ const DayOpeningPage = () => {
       case 'finish':
         return (
           <FinishStep
-            streak={streakTarget}
+            streak={finish.status === 'done' ? finish.to : streakTarget}
             onReopen={finish.status === 'done' && !finish.celebrate ? () => void flow.reopen() : null}
             reopenBusy={flow.busy}
           />

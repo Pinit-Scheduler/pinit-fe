@@ -72,6 +72,7 @@ const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: Pl
               <li
                 key={row.taskId}
                 className={`day-opening-panel__row${row.now ? ' is-now' : ''}${view.pinned ? ' is-pinned' : ''}`}
+                aria-current={row.now ? 'step' : undefined}
                 style={view.pinned ? { ['--day-opening-n-delay' as string]: `${numberDelayMs(index)}ms` } : undefined}
               >
                 <span className="day-opening-panel__n">{row.n}</span>

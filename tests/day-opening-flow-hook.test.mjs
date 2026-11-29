@@ -287,3 +287,22 @@ test('확인한 답은 계속 전에 판에만 보이고 저장은 계속에서 
   assert.equal(flow.step.kind, 'done')
   assert.equal(flow.panel.rows[0].impact, '면접에서 막힘 없이 말한다')
 })
+
+test('직접 쓰기의 글자마다 판을 새로 만들지 않고 확인하면 그 글을 보인다', async () => {
+  const unanswered = { ...opening.items[0], impact: null, impactSource: null }
+  const { render } = setup({ opening: { ...opening, items: [unanswered] } })
+  render()
+  await settle()
+  let flow = render()
+  assert.equal(flow.step.kind, 'why')
+  const before = flow.panel
+  for (const typed of ['면', '면접', '면접 준비']) {
+    flow.setSelection((previous) => ({ ...previous, typed }))
+    flow = render()
+    assert.equal(flow.panel, before, `${typed}: 판은 그대로`)
+  }
+  flow.cta.run()
+  flow = render()
+  assert.notEqual(flow.panel, before)
+  assert.equal(flow.panel.rows[0].impact, '면접 준비')
+})

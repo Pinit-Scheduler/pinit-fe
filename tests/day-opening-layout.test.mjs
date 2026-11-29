@@ -80,5 +80,24 @@ test('plan-panel.css의 시간은 finale.ts와 같다', async () => {
   }
   const pin = blocks(panelCss, '\n.day-opening-panel__pin {').map((block) => block.body).join('\n')
   assert.ok(pin.includes('top: -24px') && pin.includes('right: 22px'), '핀 자리는 판 오른쪽 위')
-  assert.ok(css.includes('z-index: 5'), '색종이 캔버스는 흐름 전체 위')
+  const confetti = blocks(css, '\n.day-opening__confetti {').map((block) => block.body).join('\n')
+  assert.match(confetti, /z-index: 5;/, '색종이 캔버스는 흐름 전체 위')
+})
+
+test('움직임 줄이기 규칙은 판의 움직임 규칙마다 같은 선택자로 이긴다', () => {
+  const panelCss = readFileSync(new URL('../src/features/day-opening/components/plan-panel.css', import.meta.url), 'utf8')
+  const reduced = blocks(panelCss, '@media (prefers-reduced-motion: reduce)')
+  assert.equal(reduced.length, 1)
+  const rest = outside(panelCss, reduced)
+  const moving = [...rest.matchAll(/([^{}]+)\{[^{}]*animation:\s*(?!none)[^;]+;[^{}]*\}/g)]
+    .flatMap((match) => match[1].split(','))
+    .map((selector) => selector.replace(/\/\*[\s\S]*?\*\//g, '').trim())
+    .filter((selector) => selector && !selector.startsWith('from') && !selector.startsWith('to') && !/^\d/.test(selector))
+  assert.ok(moving.length >= 6, `움직이는 규칙 ${moving.length}개`)
+  const selectors = reduced[0].body
+    .split('{')[0]
+    .split(',')
+    .map((selector) => selector.trim())
+  assert.ok(reduced[0].body.includes('animation: none'))
+  for (const selector of moving) assert.ok(selectors.includes(selector), `움직임 줄이기에 ${selector}`)
 })

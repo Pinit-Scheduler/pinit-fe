@@ -6,6 +6,8 @@ const COLOR_TOKENS = ['--workspace-blue', '--c-emerald-500', '--c-orange-500', '
 
 /** 프레임마다 아래로 더하는 속도. */
 const GRAVITY = 0.3
+/** 색종이는 선명할 까닭이 없다. 큰 화면에서 캔버스가 너무 커지지 않게(사파리 한도 약 16.7MP) 배율을 묶는다. */
+const MAX_PIXEL_RATIO = 1.5
 
 type Piece = { x: number; y: number; vx: number; vy: number; size: number; spin: number; angle: number; color: string }
 
@@ -28,7 +30,7 @@ const Celebration = ({ origin }: CelebrationProps) => {
     const context = canvas.getContext('2d')
     if (!context) return
     const { width, height } = canvas.getBoundingClientRect()
-    const ratio = window.devicePixelRatio || 1
+    const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO)
     canvas.width = Math.round(width * ratio)
     canvas.height = Math.round(height * ratio)
     context.scale(ratio, ratio)
