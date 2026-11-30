@@ -10,7 +10,7 @@
 2. 마이그레이션 `V2_0029`(칼럼 추가만).
 3. BE 배포. 새 BE는 옛 FE의 요청(할 일만 든 R2, 일정 없는 마무리)도 받는다(ADR-0039 §8).
 4. **BE PR #268이 운영에 반영된 것을 확인한 뒤에** 이 FE 브랜치를 병합한다. 옛 BE에 새 FE가 붙으면 R2의 `scheduleId`·`plannedStart`가 거절되고 마무리가 일정을 만들지 않는다.
-5. **동의 v2**: FE의 AI 안내 버전은 `"2"`(`DAY_OPENING_DISCLOSURE_VERSION`, `model/labels.ts`)이고 새 BE의 `DayOpeningDisclosure.CURRENT_VERSION`도 `"2"`다. 할 일 없는 일정의 제목·설명·시작·길이도 모델로 가기 때문이다(ADR-0039 §5). `"1"`에 동의한 회원은 다시 동의해야 AI 선택지를 부른다(`CONSENT_OUTDATED`). 옛 BE(`"1"`)와 새 FE(`"2"`)가 겹치면 FE는 안내를 보이지 않고 AI 없이 진행한다. 이것도 FE를 BE 뒤에 병합하는 이유다.
+5. **동의 v2**: FE의 AI 안내 버전은 `"2"`(`DAY_OPENING_DISCLOSURE_VERSION`, `model/labels.ts`)이고 새 BE의 `DayOpeningDisclosure.CURRENT_VERSION`도 `"2"`다. 할 일 없는 일정의 제목·설명·시작·길이도 모델로 가기 때문이다(ADR-0039 §5). `"1"`에 동의한 회원은 다시 동의해야 AI 선택지를 부른다(`CONSENT_OUTDATED`). 옛 BE(`"1"`)와 새 FE(`"2"`)가 겹치면 동의 카드는 보이지 않고(AI 꺼짐), `CONSENT_OUTDATED`면 안내 토스트 한 번을 보인다. 이것도 FE를 BE 뒤에 병합하는 이유다.
 
 되돌리기: E3 뒤에 BE를 되돌리려면 FE를 먼저 되돌린다. 새 FE가 쓴 할 일 없는 일정 항목(`task_id` NULL)과 뺀 항목(`dropped`)을 옛 BE가 읽지 못한다(ADR-0039 §8). E4(운영 반영)는 유지관리자 PC 세션이 D6 절차로 한다. 이 문서의 "확인했다"는 mock과 로컬 BE fixture까지다. 운영 배포 상태가 아니다.
 
@@ -299,7 +299,7 @@ for d in src public tests qa; do
 done
 ```
 
-출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v48`, `public/sw.js`와 `constants.js`. 일정 기준(E3)에서 v47 → v48)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값(v46)보다 크다(`tests/service-worker-cache-version.test.mjs`는 두 파일이 서로 같은지만 본다. master의 v46보다 큰지는 2026-11-30에 받은 `origin/master`(`6fea37e`)와 직접 견줘 확인했다).
+출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v48`, `public/sw.js`와 `constants.js`. 일정 기준(E3)에서 v47 → v48)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값보다 크다. FE `master`(`d87729b`, 이전 단계와 미룰 일 고르기 병합)는 `v47`이고 이 브랜치는 `v48`이다(`tests/service-worker-cache-version.test.mjs`는 두 파일이 서로 같은지만 본다. master의 v47보다 큰지는 `git show d87729b:public/sw.js`와 직접 견줘 확인했다).
 
 이전 단계와 미룰 일 고르기(2026-11-30): ui-design `73a9d33`의 `src`·`public`·`tests`·`qa/day-opening`을 `rsync -a --delete`로 옮긴 뒤 넷 모두 `diff -rq` 출력이 없고, `qa` 전체(`screenshots`·`node_modules`·`.runtime`·`day-opening-real` 제외)도 출력이 없다. 옮긴 커밋은 FE `d145486`이고 바뀐 것은 하루 열기 파일과 캐시 두 파일뿐이다.
 
