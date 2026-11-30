@@ -78,7 +78,7 @@ import { localDateTimeOf } from '../model/format'
 import { pendingAnswer, planPanelView, type PlanPanelView } from '../model/planPanel'
 import { streakTransition } from '../model/streak'
 import { gradeWarmup, type WarmupResult } from '../model/warmup'
-import { formatWhen, freeOf, remainingOf, startFits, takenBefore, whenOptions } from '../model/when'
+import { activeKeysOf, formatWhen, freeOf, remainingOf, startFits, takenBefore, whenOptions } from '../model/when'
 import { currentSaver, startSaver, type DayOpeningSaver } from './dayOpeningSaver'
 import { useSuggestions } from './useSuggestions'
 
@@ -212,7 +212,7 @@ export type WhenView = { options: WhenOption[]; canDefer: boolean }
 
 /** 그 항목의 보기 계산 입력. 빈 칸은 R1 빈 구간에, 다시 정하기로 연 날 내가 만든 칸을 되돌린 것이다. */
 const whenInputOf = (session: Session, item: DraftItem, now: number) => ({
-  free: freeOf(session.today, session.today.opening, now).free,
+  free: freeOf(session.today, session.today.opening, now, activeKeysOf(session.draft)).free,
   taken: takenBefore(session.draft, item.key, session.today.zoneId),
   minutes: minutesOf(item),
   now,
@@ -678,7 +678,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
   const item = session && step ? itemOf(session.draft, step) : undefined
   const now = Date.now()
   /** 오늘 가능한가의 남은 시간: 다시 정하기로 연 날은 내가 만든 칸을 되돌려 넣는다. */
-  const remainingMinutes = session ? remainingOf(session.today, now) : 0
+  const remainingMinutes = session ? remainingOf(session.today, now, activeKeysOf(session.draft)) : 0
 
   const optionsView = useMemo(() => {
     if (!step || !item || (step.kind !== 'why' && step.kind !== 'done')) return null

@@ -60,19 +60,20 @@ test('다시_정하기에서_내가_만든_칸은_비어_있는_것으로_본다
   const opening = {
     items: [
       row({}),
-      row({ scheduleOrigin: 'MOVED', plannedStart: iso('15:00'), plannedMinutes: 35 }),
+      row({ taskId: 2, scheduleOrigin: 'MOVED', plannedStart: iso('15:00'), plannedMinutes: 35 }),
       row({ scheduleState: 'IN_PROGRESS', plannedStart: iso('16:00') }),
       row({ scheduleOrigin: 'EXISTING', plannedStart: iso('17:00') }),
       row({ plannedStart: iso('09:00') }),
     ],
   }
-  const { free, remaining } = when.freeOf(today, opening, NOW)
+  // 옮긴(MOVED) 칸은 그 할 일을 고른 채일 때 되돌린다.
+  const { free, remaining } = when.freeOf(today, opening, NOW, new Set(['t:2']))
   assert.deepEqual(plain(free), [range('10:00', '12:00'), range('14:00', '15:35')])
   assert.equal(remaining, 120 + 95)
-  const none = when.freeOf(today, null, NOW)
+  const none = when.freeOf(today, null, NOW, new Set())
   assert.equal(none.free.length, 2)
   assert.equal(none.remaining, 120)
-  assert.equal(when.freeOf({ freeIntervals: [{ start: iso('10:00'), end: iso('10:07') }] }, null, NOW).remaining, 5)
+  assert.equal(when.freeOf({ freeIntervals: [{ start: iso('10:00'), end: iso('10:07') }] }, null, NOW, new Set()).remaining, 5)
 })
 
 test('시간대_경계에서_로컬_시각을_돌려준다', () => {
@@ -122,7 +123,28 @@ test('다시_정하기의_남은_시간은_내가_만든_칸을_더한다', () =
   const free = [{ start: iso('10:00'), end: iso('11:00') }]
   const made = { scheduleOrigin: 'CREATED', scheduleState: 'NOT_STARTED', plannedStart: iso('14:00'), plannedMinutes: 45 }
   const today = (opening) => ({ freeIntervals: free, remainingMinutes: 50, opening })
-  assert.equal(when.remainingOf(today(null), NOW), 50, '기록이 없으면 서버 값 그대로')
-  assert.equal(when.remainingOf(today({ items: [made] }), NOW), 95)
-  assert.equal(when.remainingOf(today({ items: [{ ...made, scheduleState: 'IN_PROGRESS' }] }), NOW), 50)
+  assert.equal(when.remainingOf(today(null), NOW, new Set()), 50, '기록이 없으면 서버 값 그대로')
+  assert.equal(when.remainingOf(today({ items: [made] }), NOW, new Set()), 95)
+  assert.equal(when.remainingOf(today({ items: [{ ...made, scheduleState: 'IN_PROGRESS' }] }), NOW, new Set()), 50)
+})
+
+test('미루거나_뺀_옮긴_일정의_칸은_비우지_않는다', () => {
+  // 서버는 다시 정하기 뒤 마무리에서 뺀(미룬) MOVED 일정을 그 자리에 둔다. 지우는 것은 CREATED뿐이다.
+  const free = [{ start: iso('10:00'), end: iso('11:00') }]
+  const row = (taskId, extra) => ({ taskId, scheduleOrigin: 'MOVED', scheduleState: 'NOT_STARTED', plannedMinutes: 60, ...extra })
+  const opening = {
+    items: [
+      row(7, { plannedStart: iso('14:00') }),
+      row(8, { plannedStart: iso('16:00'), plannedMinutes: 30 }),
+      row(9, { scheduleOrigin: 'CREATED', plannedStart: iso('18:00'), plannedMinutes: 30 }),
+    ],
+  }
+  const active = new Set(['t:7'])
+  assert.deepEqual(plain(when.freeOf({ freeIntervals: free }, opening, NOW, active).free), [
+    range('10:00', '11:00'),
+    range('14:00', '15:00'),
+    range('18:00', '18:30'),
+  ], '고른 MOVED와 CREATED만 되돌린다')
+  assert.equal(when.remainingOf({ freeIntervals: free, remainingMinutes: 50, opening }, NOW, active), 50 + 60 + 30)
+  assert.equal(when.remainingOf({ freeIntervals: free, remainingMinutes: 50, opening }, NOW, new Set(['t:7', 't:8'])), 50 + 60 + 30 + 30)
 })

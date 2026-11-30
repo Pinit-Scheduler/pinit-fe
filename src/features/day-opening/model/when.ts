@@ -4,7 +4,7 @@
  */
 
 import type { DayOpeningToday, DayOpeningView } from '../api/dayOpeningApi'
-import { type Draft, activeItems, isTaskItem, minutesOf } from './flow'
+import { type Draft, activeItems, isTaskItem, minutesOf, taskKey } from './flow'
 import { epochOfLocal, localDateTimeOf } from './format'
 import { whenLabel } from './labels'
 
@@ -26,19 +26,25 @@ const merge = (intervals: Interval[]): Interval[] => {
   return out
 }
 
+/** 지금 초안에서 미루지 않은 항목의 키. `freeOf`·`remainingOf`가 옮긴 칸을 되돌릴지 본다. */
+export const activeKeysOf = (draft: Draft): ReadonlySet<string> => new Set(activeItems(draft).map((item) => item.key))
+
 /**
- * 오늘의 빈 칸. 다시 정하기로 연 날(`opening`)이면 그 기록의 내가 만든 칸 — `CREATED`·`MOVED`이고
- * 시작 전(`NOT_STARTED`)이며 시작이 지금 이후인 것 — 을 되돌려 합친다(이번에 다시 정하는 칸이라서).
+ * 오늘의 빈 칸. 다시 정하기로 연 날(`opening`)이면 그 기록의 내가 만든 칸 — 시작 전(`NOT_STARTED`)이며 시작이 지금 이후인 것 —
+ * 을 되돌려 합친다(이번에 다시 정하는 칸이라서). `CREATED`는 늘 되돌린다(빼면 서버가 지운다). `MOVED`는 그 할 일이 지금
+ * 초안에서 고른 채 미루지 않았을 때(`active`에 그 할 일 키가 있을 때)만 되돌린다. 빼거나 미루면 서버가 그 자리에 둔다(ADR-0039 §4).
  * `remaining`은 합친 칸의 합을 5분 단위로 내린 분이다.
  */
 export const freeOf = (
   today: Pick<DayOpeningToday, 'freeIntervals'>,
   opening: Pick<DayOpeningView, 'items'> | null,
   now: number,
+  active: ReadonlySet<string>,
 ): { free: Interval[]; remaining: number } => {
   const parts: Interval[] = today.freeIntervals.map((i) => ({ start: Date.parse(i.start), end: Date.parse(i.end) }))
   for (const item of opening?.items ?? []) {
     if (item.scheduleOrigin !== 'CREATED' && item.scheduleOrigin !== 'MOVED') continue
+    if (item.scheduleOrigin === 'MOVED' && (item.taskId === null || !active.has(taskKey(item.taskId)))) continue
     if (item.scheduleState !== 'NOT_STARTED' || item.plannedStart === null || item.plannedMinutes === null) continue
     const start = Date.parse(item.plannedStart)
     if (!(start >= now)) continue
@@ -129,12 +135,14 @@ export const startFits = ({ free, taken, minutes, now, zone, start }: Omit<WhenI
 
 /**
  * 오늘 가능한가의 남은 시간. 서버의 `remainingMinutes`에, 다시 정하기로 연 날 되돌려 넣는 내가 만든 칸(`freeOf`)만큼을 더한다.
+ * `active`는 지금 초안의 미루지 않은 키(`activeKeysOf`)다.
  */
 export const remainingOf = (
   today: Pick<DayOpeningToday, 'freeIntervals' | 'remainingMinutes'> & { opening: Pick<DayOpeningView, 'items'> | null },
   now: number,
+  active: ReadonlySet<string>,
 ): number => {
-  const withOwn = freeOf(today, today.opening, now).remaining
-  const without = freeOf(today, null, now).remaining
+  const withOwn = freeOf(today, today.opening, now, active).remaining
+  const without = freeOf(today, null, now, active).remaining
   return today.remainingMinutes + Math.max(0, withOwn - without)
 }
