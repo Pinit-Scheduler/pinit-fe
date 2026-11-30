@@ -181,6 +181,7 @@ export const fetchDayOpeningToday = (signal?: AbortSignal) => httpClient<DayOpen
 export const saveDayOpening = (request: SaveRequest) =>
   httpClient<{ version: number }>(url('/today'), { method: 'PUT', json: request })
 
+/** R3. `taskIds`는 할 일이 있는 항목(할 일이 붙은 오늘 일정 포함)의 할 일, `scheduleIds`는 할 일 없는 일정만이다. */
 export const requestSuggestions = (taskIds: number[], scheduleIds: number[], signal?: AbortSignal) =>
   httpClient<SuggestionsResponse>(url('/today/suggestions'), { method: 'POST', json: { taskIds, scheduleIds }, signal })
 

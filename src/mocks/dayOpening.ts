@@ -1177,7 +1177,12 @@ const suggest = async (actor: number, zoneId: string, path: string, request: Req
     if (wrongSchedule >= 0) return shapeError(path, [{ field: `scheduleIds[${wrongSchedule}]` }])
   }
   const today = todayIn(zoneId)
-  const ownSchedules = new Set(pickableSchedules(actor, today, zoneId).map((schedule) => schedule.id))
+  // 서버처럼 할 일 없는 일정만(DayOpeningPickableSchedules.tasklessToday). 할 일이 붙은 일정은 그 할 일을 taskIds로 받는다.
+  const ownSchedules = new Set(
+    pickableSchedules(actor, today, zoneId)
+      .filter((schedule) => taskIdOfSchedule(schedule) === null)
+      .map((schedule) => schedule.id),
+  )
   const taskIds = [...new Set(body.taskIds.filter((id): id is number => typeof id === 'number'))].filter((id) => pickableTask(actor, id))
   const scheduleIds = [...new Set(((body.scheduleIds ?? []) as unknown[]).filter((id): id is number => typeof id === 'number'))].filter((id) =>
     ownSchedules.has(id),

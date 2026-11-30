@@ -58,6 +58,7 @@ test('경로, 메서드, 본문', async () => {
       ['https://api.test/v2/day-openings/consent', 'PUT'],
     ],
   )
+  // 받은 그대로 보낸다: 할 일이 붙은 일정의 할 일은 taskIds에, scheduleIds는 할 일 없는 일정만(나누기는 흐름 훅이 한다).
   assert.equal(JSON.stringify(requests[2].options.json), '{"taskIds":[1,4],"scheduleIds":[9]}')
   assert.equal(
     JSON.stringify(requests[3].options.json),

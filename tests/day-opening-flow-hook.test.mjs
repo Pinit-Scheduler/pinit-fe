@@ -1060,3 +1060,29 @@ test('확인_단계를_떠나면_마무리_거절_문구를_지운다', async ()
   assert.equal(flow.step.kind, 'first')
   assert.equal(flow.rejection, null, '다음 단계로 문구를 가져가지 않는다')
 })
+
+test('오늘_일정에_붙은_할_일은_taskIds로_선택지를_받는다', async () => {
+  const record = (id, extra) => ({ ...opening.items[0], id, position: id - 10, impact: null, impactSource: null, ...extra })
+  const hook = setup({
+    candidates: [
+      {
+        taskId: 3, title: '할 일 3', importance: 5, deadlineDate: null, defaultMinutes: 60, calibrationFactor: null, preselected: true,
+        kind: 'TODAY_SCHEDULE', scheduleId: 30, scheduleStart: '2026-11-28T05:00:00Z', taskVersion: 7,
+      },
+    ],
+    scheduleCandidates: [{ scheduleId: 40, title: '주간 팀 회의', start: '2026-11-28T06:00:00Z', plannedMinutes: 30, state: 'NOT_STARTED', preselected: true }],
+    opening: {
+      ...opening,
+      items: [
+        record(10, { taskId: 3, scheduleId: 30, plannedStart: '2026-11-28T05:00:00Z', plannedMinutes: null, scheduleOrigin: 'EXISTING', scheduleState: 'NOT_STARTED' }),
+        record(11, { taskId: null, taskTitle: '주간 팀 회의', scheduleId: 40, plannedStart: '2026-11-28T06:00:00Z', plannedMinutes: null, scheduleOrigin: 'EXISTING', scheduleState: 'NOT_STARTED' }),
+        record(12, { taskId: 1 }),
+      ],
+    },
+  })
+  hook.render()
+  await settle()
+  const flow = hook.render()
+  assert.deepEqual(plain(flow.step), { kind: 'why', key: 's:30' })
+  assert.deepEqual(plain(hook.asked), [['2026-11-28', [3, 1], [40]]], '할 일이 붙은 일정은 할 일 id로, 할 일 없는 일정만 일정 id로')
+})

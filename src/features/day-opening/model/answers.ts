@@ -41,7 +41,8 @@ const normalizeSpaces = (text: string): string => text.trim().replace(/\s+/g, ' 
 export const sameText = (a: string, b: string): boolean => normalizeSpaces(a) === normalizeSpaces(b)
 
 /**
- * 그 항목·칸의 선택지. 일정 항목(`scheduleId`가 있음)은 일정 id로, 할 일 항목은 할 일 id로 응답을 찾는다(R3는 일정이면 `taskId`가 null).
+ * 그 항목·칸의 선택지. 할 일이 있는 항목(할 일이 붙은 오늘 일정 포함)은 할 일 id로, 할 일 없는 일정 항목은 일정 id로
+ * 응답을 찾는다(R3는 할 일 없는 일정만 일정 id로 받고 그때 `taskId`가 null이다).
  * 지금 고른 답이 목록에 없으면 맨 앞에 넣는다(늦게 온 제안이 고른 답을 바꾸지 않게).
  */
 export const optionsFor = (
@@ -56,7 +57,9 @@ export const optionsFor = (
     source === 'NONE'
       ? undefined
       : items.find((candidate) =>
-          ref.scheduleId !== null ? candidate.scheduleId === ref.scheduleId : candidate.taskId !== null && candidate.taskId === ref.taskId,
+          ref.taskId !== null
+            ? candidate.taskId === ref.taskId
+            : ref.scheduleId !== null && candidate.taskId === null && candidate.scheduleId === ref.scheduleId,
         )
   const texts = entry ? (field === 'impact' ? entry.impacts : entry.doneConditions) : []
   const listed: Option[] = []

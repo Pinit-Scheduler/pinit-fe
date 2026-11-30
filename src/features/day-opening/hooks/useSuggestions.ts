@@ -39,7 +39,7 @@ export const useSuggestions = () => {
 
   useEffect(() => stop, [stop])
 
-  /** 할 일 항목은 `taskIds`, 일정 항목(할 일이 붙은 오늘 일정 포함)은 `scheduleIds`로 나눠 보낸다. */
+  /** 할 일이 있는 항목(할 일이 붙은 오늘 일정 포함)은 `taskIds`, 할 일 없는 일정 항목만 `scheduleIds`로 나눠 보낸다. */
   const request = useCallback(
     (date: string, taskIds: number[], scheduleIds: number[] = []) => {
       stop()

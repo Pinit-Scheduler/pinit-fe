@@ -117,13 +117,22 @@ test('같은 날 같은 고른 목록이면 같은 열쇠', () => {
   assert.notEqual(answers.suggestionsKey('2026-11-28', [], [1]), answers.suggestionsKey('2026-11-28', [1]))
 })
 
-test('일정_항목은_일정_id로_선택지를_찾는다', () => {
+test('할_일_없는_일정_항목은_일정_id로_선택지를_찾는다', () => {
   const both = ready('AI', [
     { taskId: 1, scheduleId: null, impacts: ['할 일 1'], doneConditions: [] },
     { taskId: null, scheduleId: 1, impacts: ['일정 1'], doneConditions: [] },
   ])
   assert.deepEqual(plain(answers.optionsFor(both, { taskId: 1, scheduleId: null }, 'impact', null).options.map((o) => o.text)), ['할 일 1'])
-  assert.deepEqual(plain(answers.optionsFor(both, { taskId: 3, scheduleId: 1 }, 'impact', null).options.map((o) => o.text)), ['일정 1'], '할 일이 붙은 일정도 일정 id로')
+  assert.deepEqual(plain(answers.optionsFor(both, { taskId: null, scheduleId: 1 }, 'impact', null).options.map((o) => o.text)), ['일정 1'])
+})
+
+test('오늘_일정에_붙은_할_일은_taskIds로_선택지를_받는다', () => {
+  // 서버(R3)는 할 일이 붙은 일정을 scheduleIds에서 빼고, 그 할 일을 taskIds로 받아 할 일 id로 답한다.
+  const response = ready('AI', [
+    { taskId: 3, scheduleId: null, impacts: ['할 일 3'], doneConditions: [] },
+    { taskId: null, scheduleId: 30, impacts: ['다른 일정'], doneConditions: [] },
+  ])
+  assert.deepEqual(plain(answers.optionsFor(response, { taskId: 3, scheduleId: 30 }, 'impact', null).options.map((o) => o.text)), ['할 일 3'], '할 일 id로 찾는다')
 })
 
 test('검색 결과: 찾은 것을 목록에 더한 뒤에는 "찾는 할 일이 없어요"를 남기지 않는다', () => {

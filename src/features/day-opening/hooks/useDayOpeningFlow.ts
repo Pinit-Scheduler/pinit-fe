@@ -372,12 +372,15 @@ export const useDayOpeningFlow = (dayKey: string) => {
     setBand(null)
   }, [])
 
-  /** R3: 할 일 항목은 할 일 id, 일정 항목(할 일이 붙은 오늘 일정 포함)은 일정 id로 나눠 묻는다. */
+  /**
+   * R3: 할 일이 있는 항목(할 일 항목과 할 일이 붙은 오늘 일정)은 할 일 id로, 할 일 없는 일정 항목만 일정 id로 묻는다.
+   * 서버는 `scheduleIds`에서 할 일 없는 일정만 받는다(ADR-0039 §5).
+   */
   const askSuggestions = useCallback(
     (next: Session) => {
       const active = activeItems(next.draft)
-      const taskIds = active.flatMap((item) => (isTaskItem(item) && item.taskId !== null ? [item.taskId] : []))
-      const scheduleIds = active.flatMap((item) => (!isTaskItem(item) && item.scheduleId !== null ? [item.scheduleId] : []))
+      const taskIds = active.flatMap((item) => (item.taskId !== null ? [item.taskId] : []))
+      const scheduleIds = active.flatMap((item) => (item.taskId === null && item.scheduleId !== null ? [item.scheduleId] : []))
       if (taskIds.length > 0 || scheduleIds.length > 0) request(next.today.date, taskIds, scheduleIds)
     },
     [request],
