@@ -117,6 +117,8 @@ export type OpeningItemLike = {
 }
 
 const DEFAULT_MINUTES = 60
+/** 하루 열기 항목의 최대 개수(서버 `DayOpeningPolicy.MAX_ITEMS`). 미룬 항목도 센다. 넘기면 R2가 400 `TOO_MANY_ITEMS`다. */
+export const MAX_ITEMS = 8
 /** 고르기 전 어림에서 미리 고른 항목 하나가 더할 단계 수(할 일 항목의 왜·어디까지·얼마나·언제). */
 const STEPS_PER_ITEM = 4
 
@@ -227,6 +229,19 @@ const blankFrom = (entry: PickCatalogEntry): DraftItem => ({
   scheduleState: null,
   deferred: false,
 })
+
+/** 고른 키로 초안을 바꾼 뒤의 항목 수: 고른 것과, 고르지 않아도 남는 미룬 항목(`applyPick`). */
+export const pickedCount = (draft: Draft, pickedKeys: readonly string[]): number =>
+  pickedKeys.length + draft.items.filter((item) => item.deferred && !pickedKeys.includes(item.key)).length
+
+/** 더 고를 수 없는가(`MAX_ITEMS`에 닿았다). */
+export const pickFull = (draft: Draft, pickedKeys: readonly string[]): boolean => pickedCount(draft, pickedKeys) >= MAX_ITEMS
+
+/** 고르기 카드를 누름: 고른 것은 빼고, 아니면 가득 차지 않았을 때만 뒤에 더한다. */
+export const togglePick = (draft: Draft, pickedKeys: readonly string[], key: string): string[] => {
+  if (pickedKeys.includes(key)) return pickedKeys.filter((known) => known !== key)
+  return pickFull(draft, pickedKeys) ? [...pickedKeys] : [...pickedKeys, key]
+}
 
 /**
  * 고른 키로 초안을 바꾼다. 이미 있던 항목은 답과 자리를 지키고(미룬 것을 다시 고르면 미루지 않음),

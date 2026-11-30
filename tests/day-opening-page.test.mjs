@@ -191,3 +191,22 @@ test('첫_일_시작하기를_보내는_동안_단추는_막혀_있다', () => {
   assert.ok(!button(render({ kind: 'finish' }, { finish: done, cta: cta(true) })).includes('disabled'))
   assert.ok(button(render({ kind: 'finish' }, { finish: done, cta: cta(false) })).includes('disabled'), '흐름이 보내는 중이면 막는다')
 })
+
+test('고르기는_여덟_개까지_고르고_더는_막고_알린다', () => {
+  const { LABELS } = loadPage({}).model('labels')
+  const catalog = Array.from({ length: 9 }, (_, i) => ({
+    key: `t:${i + 1}`, kind: 'NEW', taskId: i + 1, scheduleId: null, taskVersion: 1, scheduleStart: null, title: `고를 일 ${i + 1}`,
+    importance: 5, deadlineDate: null, defaultMinutes: 30, calibrationFactor: null, preselected: false,
+  }))
+  const selection = (pick) => ({ choice: null, typed: '', minutes: null, bandMinutes: null, when: null, pick, first: null, defer: [], yesterday: {}, warmup: null, warmupResult: null })
+  const cards = (html) => [...html.matchAll(/<button[^>]*day-opening__opt--pick[^>]*>/g)].map((m) => m[0])
+  const seven = render({ kind: 'pick' }, { catalog, selection: selection(catalog.slice(0, 7).map((e) => e.key)) })
+  assert.ok(cards(seven).every((tag) => !tag.includes('disabled')), '일곱이면 막지 않는다')
+  assert.ok(!seven.includes(LABELS.pick.full))
+  const eight = render({ kind: 'pick' }, { catalog, selection: selection(catalog.slice(0, 8).map((e) => e.key)) })
+  const tags = cards(eight)
+  assert.equal(tags.length, 9)
+  assert.ok(tags.slice(0, 8).every((tag) => !tag.includes('disabled')), '고른 것은 뺄 수 있다')
+  assert.ok(tags[8].includes('disabled'), '아홉째는 막는다')
+  assert.ok(eight.includes(LABELS.pick.full), '짧게 알린다')
+})

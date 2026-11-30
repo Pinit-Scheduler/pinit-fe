@@ -23,7 +23,7 @@ import { useDayOpeningFlow } from '../hooks/useDayOpeningFlow'
 import { useFinale } from '../hooks/useFinale'
 import { usePlanOpen } from '../hooks/usePlanOpen'
 import { useStepBackGuard } from '../hooks/useStepBackGuard'
-import { activeItems, isTaskItem, minutesOf } from '../model/flow'
+import { activeItems, isTaskItem, minutesOf, pickFull, togglePick } from '../model/flow'
 import { clockOf } from '../model/format'
 import { keyIntent } from '../model/keys'
 import { calibrationChips, disclosureFor, LABELS } from '../model/labels'
@@ -217,15 +217,12 @@ const DayOpeningPage = () => {
             today={today.date}
             zone={today.zoneId}
             preselectedCount={session.ctx.preselectedCount}
-            onToggle={(key) =>
-              setSelection((previous) => ({
-                ...previous,
-                pick: previous.pick.includes(key) ? previous.pick.filter((known) => known !== key) : [...previous.pick, key],
-              }))
-            }
+            full={pickFull(session.draft, selection.pick)}
+            onToggle={(key) => setSelection((previous) => ({ ...previous, pick: togglePick(session.draft, previous.pick, key) }))}
             onAdd={(entry) => {
+              if (pickFull(session.draft, selection.pick)) return
               flow.setSession({ ...session, catalog: [...session.catalog, entry] })
-              setSelection((previous) => ({ ...previous, pick: [...previous.pick, entry.key] }))
+              setSelection((previous) => ({ ...previous, pick: togglePick(session.draft, previous.pick, entry.key) }))
             }}
           />
         )

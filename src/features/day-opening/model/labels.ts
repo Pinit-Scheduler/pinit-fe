@@ -54,6 +54,7 @@ export const LABELS = {
     schedulesHeader: '오늘 일정',
     tasksHeader: '할 일',
     moveTag: '어제 일정 이어서',
+    full: '오늘은 8개까지 고를 수 있어요.',
   },
   consent: {
     accept: '동의하고 계속',

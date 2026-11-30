@@ -1110,3 +1110,21 @@ test('첫_일_시작하기를_두_번_눌러도_한_번만_시작한다', async 
   assert.deepEqual(plain(hook.started), [[502, 1]], '한 번만 시작한다')
   assert.deepEqual(hook.toasts, [], '실패 토스트가 없다')
 })
+
+test('고르기는_여덟_개를_넘으면_시작하지_않는다', async () => {
+  const candidates = Array.from({ length: 9 }, (_, i) => ({
+    taskId: i + 1, title: `할 일 ${i + 1}`, importance: 5, deadlineDate: null, defaultMinutes: 30, calibrationFactor: null, preselected: false,
+    kind: 'NEW', scheduleId: null, scheduleStart: null, taskVersion: 1,
+  }))
+  const hook = setup({ opening: null, candidates })
+  hook.render()
+  await settle()
+  let flow = hook.render()
+  flow.cta.run()
+  flow = hook.render()
+  assert.equal(flow.step.kind, 'pick')
+  flow.setSelection((previous) => ({ ...previous, pick: candidates.slice(0, 8).map((c) => `t:${c.taskId}`) }))
+  assert.equal(hook.render().cta.enabled, true, '여덟은 된다')
+  flow.setSelection((previous) => ({ ...previous, pick: candidates.map((c) => `t:${c.taskId}`) }))
+  assert.equal(hook.render().cta.enabled, false, '아홉은 R2가 거절하니 보내지 않는다')
+})

@@ -15,6 +15,8 @@ type PickStepProps = {
   /** 회원 시간대. 일정의 시작 시각을 그 시간대로 보인다. */
   zone: string
   preselectedCount: number
+  /** 8개(`MAX_ITEMS`)를 골라 더 고를 수 없다. 고르지 않은 카드와 찾은 할 일을 막고 짧게 알린다. */
+  full: boolean
   onToggle: (key: string) => void
   /** 검색으로 찾은 할 일을 목록에 더하고 고른다(새로 일정을 만들 할 일 `NEW`). */
   onAdd: (entry: PickCatalogEntry) => void
@@ -22,14 +24,20 @@ type PickStepProps = {
 
 const SEARCH_DELAY_MS = 300
 
-type CardProps = { entry: PickCatalogEntry; pressed: boolean; today: string; zone: string; onClick: () => void }
+type CardProps = { entry: PickCatalogEntry; pressed: boolean; disabled: boolean; today: string; zone: string; onClick: () => void }
 
 /** 고르기 카드. 일정은 시작 시각을 제목 앞에 보이고, 할 일은 마감과 예상 시간을 보인다. */
-const PickCard = ({ entry, pressed, today, zone, onClick }: CardProps) => {
+const PickCard = ({ entry, pressed, disabled, today, zone, onClick }: CardProps) => {
   const schedule = entry.kind === 'SCHEDULE'
   const deadline = deadlineLabel(entry.deadlineDate, today)
   return (
-    <button type="button" className="day-opening__opt day-opening__opt--pick" aria-pressed={pressed} onClick={onClick}>
+    <button
+      type="button"
+      className="day-opening__opt day-opening__opt--pick"
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+    >
       <span className="day-opening__mark" aria-hidden="true">
         <WorkspaceIcon name="check" width={12} height={12} />
       </span>
@@ -58,7 +66,7 @@ const PickCard = ({ entry, pressed, today, zone, onClick }: CardProps) => {
   )
 }
 
-const PickStep = ({ entries, picked, today, zone, preselectedCount, onToggle, onAdd }: PickStepProps) => {
+const PickStep = ({ entries, picked, today, zone, preselectedCount, full, onToggle, onAdd }: PickStepProps) => {
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<{ query: string; entries: PickCatalogEntry[] } | null>(null)
@@ -117,6 +125,7 @@ const PickStep = ({ entries, picked, today, zone, preselectedCount, onToggle, on
           key={entry.key}
           entry={entry}
           pressed={picked.includes(entry.key)}
+          disabled={full && !picked.includes(entry.key)}
           today={today}
           zone={zone}
           onClick={() => onToggle(entry.key)}
@@ -141,6 +150,11 @@ const PickStep = ({ entries, picked, today, zone, preselectedCount, onToggle, on
           {cards(tasks)}
         </section>
       )}
+      {full && (
+        <p className="day-opening__empty" role="status">
+          {LABELS.pick.full}
+        </p>
+      )}
       {searching ? (
         <div className="day-opening__search">
           <input
@@ -156,7 +170,15 @@ const PickStep = ({ entries, picked, today, zone, preselectedCount, onToggle, on
           {found && found.length > 0 && (
             <div className="day-opening__opts">
               {found.map((entry) => (
-                <PickCard key={entry.key} entry={entry} pressed={false} today={today} zone={zone} onClick={() => onAdd(entry)} />
+                <PickCard
+                  key={entry.key}
+                  entry={entry}
+                  pressed={false}
+                  disabled={full}
+                  today={today}
+                  zone={zone}
+                  onClick={() => onAdd(entry)}
+                />
               ))}
             </div>
           )}

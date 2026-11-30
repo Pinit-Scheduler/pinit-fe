@@ -782,3 +782,19 @@ test('지운_만든_일정의_할_일에_새_오늘_일정이_생기면_일정_�
   ], '목록과 초안의 키가 같다')
   assert.equal(draft.firstKey, 's:55')
 })
+
+test('고르기는_여덟_개까지', () => {
+  // 서버(R2)는 항목을 8개(MAX_ITEMS)까지 받는다. 고르지 않아도 남는 미룬 항목도 센다.
+  assert.equal(flow.MAX_ITEMS, 8)
+  const keys = (n) => Array.from({ length: n }, (_, i) => `t:${i + 1}`)
+  const empty = { items: [], firstKey: null }
+  assert.deepEqual(plain(flow.togglePick(empty, keys(7), 't:8')), keys(8), '여덟째는 고른다')
+  assert.deepEqual(plain(flow.togglePick(empty, keys(8), 't:9')), keys(8), '아홉째는 고르지 않는다')
+  assert.deepEqual(plain(flow.togglePick(empty, keys(8), 't:3')), keys(8).filter((k) => k !== 't:3'), '가득 차도 뺄 수는 있다')
+  assert.equal(flow.pickFull(empty, keys(7)), false)
+  assert.equal(flow.pickFull(empty, keys(8)), true)
+  const withDeferred = { items: [item(20, { deferred: true })], firstKey: null }
+  assert.equal(flow.pickFull(withDeferred, keys(7)), true, '남는 미룬 항목도 센다')
+  assert.equal(flow.pickFull(withDeferred, [...keys(6), 't:20']), false, '다시 고른 미룬 항목은 한 번만 센다')
+  assert.deepEqual(plain(flow.togglePick(withDeferred, keys(7), 't:8')), keys(7))
+})

@@ -45,6 +45,8 @@ import {
   goTo,
   hasUntimedTask,
   isTaskItem,
+  MAX_ITEMS,
+  pickedCount,
   taskKey,
   minutesOf,
   previousIndex,
@@ -782,7 +784,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
       case 'pick':
         return {
           label: pickCta(selection.pick.length),
-          enabled: selection.pick.length > 0,
+          enabled: selection.pick.length > 0 && pickedCount(draft, selection.pick) <= MAX_ITEMS,
           run: () => {
             const picked = applyPick(draft, selection.pick, session.catalog)
             persist(session, picked)
