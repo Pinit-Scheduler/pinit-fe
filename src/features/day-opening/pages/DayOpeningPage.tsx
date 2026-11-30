@@ -122,9 +122,11 @@ const DayOpeningPage = () => {
     )
   }
 
-  const ctaRef = useRef(cta)
+  // 마친 날의 단추는 첫 일 시작하기다. 누름과 Enter가 같은 길(흐름이 보내는 중에는 막는다)을 지난다.
+  const footerCta = cta && step?.kind === 'finish' && finish.status === 'done' ? { ...cta, run: () => void startFirst() } : cta
+  const ctaRef = useRef(footerCta)
   useEffect(() => {
-    ctaRef.current = cta
+    ctaRef.current = footerCta
   })
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -350,8 +352,7 @@ const DayOpeningPage = () => {
   const atFinish = step?.kind === 'finish'
   const finishBand =
     atFinish && finish.status === 'failed' ? { tone: 'miss' as const, title: LABELS.common.saveFailed, body: finish.message } : null
-  const footerCta =
-    atFinish && finish.status === 'done' ? { ...cta, run: () => void startFirst() } : cta
+  const shownCta = footerCta ?? cta
   const shownBand = band ?? finishBand
   const chips = band?.chips
   const chipLabels = chips && item ? calibrationChips(chips.values[0], chips.values[1], item.calibrationFactor ?? 1) : null
@@ -398,9 +399,9 @@ const DayOpeningPage = () => {
                 </div>
               ) : null
             }
-            ctaLabel={footerCta.label}
-            ctaEnabled={footerCta.enabled}
-            onCta={footerCta.run}
+            ctaLabel={shownCta.label}
+            ctaEnabled={shownCta.enabled}
+            onCta={shownCta.run}
             secondary={atFinish || band ? null : cta.secondary}
           />
         </div>

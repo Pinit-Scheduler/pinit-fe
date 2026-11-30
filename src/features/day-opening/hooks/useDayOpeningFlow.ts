@@ -354,6 +354,9 @@ export const useDayOpeningFlow = (dayKey: string) => {
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [saveFailed, setSaveFailed] = useState(false)
   const [busy, setBusy] = useState(false)
+  /** 첫 일 시작하기를 보내는 중. 두 번 눌러 두 번째가 409로 실패를 알리지 않게 막는다. */
+  const [starting, setStarting] = useState(false)
+  const startingRef = useRef(false)
   const [finish, setFinish] = useState<FinishState>({ status: 'idle' })
   /** 저장 줄을 새로 만들 때마다 올린다. 아래 effect가 새 줄에 충돌·실패 처리기를 다시 붙인다(다시 정하기는 `today`가 그대로라 이것이 필요하다). */
   const [saverEpoch, setSaverEpoch] = useState(0)
@@ -630,14 +633,16 @@ export const useDayOpeningFlow = (dayKey: string) => {
 
   /**
    * 첫 일 시작하기: 첫 항목의 일정을 기존 일정 시작 경로로 시작한다. 할 일 항목의 일정은 마무리가 만든 것이라
-   * 새로 읽은 기록(`opening.items`)에서 찾는다. 실패하면 알리고 null.
+   * 새로 읽은 기록(`opening.items`)에서 찾는다. 실패하면 알리고 null. 보내는 중에 다시 부르면 아무것도 하지 않고 null.
    */
   const startFirst = useCallback(async (): Promise<FirstTarget | null> => {
     const active = sessionRef.current
-    if (!active) return null
+    if (!active || startingRef.current) return null
     const draft = active.draft
     const first = draft.items.find((entry) => entry.key === draft.firstKey && !entry.deferred) ?? activeItems(draft)[0]
     if (!first) return { to: 'today' }
+    startingRef.current = true
+    setStarting(true)
     try {
       const today = await refreshToday(dayKey)
       const record = today.opening?.items.find((candidate) =>
@@ -657,6 +662,9 @@ export const useDayOpeningFlow = (dayKey: string) => {
     } catch (error) {
       addToast(getRequestFailureMessage(error, LABELS.finish.startFirstFailed), 'error')
       return null
+    } finally {
+      startingRef.current = false
+      setStarting(false)
     }
   }, [dayKey, addToast, upsertSchedule, setActiveSchedule])
 
@@ -694,7 +702,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
           else saverRef.current?.retry()
           setFinish({ status: 'idle' })
         } }
-      return { label: LABELS.finish.startFirst, enabled: finish.status === 'done', run: () => {}, secondary: null }
+      return { label: LABELS.finish.startFirst, enabled: finish.status === 'done' && !starting, run: () => {}, secondary: null }
     }
     if (band) {
       return {

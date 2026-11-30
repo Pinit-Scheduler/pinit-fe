@@ -182,3 +182,12 @@ test('회의는_오늘_일정_묶음에_시작_시각과_보인다', () => {
   assert.equal(html.split(LABELS.pick.moveTag).length - 1, 1, '어제 일정 이어서는 MOVE 하나에만')
   assert.ok(at(LABELS.pick.moveTag) > at('디자인 시안 정리') && at(LABELS.pick.moveTag) < at('리서치 정리'))
 })
+
+test('첫_일_시작하기를_보내는_동안_단추는_막혀_있다', () => {
+  const { LABELS } = loadPage({}).model('labels')
+  const done = { status: 'done', version: 3, celebrate: false, from: 12, to: 12, bumped: false }
+  const cta = (enabled) => ({ label: LABELS.finish.startFirst, enabled, run() {}, secondary: null })
+  const button = (html) => html.match(/<button[^>]*data-cta=""[^>]*>/)?.[0] ?? ''
+  assert.ok(!button(render({ kind: 'finish' }, { finish: done, cta: cta(true) })).includes('disabled'))
+  assert.ok(button(render({ kind: 'finish' }, { finish: done, cta: cta(false) })).includes('disabled'), '흐름이 보내는 중이면 막는다')
+})
