@@ -1,4 +1,4 @@
-import { useId, type RefObject } from 'react'
+import { Fragment, useId, type RefObject } from 'react'
 import type { FinalePhase } from '../model/finale'
 import { numberDelayMs } from '../model/finale'
 import { formatMinutes } from '../model/format'
@@ -11,7 +11,7 @@ type PlanPanelProps = {
   /** 폰(640px 미만)에서만 쓰는 펼침. 넓은 화면에서는 늘 펼쳐 있다. */
   open: boolean
   onToggle: () => void
-  /** 값이 새로 들어간 칸의 키(`taskId:field`). 잠깐 밝게 보인다. */
+  /** 값이 새로 들어간 칸의 키(`<항목 키>:field`). 잠깐 밝게 보인다. */
   filled: readonly string[]
   finale: FinalePhase
   reduced: boolean
@@ -51,7 +51,7 @@ const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: Pl
   const dropping = finale === 'pin' || finale === 'burst'
   // 다시 연 날·움직임 줄이기·마무리가 끝난 뒤는 꽂힌 채다(눌림·튕김 없음).
   const pressing = view.pinned && !reduced && dropping
-  const isFilled = (row: PlanRow, field: 'impact' | 'doneCondition' | 'minutes') => filled.includes(`${row.taskId}:${field}`)
+  const isFilled = (row: PlanRow, field: 'impact' | 'doneCondition' | 'minutes') => filled.includes(`${row.key}:${field}`)
   const rootClass = `day-opening-panel${open ? ' is-open' : ''}${view.pinned ? ' is-final' : ''}${pressing ? ' is-pinned' : ''}`
   return (
     <section className={rootClass} aria-label={LABELS.panel.title}>
@@ -59,7 +59,7 @@ const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: Pl
       <div className="day-opening-panel__head">
         <h2>
           {`${LABELS.panel.title} `}
-          <span className="day-opening-panel__sum">{`· ${panelSummary(view.rows.length, view.totalMinutes)}`}</span>
+          <span className="day-opening-panel__sum">{`· ${panelSummary(view.rows.length, view.totalMinutes, view.firstTime)}`}</span>
         </h2>
         <button type="button" className="day-opening-panel__toggle" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
           {open ? LABELS.panel.collapse : LABELS.panel.expand}
@@ -69,24 +69,39 @@ const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: Pl
         {view.rows.length > 0 ? (
           <ol className="day-opening-panel__rows">
             {view.rows.map((row, index) => (
-              <li
-                key={row.taskId}
-                className={`day-opening-panel__row${row.now ? ' is-now' : ''}${view.pinned ? ' is-pinned' : ''}`}
-                aria-current={row.now ? 'step' : undefined}
-                style={view.pinned ? { ['--day-opening-n-delay' as string]: `${numberDelayMs(index)}ms` } : undefined}
-              >
-                <span className="day-opening-panel__n">{row.n}</span>
-                <div className="day-opening-panel__text">
-                  <div className="day-opening-panel__title">{row.title}</div>
-                  <div className="day-opening-panel__fields">
-                    <Field label={LABELS.panel.why} value={row.impact} filled={isFilled(row, 'impact')} />
-                    <Field label={LABELS.panel.done} value={row.doneCondition} filled={isFilled(row, 'doneCondition')} />
+              <Fragment key={row.key}>
+                {index === view.untimedFrom && (
+                  <li className="day-opening-panel__group" aria-hidden="true">
+                    {LABELS.panel.untimed}
+                  </li>
+                )}
+                <li
+                  className={`day-opening-panel__row${row.now ? ' is-now' : ''}${view.pinned ? ' is-pinned' : ''}`}
+                  aria-current={row.now ? 'step' : undefined}
+                  style={
+                    view.pinned
+                      ? {
+                          ['--day-opening-n-delay' as string]: `${numberDelayMs(index)}ms`,
+                        }
+                      : undefined
+                  }
+                >
+                  <span className="day-opening-panel__n">{row.n}</span>
+                  <div className="day-opening-panel__text">
+                    <div className="day-opening-panel__title">
+                      {row.time !== null && <span className="day-opening-panel__time">{`${row.time} · `}</span>}
+                      {row.title}
+                    </div>
+                    <div className="day-opening-panel__fields">
+                      <Field label={LABELS.panel.why} value={row.impact} filled={isFilled(row, 'impact')} />
+                      <Field label={LABELS.panel.done} value={row.doneCondition} filled={isFilled(row, 'doneCondition')} />
+                    </div>
                   </div>
-                </div>
-                <span className={`day-opening-panel__min${isFilled(row, 'minutes') ? ' is-filled' : ''}`}>
-                  {row.minutes === null ? LABELS.panel.unset : formatMinutes(row.minutes)}
-                </span>
-              </li>
+                  <span className={`day-opening-panel__min${isFilled(row, 'minutes') ? ' is-filled' : ''}`}>
+                    {row.minutes === null ? LABELS.panel.unset : formatMinutes(row.minutes)}
+                  </span>
+                </li>
+              </Fragment>
             ))}
           </ol>
         ) : (
@@ -97,7 +112,7 @@ const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: Pl
             <h3>{LABELS.finish.deferredHeader}</h3>
             <ul>
               {view.deferred.map((item) => (
-                <li key={item.taskId}>{item.title}</li>
+                <li key={item.key}>{item.title}</li>
               ))}
             </ul>
           </div>

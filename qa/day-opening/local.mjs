@@ -20,6 +20,14 @@ const viewports = {
   tablet: { width: 768, height: 1024 },
   mobile: { width: 390, height: 800 },
 }
+/**
+ * 화면과 mock이 같은 지금을 쓰도록 페이지의 시계를 오늘(서울) 09:00로 고정한다. 보기·빈 칸이 실제 시각(저녁이면 빈 칸이 없다)에 흔들리지 않는다.
+ * 시계는 흐르지 않지만 타이머는 그대로 돈다.
+ */
+const clockAt = (time = '09:00') => {
+  const seoul = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
+  return new Date(`${seoul}T${time}:00+09:00`)
+}
 const only = process.env.QA_VIEWPORT
 const onlyScene = process.env.QA_SCENE
 
@@ -72,6 +80,17 @@ const step = async (page, viewport, name, run, { dark = true } = {}) => {
   }
   console.log(`ok ${viewport} ${name}`)
 }
+
+/**
+ * 고르는 할 일·일정. 고르기에서 미리 고른 8개는 흐름이 너무 길어서, 장면마다 이름을 들어 고른다.
+ * - 회의: 할 일 없는 오늘 10:00 일정(왜·어디까지만 묻는다)
+ * - 새 일정을 만들 할 일(NEW): 분기 보고서 초안 2시간, 디자인 리뷰 피드백 반영 30분
+ * - 어제 일정을 옮길 할 일(MOVE): 디자인 시안 정리 30분
+ * - 오늘 일정이 붙은 할 일: UI 리서치 정리 09:00, 저녁 30분 걷기 19:30
+ */
+const MEETING = '주간 팀 회의'
+const TASKS3 = ['분기 보고서 초안', '디자인 시안 정리', '디자인 리뷰 피드백 반영']
+const MIX = ['분기 보고서 초안', MEETING, '디자인 시안 정리']
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 const cta = (page) => page.locator('.day-opening__cta')
@@ -308,6 +327,35 @@ const pressCta = async (page, label) => {
   await target.click()
 }
 
+/** "언제" 보기(시작 시각 칩). */
+const whenChips = (page) => card(page).locator('.day-opening__chips-grid .day-opening__opt--chip')
+/** 보기 이름 'HH:mm' 또는 '지금 HH:mm'을 그날 0시부터의 분으로. */
+const clockMinutes = (label) => {
+  const [, h, m] = /(\d{2}):(\d{2})$/.exec(label.trim())
+  return Number(h) * 60 + Number(m)
+}
+/** 페이지 시계의 서울 시각(그날 0시부터의 분). */
+const nowMinutes = (page) => page.evaluate(() => Math.floor(((Date.now() + 9 * 3600000) % 86400000) / 60000))
+/** "언제" 보기의 이름들. */
+const whenLabels = (page) => whenChips(page).allTextContents().then((list) => list.map((text) => text.trim()))
+/**
+ * "언제" 보기가 규칙을 지키는가: 시각 순, 5분 단위, 지난 시각 없음, 앞 항목이 정한 칸 `taken`([시작, 끝) 분)과 겹치지 않음.
+ * 보기 이름을 돌려준다.
+ */
+const assertWhenOptions = async (page, { minutes, taken = [], count = null }) => {
+  const labels = await whenLabels(page)
+  assert.ok(labels.length > 0, '보기가 있다')
+  if (count !== null) assert.equal(labels.length, count, `보기 ${count}`)
+  const starts = labels.map(clockMinutes)
+  const now = await nowMinutes(page)
+  starts.forEach((start, index) => {
+    assert.equal(start % 5, 0, `5분 단위(${labels[index]})`)
+    assert.ok(start >= now, `지난 시각이 없다(${labels[index]} / 지금 ${now})`)
+    if (index > 0) assert.ok(start > starts[index - 1], `시각 순(${labels})`)
+    for (const [from, to] of taken) assert.ok(!(start < to && from < start + minutes), `앞 항목의 칸과 겹치지 않는다(${labels[index]})`)
+  })
+  return labels
+}
 const choose = (page, name) => card(page).getByRole('button', { name, exact: true }).click()
 
 const expectHeading = async (page, text) => {
@@ -318,7 +366,34 @@ const expectHeading = async (page, text) => {
 }
 
 /** 시작~첫 순서. 장면이 필요한 곳에서 멈추게 `until`을 준다. */
+/** 판의 목록 한 칸씩: `{ group, time(HH:mm 또는 null), title }`. */
+const panelShape = (page) =>
+  page.locator('.day-opening-panel__rows > li').evaluateAll((items) =>
+    items.map((li) => {
+      const time = li.querySelector('.day-opening-panel__time')
+      return {
+        group: li.classList.contains('day-opening-panel__group'),
+        time: time ? time.textContent.replace('·', '').trim() : null,
+        title: li.querySelector('.day-opening-panel__title')?.textContent ?? li.textContent,
+      }
+    }),
+  )
+/** 묶음 머리가 줄의 선과 여백을 깨지 않는다: 맨 앞 칸과 묶음 머리 바로 아래 줄은 위 선이 없고, 나머지는 있다(맨 앞 줄이 아닌 묶음 머리 포함). */
+const assertPanelBorders = async (page) => {
+  const wrong = await page.locator('.day-opening-panel__rows > li').evaluateAll((items) =>
+    items.flatMap((li, index) => {
+      const top = getComputedStyle(li).borderTopWidth
+      const first = index === 0 || items[index - 1].classList.contains('day-opening-panel__group')
+      const expected = first ? '0px' : '1px'
+      const kind = li.classList.contains('day-opening-panel__group') ? 'group' : 'row'
+      return top === expected ? [] : [`${kind} ${index}: ${top} (기대 ${expected})`]
+    }),
+  )
+  assert.deepEqual(wrong, [], '판 줄의 위 선')
+}
+const WALK_PICKS = ['분기 보고서 초안', MEETING, '디자인 시안 정리']
 const walkFlow = async (page, viewport, { record = true } = {}) => {
+  const state = { when: null }
   const run = (name, fn) => (record ? step(page, viewport, name, fn) : fn())
   await recordRequests(page)
 
@@ -383,15 +458,38 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
   })
   await pressCta(page, '계속')
 
-  await run('pick', async () => {
+  await run('pick-two-groups', async () => {
     await expectHeading(page, '오늘은 어떤 일을 할까요?')
-    assert.equal((await cta(page).textContent()).trim(), '3개로 시작')
+    // 묶음 둘: 오늘 일정(할 일 없는 일정과 오늘 일정이 붙은 할 일, 시각 순)과 할 일(새 일정을 잡거나 어제 일정을 옮길 일).
+    const groups = card(page).locator('section.day-opening__group')
+    assert.deepEqual(await groups.locator('h2').allTextContents(), ['오늘 일정', '할 일'])
+    const scheduleGroup = groups.nth(0)
+    const taskGroup = groups.nth(1)
+    const times = await scheduleGroup.locator('.day-opening__pick-time').allTextContents()
+    assert.ok(times.length >= 2, `일정 묶음에 시각이 보인다 ${times}`)
+    assert.deepEqual([...times].sort(), times, '일정 묶음은 시각 순')
+    const meeting = scheduleGroup.locator('.day-opening__opt', { hasText: MEETING })
+    assert.equal((await meeting.locator('.day-opening__pick-time').textContent()).trim(), '10:00', '할 일 없는 회의는 일정 묶음에')
+    await scheduleGroup.locator('.day-opening__opt', { hasText: 'UI 리서치 정리' }).waitFor()
+    assert.equal(await taskGroup.locator('.day-opening__opt', { hasText: '분기 보고서 초안' }).count(), 1)
+    assert.equal(await taskGroup.locator('.day-opening__opt', { hasText: MEETING }).count(), 0, '회의는 할 일 묶음에 없다')
+    // 어제 일정 이어서 표시는 옮길 할 일에만.
+    assert.equal(await card(page).getByText('어제 일정 이어서', { exact: true }).count(), 1)
+    await taskGroup.locator('.day-opening__opt', { hasText: '디자인 시안 정리' }).getByText('어제 일정 이어서', { exact: true }).waitFor()
+    // 미리 고른 수가 단추와 같다.
     const pressed = card(page).locator('.day-opening__opt[aria-pressed="true"]')
-    assert.equal(await pressed.count(), 3)
+    const preset = await pressed.count()
+    assert.ok(preset >= 3, `미리 고른 ${preset}`)
+    assert.equal(await ctaText(page), `${preset}개로 시작`)
     await pressed.first().click()
-    assert.equal((await cta(page).textContent()).trim(), '2개로 시작')
+    assert.equal(await ctaText(page), `${preset - 1}개로 시작`)
     await card(page).locator('.day-opening__opt[aria-pressed="false"]').first().click()
-    assert.equal((await cta(page).textContent()).trim(), '3개로 시작')
+    assert.equal(await ctaText(page), `${preset}개로 시작`)
+    // 이 흐름은 아래 셋만 고른다: 새 일정을 잡을 할 일, 할 일 없는 회의, 어제 일정을 옮길 할 일.
+    await pickOnly(page, WALK_PICKS)
+    assert.equal(await ctaText(page), '3개로 시작')
+    assert.equal(await panelRows(page).count(), 3, '판은 고른 셋')
+    assert.equal(await panelRows(page).filter({ hasText: MEETING }).locator('.day-opening-panel__time').textContent().then((t) => t.trim()), '10:00 ·', '회의 줄에는 시각이 있다')
   })
   await pressCta(page, '3개로 시작')
 
@@ -477,34 +575,72 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
   if (viewport === 'tablet') await page.locator('.day-opening__body').evaluate((el) => { el.scrollTop = el.scrollHeight })
   await pressCta(page, '계속')
   await page.waitForFunction(() => document.querySelector('.day-opening__body').scrollTop === 0)
+
+  await run('when', async () => {
+    await expectHeading(page, '언제 할까요?')
+    const minutes = minutesFrom(await page.locator('.day-opening-panel__row.is-now .day-opening-panel__min').textContent())
+    assert.ok(minutes >= 5, `고른 분 ${minutes}`)
+    assert.equal(await card(page).locator('.day-opening__taskline').getByText(formatMinutesLabel(minutes), { exact: true }).count(), 1, '고른 분이 질문 줄에 보인다')
+    // 보기 넷, 지난 시각 없음, 5분 단위.
+    const labels = await assertWhenOptions(page, { minutes, count: 4 })
+    await assertLayout(page, viewport, { at: 'question' })
+    assert.equal(await card(page).locator('.day-opening__chips-grid .day-opening__opt--chip[aria-pressed="true"]').count(), 0, '처음에는 아무것도 고르지 않았다')
+    await whenChips(page).nth(1).click()
+    assert.equal(await pressedChip(page), labels[1])
+    assert.equal(await ctaText(page), '확인')
+    await pressCta(page, '확인')
+    await band(page).getByText(`${labels[1]}에 시작해요`).waitFor()
+    state.when = labels[1]
+  })
+  await pressCta(page, '계속')
+  // 고른 시각이 판의 그 줄에 찍힌다.
+  await panelRows(page).filter({ hasText: '분기 보고서 초안' }).locator('.day-opening-panel__time').filter({ hasText: state.when }).waitFor({ state: 'attached' })
+  return state
 }
 
-/** 첫 문제의 답을 남은 할 일마다 채운다(AI 첫 선택지 → 확인 → 계속, 시간은 그대로). */
+const answerRemainingOnce = async (page) => {
+  const title = await heading(page).textContent()
+  if (title === '오늘 남은 시간보다 많아요' || title === '오늘 시간 안에 들어와요') {
+    if (title === '오늘 남은 시간보다 많아요') await pressCta(page, '그대로 해 보기')
+    await pressCta(page, '계속')
+    return
+  }
+  if (title === '오늘 이 일에 몇 분 쓸까요?') {
+    await pressCta(page, '확인')
+    const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
+    if (await keep.count()) await keep.click()
+    await pressCta(page, '계속')
+    return
+  }
+  // 저장된 답이 골라져 있으면(이어 하기·다시 고르기) 그대로 둔다.
+  const options = title === '언제 할까요?' ? whenChips(page) : card(page).locator('button.day-opening__opt')
+  await options.first().waitFor()
+  if ((await card(page).locator('.day-opening__opt[aria-pressed="true"]').count()) === 0) await options.first().click()
+  await pressCta(page, '확인')
+  await pressCta(page, '계속')
+}
+
+/** 답할 문제(왜·어디까지·얼마나·언제)인가. 아니면 오늘 가능한가·첫 순서 같은 다른 단계다. */
+const ITEM_QUESTIONS = new Set([
+  '이 일을 하면 뭐가 좋아지나요?',
+  '다 했다고 말하려면 무엇이 끝나 있어야 하나요?',
+  '오늘 이 일에 몇 분 쓸까요?',
+  '언제 할까요?',
+])
+
+/** 첫 문제의 답을 남은 문제마다 채운다(AI 첫 선택지 → 확인 → 계속, 시간은 그대로, 언제는 첫 보기). */
 const answerRemaining = async (page) => {
-  for (let guard = 0; guard < 40; guard += 1) {
+  for (let guard = 0; guard < 60; guard += 1) {
     const title = await heading(page).textContent()
-    if (title === '오늘 이 일에 몇 분 쓸까요?') {
-      await pressCta(page, '확인')
-      const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
-      if (await keep.count()) await keep.click()
-      await pressCta(page, '계속')
-    } else if (title === '이 일을 하면 뭐가 좋아지나요?' || title === '다 했다고 말하려면 무엇이 끝나 있어야 하나요?') {
-      const options = card(page).locator('button.day-opening__opt')
-      await options.first().waitFor()
-      await options.first().click()
-      await pressCta(page, '확인')
-      await pressCta(page, '계속')
-    } else {
-      return title
-    }
+    if (!ITEM_QUESTIONS.has(title)) return title
+    await answerRemainingOnce(page)
     await page.waitForTimeout(50)
   }
   throw new Error('문제가 끝나지 않는다')
 }
 
 const sceneFlow = async (browser, viewport) => {
-  const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1 })
-  watch(page, viewport)
+  const page = await newPage(browser, viewport)
   await login(page, {
     beforeSubmit: async () => {
       await mock(page, () => window.__pinitMock.dayOpening.setRemainingMinutes(60))
@@ -524,7 +660,11 @@ const sceneFlow = async (browser, viewport) => {
     assert.equal(await budgetRows(page).count(), await panelRows(page).count(), '줄 수는 미루지 않은 일 수')
     assert.equal(await budgetRows(page).count(), 3)
     assert.equal(await budgetRows(page).locator('button.day-opening__opt[aria-pressed="true"]').count(), 0, '켜진 줄이 없다')
-    assert.equal(await budgetRows(page).locator('button.day-opening__shrink').count(), 3, '줄마다 줄이기')
+    // 할 일 줄에만 줄이기. 회의 줄은 분 대신 시작 시각을 보이고 줄이지 않는다.
+    assert.equal(await budgetRows(page).locator('button.day-opening__shrink').count(), 2, '할 일 줄마다 줄이기')
+    const meetingRow = budgetRow(page, MEETING)
+    assert.equal((await meetingRow.locator('.day-opening__budget-min').textContent()).trim(), '10:00')
+    assert.equal(await meetingRow.locator('button.day-opening__shrink').count(), 0, '일정 줄에는 줄이기가 없다')
     assert.equal(await ctaText(page), '그대로 해 보기')
   })
   await step(page, viewport, 'budget-over-shrink', async () => {
@@ -545,7 +685,6 @@ const sceneFlow = async (browser, viewport) => {
     await expectHeading(page, '가장 먼저 손댈 일은 무엇인가요?')
     await card(page).locator('button.day-opening__opt').first().click()
   })
-  const firstTitle = await card(page).locator('button.day-opening__opt[aria-pressed="true"] b').textContent()
   await finaleRecorder(page)
   await pressCta(page, '확인')
 
@@ -599,7 +738,15 @@ const sceneFlow = async (browser, viewport) => {
     assert.equal(await page.locator('.day-opening-panel__row.is-pinned').count(), 3, '고른 수만큼 줄이 꽂힌다')
     const delays = await page.locator('.day-opening-panel__row').evaluateAll((rows) => rows.map((row) => getComputedStyle(row.querySelector('.day-opening-panel__n')).animationDelay))
     assert.deepEqual(delays, ['0.55s', '0.67s', '0.79s'])
-    assert.equal(await page.locator('.day-opening-panel__row .day-opening-panel__title').first().textContent(), firstTitle, '첫 줄이 첫 순서')
+    // 판은 시각 순이다. 줄이기로 앞 항목의 칸이 바뀌어 뒤 항목의 시각이 지워져도 그 언제를 다시 물으므로, 마무리에는 "시간 정하기 전" 묶음이 없고 모든 줄에 시각이 있다.
+    const shape = await panelShape(page)
+    const timed = shape.filter((entry) => entry.time !== null)
+    assert.equal(shape.filter((entry) => entry.group).length, 0, '시간 정하기 전 묶음이 없다')
+    assert.equal(timed.length, 3, '모든 줄에 시각이 있다')
+    assert.deepEqual(timed.map((entry) => entry.time).sort(), timed.map((entry) => entry.time), '시각 순')
+    await assertPanelBorders(page)
+    assert.ok((await page.locator('.day-opening-panel__sum').textContent()).includes(`첫 일 ${timed[0].time}`), '요약의 첫 일은 맨 위 줄의 시각')
+    assert.equal(await button(page, '하루 계획에 배치하기').count(), 0, '하루 계획으로 넘기는 단추는 없다')
     await page.locator('.day-opening[data-finale="done"]').waitFor({ timeout: 4000 })
     await page.waitForTimeout(1200)
     assert.equal(await streakText(page), '13')
@@ -649,8 +796,8 @@ const pickOnly = async (page, titles) => {
   }
 }
 
-/** 시작부터 첫 순서까지 빨리 간다. `picks`를 주면 고르기에서 그 제목만 고른다. `first`는 첫 순서로 고를 제목. */
-const quickFlow = async (page, { picks = null, first = null } = {}) => {
+/** 시작부터 첫 순서까지 빨리 간다. 고르기에서는 `picks`의 제목만 고른다(`null`이면 미리 고른 그대로). `first`는 첫 순서로 고를 제목. */
+const quickFlow = async (page, { picks = MIX, first = null } = {}) => {
   await pressCta(page, '시작하기')
   await expectHeading(page, '어제 고른 일은 어떻게 됐나요?')
   await button(page, '건너뛰기').click()
@@ -683,8 +830,7 @@ const confettiAlpha = (page) =>
   })
 
 const sceneReduced = async (browser, viewport) => {
-  const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1, reducedMotion: 'reduce' })
-  watch(page, viewport)
+  const page = await newPage(browser, viewport, { reducedMotion: 'reduce' })
   await login(page)
   await openFlow(page)
   await finaleRecorder(page)
@@ -708,21 +854,34 @@ const sceneReduced = async (browser, viewport) => {
   await page.close()
 }
 
+/** 판의 줄 제목(시각 앞붙임 없이). */
+const panelTitles = (page) =>
+  page.locator('.day-opening-panel__row .day-opening-panel__title').evaluateAll((els) =>
+    els.map((el) => [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join('').trim()),
+  )
+
+/**
+ * 하루 열기가 하루 계획으로 넘기는 길은 없어졌다(마무리가 일정을 직접 만든다). 하루 계획 화면의 `?taskIds=&minutes=` 처리만 남아 있으니
+ * 그 주소를 앱 안에서 열어 고른 일만 보이는 것을 본다.
+ */
 const scenePlan = async (browser, viewport) => {
-  const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1 })
-  watch(page, viewport)
+  const page = await newPage(browser, viewport)
   await login(page)
   await recordRequests(page)
-  await openFlow(page)
-  await quickFlow(page, { picks: ['발표 자료 만들기', '분기 보고서 초안', '메일함 정리'], first: '분기 보고서 초안' })
-  await step(page, viewport, 'to-plan', async () => {
-    await button(page, '하루 계획에 배치하기').click()
-    await page.waitForURL(/\/app\/plan\?taskIds=\d+(,\d+)*&minutes=\d+(,\d+)*$/)
-    const params = new URL(page.url()).searchParams
-    const ids = params.get('taskIds').split(',').map(Number)
-    const minutes = params.get('minutes').split(',').map(Number)
-    // 배치 차례는 하루 계획이 정한다(서버는 taskIds 차례를 보지 않는다). 첫 순서를 앞에 두지 않는다.
-    assert.deepEqual([...ids].sort((a, b) => a - b), [4, 5, 6], '고른 세 일')
+  await page.waitForURL(/\/app\/day-opening$/)
+  await button(page, '그만하기').click()
+  await page.waitForURL(/\/app\/today$/)
+  await step(page, viewport, 'plan-focus', async () => {
+    const ids = [4, 5, 6]
+    const minutes = [30, 45, 60]
+    await page.evaluate(
+      ([taskIds, mins]) => {
+        window.history.pushState({}, '', `/app/plan?taskIds=${taskIds.join(',')}&minutes=${mins.join(',')}`)
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      },
+      [ids, minutes],
+    )
+    await page.waitForURL(/\/app\/plan\?taskIds=4,5,6&minutes=30,45,60$/)
     await page.getByText(`하루 열기에서 고른 ${ids.length}개만 오늘 몫 시간으로 보여 줘요.`).waitFor()
     await page.waitForFunction(() => window.__qaRequests.some((r) => r.path === '/v2/plans' && r.url?.includes('taskIds=') && r.done))
     const plan = await page.evaluate(() => JSON.parse(window.__qaRequests.filter((r) => r.path === '/v2/plans' && r.url?.includes('taskIds=')).at(-1).response))
@@ -732,18 +891,6 @@ const scenePlan = async (browser, viewport) => {
       assert.ok(index >= 0, `고른 일만: ${block.taskId}`)
       const m = /^PT(?:(\d+)H)?(?:(\d+)M)?/.exec(block.duration)
       assert.equal(Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0), minutes[index], '고른 분')
-    }
-    await page.locator('.plan-page__apply').click()
-    await page.waitForFunction(() => window.__qaRequests.some((r) => r.path === '/v2/plans/apply' && r.done))
-    const applied = await page.evaluate(() => {
-      const entry = window.__qaRequests.find((r) => r.path === '/v2/plans/apply')
-      return { body: JSON.parse(entry.body), response: JSON.parse(entry.response) }
-    })
-    for (const [index, block] of applied.body.blocks.entries()) {
-      assert.equal(block.plannedMinutes, minutes[ids.indexOf(block.taskId)])
-      const made = applied.response.schedules[index]
-      const m = /^PT(?:(\d+)H)?(?:(\d+)M)?/.exec(made.plannedDuration)
-      assert.equal(Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0), block.plannedMinutes, '그 길이의 일정')
     }
   })
   await step(page, viewport, 'plan-all', async () => {
@@ -755,12 +902,12 @@ const scenePlan = async (browser, viewport) => {
 }
 
 const sceneRevisit = async (browser, viewport) => {
-  const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1 })
-  watch(page, viewport)
+  const page = await newPage(browser, viewport)
   await login(page)
   await openFlow(page)
   await quickFlow(page)
-  const kept = await panelRows(page).locator('.day-opening-panel__title').allTextContents()
+  const kept = await panelTitles(page)
+  assert.equal(kept.length, 3)
   await button(page, '그만하기').click()
   await page.waitForURL(/\/app\/today$/)
   await openFlow(page)
@@ -771,7 +918,7 @@ const sceneRevisit = async (browser, viewport) => {
     assert.equal(await page.locator('.day-opening__confetti').count(), 0)
     assert.equal(await page.locator('.day-opening').getAttribute('data-finale'), null, '마무리 연출 없음')
     assert.equal(await page.locator('.day-opening-panel__toggle').evaluate((el) => el.getAttribute('aria-expanded') === 'true' || getComputedStyle(el).display === 'none'), true, '폰의 줄은 펼쳐 있다')
-    assert.deepEqual((await panelRows(page).locator('.day-opening-panel__title').allTextContents()).sort(), [...kept].sort(), '고른 일')
+    assert.deepEqual((await panelTitles(page)).sort(), [...kept].sort(), '고른 일')
     assert.equal(await streakText(page), '13')
     await button(page, '다시 정하기').click()
     await expectHeading(page, '오늘은 어떤 일을 할까요?')
@@ -788,33 +935,41 @@ const sceneRevisit = async (browser, viewport) => {
   await page.close()
 }
 
+/** 첫 일 시작하기: 첫 항목의 일정을 시작한다. 세 갈래: 이미 있던 일정이 붙은 할 일, 마무리가 만든 일정, 할 일 없는 일정. */
 const sceneStartFirst = async (browser, viewport) => {
-  for (const [first, hasSchedule] of [['UI 리서치 정리', true], ['발표 자료 만들기', false]]) {
-    const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1 })
-    watch(page, viewport)
+  const variants = [
+    // 마지막 칸은 미니 플레이어에 보일 일정 제목. 이미 있던 일정은 할 일 이름이 아니라 그 일정의 이름을 쓴다.
+    ['start-first-existing', ['UI 리서치 정리', MEETING], 'UI 리서치 정리', 'Deep Work 블록'],
+    ['start-first-created', ['분기 보고서 초안', '디자인 시안 정리'], '분기 보고서 초안', '분기 보고서 초안'],
+    ['start-first-meeting', [MEETING, '디자인 리뷰 피드백 반영'], MEETING, MEETING],
+  ]
+  for (const [name, picks, first, playing] of variants) {
+    const page = await newPage(browser, viewport)
     await login(page)
+    await page.waitForURL(/\/app\/day-opening$/)
+    if (name !== 'start-first-existing') {
+      // mock의 demo 계정에는 실행 중인 일정(Deep Work 블록)이 있어서 다른 일정을 시작할 수 없다. 먼저 일시정지한다.
+      await button(page, '그만하기').click()
+      await page.waitForURL(/\/app\/today$/)
+      await page.getByRole('button', { name: '일시정지', exact: true }).click()
+      await page.getByRole('button', { name: '재개', exact: true }).waitFor()
+    }
     await openFlow(page)
-    const picks = hasSchedule ? null : ['발표 자료 만들기', '메일함 정리']
     await quickFlow(page, { picks, first })
-    await step(page, viewport, hasSchedule ? 'start-first-scheduled' : 'start-first-detail', async () => {
+    await step(page, viewport, name, async () => {
       await pressCta(page, '첫 일 시작하기')
-      if (hasSchedule) {
-        await page.waitForURL(/\/app\/today$/)
-        await page.locator('.mini-player').first().waitFor()
-        await page.getByText(first).first().waitFor()
-      } else {
-        await page.waitForURL(/\/app\/tasks\/4$/)
-        await page.getByRole('dialog').getByText(first).first().waitFor()
-        await page.keyboard.press('Escape')
-        await page.waitForURL(/\/app\/today$/)
-      }
+      await page.waitForURL(/\/app\/today$/)
+      const player = page.locator('.mini-player').first()
+      await player.waitFor()
+      await player.getByText(playing).first().waitFor()
     }, { dark: false })
     await page.close()
   }
 }
 
-const newPage = async (browser, viewport, options = {}) => {
+const newPage = async (browser, viewport, { at, ...options } = {}) => {
   const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1, ...options })
+  await page.clock.setFixedTime(clockAt(at))
   watch(page, viewport)
   return page
 }
@@ -886,6 +1041,7 @@ const sceneCloseResume = async (browser, viewport) => {
   await card(page).locator('.day-opening__opt').first().click()
   await pressCta(page, '확인')
   await pressCta(page, '계속')
+  await pickOnly(page, TASKS3)
   await pressCta(page, '3개로 시작')
   await pressCta(page, '동의하고 계속')
   await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
@@ -930,6 +1086,10 @@ const sceneCommitments = async (browser, viewport) => {
   await step(page, viewport, 'commitments', async () => {
     await todayCard(page).getByRole('heading', { name: '오늘의 다짐' }).waitFor()
     assert.equal(await todayCard(page).locator('.day-opening-card__rows li').count(), count)
+    // 할 일 없는 회의도 한 줄이다: 시각과 완료 조건이 보인다.
+    const meetingRow = todayCard(page).locator('.day-opening-card__rows li', { hasText: MEETING })
+    await meetingRow.getByText('10:00', { exact: true }).waitFor()
+    await meetingRow.getByText('끝: ', { exact: false }).waitFor()
     const row = todayCard(page).locator('.day-opening-card__rows li').filter({ has: page.getByRole('button', { name: '오늘 몫 끝냈어요' }) }).first()
     await row.getByRole('button', { name: '오늘 몫 끝냈어요' }).click()
     await sheet(page).getByText('아침에 정한 조건:', { exact: false }).waitFor()
@@ -1045,6 +1205,7 @@ const sceneSettings = async (browser, viewport) => {
   await card(page).locator('.day-opening__opt').first().click()
   await pressCta(page, '확인')
   await pressCta(page, '계속')
+  await pickOnly(page, TASKS3)
   await pressCta(page, '3개로 시작')
   await button(page, 'AI 없이 할게요').click()
   await band(page).getByText('직접 쓰거나 지난 답에서 골라요').waitFor()
@@ -1083,6 +1244,12 @@ const sceneReview = async (browser, viewport) => {
     const section = page.locator('.commitment-review')
     await section.getByRole('heading', { name: '다짐 회고' }).waitFor()
     await section.scrollIntoViewIfNeeded()
+    // 월요일에는 이번 주에 마친 날이 아직 없다(mock의 기록은 어제부터 지난날). 기록이 있는 주로 한 주 물러선다.
+    if ((await section.locator('.commitment-review__stats').count()) === 0) {
+      await section.getByText('이번 주에는 하루 열기 기록이 없어요.').waitFor()
+      await page.getByRole('button', { name: '지난 주로 이동' }).click()
+      await section.locator('.commitment-review__stats').waitFor()
+    }
     const review = await readReview(page)
     assert.equal(review.stats.length, 3)
     const items = Number(/다짐한 일 (\d+)개/.exec(review.stats[2])[1])
@@ -1121,7 +1288,7 @@ const sceneReview = async (browser, viewport) => {
 }
 
 /** 시작~고르기 카드까지. */
-const toPick = async (page) => {
+const toPick = async (page, { picks = null } = {}) => {
   await openFlow(page)
   await pressCta(page, '시작하기')
   await heading(page).waitFor()
@@ -1133,11 +1300,12 @@ const toPick = async (page) => {
     await pressCta(page, '계속')
   }
   await expectHeading(page, '오늘은 어떤 일을 할까요?')
+  if (picks) await pickOnly(page, picks)
 }
 
-/** 고르기(미리 고른 셋) → 동의 → 첫 할 일의 왜 카드. */
-const toWhy = async (page, { consent = 'accept' } = {}) => {
-  await toPick(page)
+/** 고르기(`picks`, 기본은 할 일 셋) → 동의 → 첫 항목의 왜 카드. */
+const toWhy = async (page, { consent = 'accept', picks = TASKS3 } = {}) => {
+  await toPick(page, { picks })
   await cta(page).click()
   await heading(page).waitFor()
   if ((await heading(page).textContent()) === '선택지를 AI가 제안해도 될까요?') {
@@ -1274,6 +1442,9 @@ const sceneShrinkTwice = async (browser, viewport) => {
       const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
       if (await keep.count()) await keep.click()
       await pressCta(page, '계속')
+      // 줄인 분으로 언제를 다시 고른다.
+      await expectHeading(page, '언제 할까요?')
+      await answerRemainingOnce(page)
       seen.push(await progressValue(page))
       return target
     }
@@ -1289,6 +1460,7 @@ const sceneShrinkTwice = async (browser, viewport) => {
 }
 
 const pressedText = (page) => card(page).locator('button.day-opening__opt[aria-pressed="true"] .day-opening__opt-text').textContent().then((t) => t.trim())
+const formatMinutesLabel = (minutes) => `${Math.floor(minutes / 60) ? `${Math.floor(minutes / 60)}시간` : ''}${minutes % 60 ? `${Math.floor(minutes / 60) ? ' ' : ''}${minutes % 60}분` : ''}`
 const pressedChip = (page) => card(page).locator('.day-opening__opt--chip[aria-pressed="true"]').textContent().then((t) => t.trim())
 
 /** ← 단추로 한 단계씩 돌아간다. 저장하지 않고, 저장된 답이 골라진 채 들어가며, 막대가 줄어든다. */
@@ -1324,9 +1496,16 @@ const sceneBack = async (browser, viewport) => {
   const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
   if (await keep.count()) await keep.click()
   await pressCta(page, '계속')
+  // 언제: 둘째 보기를 고른다(저장된 시각이 돌아왔을 때 골라져 있는지 가린다).
+  await expectHeading(page, '언제 할까요?')
+  const whenLabel = (await whenLabels(page))[1]
+  await whenChips(page).nth(1).click()
+  await pressCta(page, '확인')
+  await pressCta(page, '계속')
   await page.waitForFunction(() => window.__qaRequests.filter((r) => r.method === 'PUT' && r.path === '/v2/day-openings/today').every((r) => r.done))
   const savedItems = JSON.parse((await sent(page, 'PUT', '/v2/day-openings/today')).at(-1).body).items
   assert.equal(savedItems[0].plannedMinutes, minutesFrom(minutes), '첫 일에 고른 분을 저장했다')
+  assert.ok(savedItems[0].plannedStart.endsWith(`${whenLabel}:00`), `첫 일에 고른 시각을 저장했다(${savedItems[0].plannedStart})`)
   await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
   assert.notEqual(await card(page).locator('.day-opening__taskline b').textContent(), firstTitle, '둘째 일의 왜')
   await step(page, viewport, 'back', async () => {
@@ -1338,10 +1517,13 @@ const sceneBack = async (browser, viewport) => {
     assert.ok(at('day-opening__back') === 0 && at('day-opening__back') < at('day-opening__close'), `←는 맨 왼쪽, 그만하기 앞 ${top}`)
     assert.equal(await backButton(page).getAttribute('aria-label'), '이전 단계')
     await backButton(page).click()
-    await expectHeading(page, '오늘 이 일에 몇 분 쓸까요?')
-    assert.equal(await card(page).locator('.day-opening__taskline b').textContent(), firstTitle, '첫째 일의 얼마나')
-    assert.equal(await pressedChip(page), minutes, `저장된 분(${minutes})이 골라져 있다(기본 ${preset} 아님)`)
+    await expectHeading(page, '언제 할까요?')
+    assert.equal(await card(page).locator('.day-opening__taskline b').textContent(), firstTitle, '첫째 일의 언제')
+    assert.equal(await pressedChip(page), whenLabel, `저장된 시각(${whenLabel})이 골라져 있다`)
     assert.ok((await progressValue(page)) < before, `막대가 줄어든다(${before} → ${await progressValue(page)})`)
+    await backButton(page).click()
+    await expectHeading(page, '오늘 이 일에 몇 분 쓸까요?')
+    assert.equal(await pressedChip(page), minutes, `저장된 분(${minutes})이 골라져 있다(기본 ${preset} 아님)`)
     await backButton(page).click()
     await expectHeading(page, '다 했다고 말하려면 무엇이 끝나 있어야 하나요?')
     assert.equal(await pressedText(page), doneText, '저장된 어디까지')
@@ -1405,6 +1587,9 @@ const sceneBackKey = async (browser, viewport) => {
   await page.waitForURL(/\/app\/day-opening$/)
   await button(page, '그만하기').click()
   await page.waitForURL(/\/app\/today$/)
+  // mock의 demo 계정에는 실행 중인 일정이 있어 다른 일정을 시작할 수 없다. 첫 일 시작하기가 되도록 먼저 일시정지한다.
+  await page.getByRole('button', { name: '일시정지', exact: true }).click()
+  await page.getByRole('button', { name: '재개', exact: true }).waitFor()
   await step(page, viewport, 'back-key', async () => {
     await openFromCard(page)
     await expectHeading(page, '오늘 하루를 열어 볼까요?')
@@ -1462,17 +1647,20 @@ const sceneBackKey = async (browser, viewport) => {
     await openFromCard(page)
     await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
     await answerToFirst(page)
-    // 오늘 일정이 없는 일을 첫 순서로 골라 작업 상세로 바꿔 가는 길(replace)을 본다.
+    // 마무리가 새로 만든 일정을 첫 순서로 골라, 시작하고 오늘 화면으로 바꿔 가는 길(replace)을 본다.
     await card(page).locator('button.day-opening__opt', { hasText: '발표 자료 만들기' }).click()
     await pressCta(page, '확인')
     await expectHeading(page, '오늘은 이거 해 봐요!')
     await pressCta(page, '첫 일 시작하기')
-    await page.waitForURL(/\/app\/tasks\/\d+$/)
-    await page.getByRole('dialog').waitFor()
-    await page.goBack()
+    // 첫 일의 일정을 시작하고 오늘 화면으로 바꿔 간다(replace).
     await page.waitForURL(/\/app\/today$/)
+    await page.locator('.mini-player').first().waitFor()
+    // 바꿔 간 오늘 화면 한 칸 뒤는 흐름을 열기 전의 오늘 화면이다. 흐름의 칸은 남아 있지 않다.
+    const idx = await page.evaluate(() => window.history.state?.idx)
+    await page.goBack()
+    await page.waitForFunction((before) => window.history.state?.idx === before - 1, idx)
     await page.waitForTimeout(300)
-    assert.ok(!page.url().includes('/app/day-opening'), `첫 일 시작하기 뒤 뒤로 키가 흐름을 열지 않는다(${page.url()})`)
+    assert.ok(page.url().endsWith('/app/today'), `첫 일 시작하기 뒤 뒤로 키가 흐름을 열지 않는다(${page.url()})`)
   }, { dark: false })
   await page.close()
 }
@@ -1678,6 +1866,301 @@ const sceneImeGuardA11y = async (browser, viewport) => {
   await page.close()
 }
 
+/** 마무리 요청의 본문(JSON). */
+const finishRequests = (page) => sent(page, 'POST', '/v2/day-openings/today/finish')
+const lastSave = async (page) => {
+  await page.waitForFunction(() => window.__qaRequests.filter((r) => r.method === 'PUT' && r.path === '/v2/day-openings/today').every((r) => r.done))
+  return JSON.parse((await sent(page, 'PUT', '/v2/day-openings/today')).at(-1).body)
+}
+
+/** 'HH:mm' 앞의 '지금 '을 뗀다. */
+const plainClock = (label) => label.replace('지금 ', '').trim()
+
+/**
+ * `when`: 보기 넷, 지난 시각 없음, 앞 항목이 잡은 칸은 다음 항목의 보기에서 빠진다.
+ * 시계를 18:03으로 고정해, 첫 보기가 "지금 18:05"이고 그보다 이른 시각이 없음을 본다.
+ */
+const sceneWhen = async (browser, viewport) => {
+  const page = await newPage(browser, viewport, { at: '18:03' })
+  await login(page)
+  await toWhy(page, { picks: ['디자인 시안 정리', '디자인 리뷰 피드백 반영'] })
+  // 아직 시각이 없는 줄뿐인 판: 묶음 머리가 맨 앞이어도 첫 줄의 선·여백이 깨지지 않는다.
+  assert.equal(await page.locator('.day-opening-panel__group').count(), 1)
+  assert.equal((await panelShape(page))[0].group, true, '묶음 머리가 맨 앞')
+  await assertPanelBorders(page)
+  await answerRemainingOnce(page) // 왜
+  await answerRemainingOnce(page) // 어디까지
+  await expectHeading(page, '오늘 이 일에 몇 분 쓸까요?')
+  await pressCta(page, '확인')
+  const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
+  if (await keep.count()) await keep.click()
+  await pressCta(page, '계속')
+  let first = null
+  await step(page, viewport, 'when', async () => {
+    await expectHeading(page, '언제 할까요?')
+    const minutes = minutesFrom(await page.locator('.day-opening-panel__row.is-now .day-opening-panel__min').textContent())
+    const labels = await assertWhenOptions(page, { minutes, count: 4 })
+    assert.equal(labels[0], '지금 18:05', '지금 시작하는 보기는 "지금 18:05"')
+    assert.ok(labels.slice(1).every((label) => !label.startsWith('지금')), '나머지는 시각만')
+    await whenChips(page).first().click()
+    await pressCta(page, '확인')
+    await band(page).getByText('지금 18:05에 시작해요').waitFor()
+    first = { start: clockMinutes(labels[0]), minutes }
+  })
+  await pressCta(page, '계속')
+  // 둘째 항목: 왜·어디까지·얼마나 뒤의 언제.
+  await answerRemainingOnce(page)
+  await answerRemainingOnce(page)
+  await expectHeading(page, '오늘 이 일에 몇 분 쓸까요?')
+  await pressCta(page, '확인')
+  if (await keep.count()) await keep.click()
+  await pressCta(page, '계속')
+  await step(page, viewport, 'when-excludes-earlier', async () => {
+    await expectHeading(page, '언제 할까요?')
+    const minutes = minutesFrom(await page.locator('.day-opening-panel__row.is-now .day-opening-panel__min').textContent())
+    const end = first.start + first.minutes
+    const labels = await assertWhenOptions(page, { minutes, taken: [[first.start, end]], count: 4 })
+    // 앞 항목이 18:05부터 잡았으니 이 항목의 가장 이른 보기는 그 칸이 끝나는 때다(같은 빈 칸이 이어진다).
+    assert.equal(clockMinutes(labels[0]), end, `가장 이른 보기는 앞 칸이 끝난 뒤(${labels[0]})`)
+    assert.ok(!labels[0].startsWith('지금'), '지금이 아니다')
+    // 판: 시각 있는 줄 다음에 묶음 머리, 그 아래 줄은 위 선이 없다.
+    const shape = await panelShape(page)
+    assert.deepEqual(shape.map((entry) => (entry.group ? 'group' : entry.time ? 'timed' : 'untimed')), ['timed', 'group', 'untimed'])
+    await assertPanelBorders(page)
+  })
+  await page.close()
+}
+
+/**
+ * `schedule-only`: 일정(회의와 오늘 일정이 붙은 할 일)만 고르면 왜·어디까지만 묻고, 얼마나·언제는 묻지 않으며,
+ * 마무리는 일정을 만들지 않고 저장 본문에 시각·분이 없다.
+ */
+const sceneScheduleOnly = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await recordRequests(page)
+  await toWhy(page, { picks: [MEETING, 'UI 리서치 정리'] })
+  const seen = []
+  for (let guard = 0; guard < 20; guard += 1) {
+    await settle(page)
+    const title = await heading(page).textContent()
+    seen.push(title)
+    if (title === '가장 먼저 손댈 일은 무엇인가요?') break
+    await answerRemainingOnce(page)
+  }
+  await step(page, viewport, 'schedule-only', async () => {
+    assert.deepEqual(seen, [
+      '이 일을 하면 뭐가 좋아지나요?',
+      '다 했다고 말하려면 무엇이 끝나 있어야 하나요?',
+      '이 일을 하면 뭐가 좋아지나요?',
+      '다 했다고 말하려면 무엇이 끝나 있어야 하나요?',
+      '오늘 시간 안에 들어와요',
+      '가장 먼저 손댈 일은 무엇인가요?',
+    ], '얼마나·언제를 묻지 않는다')
+    // 판: 시각 순(09:00 → 10:00), 일정의 분은 합계에 들지 않는다.
+    assert.deepEqual((await panelShape(page)).map((entry) => entry.time), ['09:00', '10:00'])
+    assert.ok((await page.locator('.day-opening-panel__nums span').first().textContent()).includes('0분'), '합계는 할 일 항목의 분만 센다')
+    const body = await lastSave(page)
+    assert.equal(body.items.length, 2)
+    for (const item of body.items) {
+      assert.ok(Number.isInteger(item.scheduleId), '일정 항목은 일정 id로 보낸다')
+      assert.ok(!('taskId' in item) || item.taskId === null || item.taskId === undefined, '할 일 id와 함께 보내지 않는다')
+      assert.ok(item.plannedStart == null && item.plannedMinutes == null, '시각·분을 보내지 않는다')
+    }
+    await card(page).locator('button.day-opening__opt', { hasText: MEETING }).click()
+    await pressCta(page, '확인')
+    await expectHeading(page, '오늘은 이거 해 봐요!')
+    await page.locator('.day-opening-panel.is-final').waitFor()
+    const finish = await finishRequests(page)
+    assert.equal(finish.length, 1)
+    assert.deepEqual(JSON.parse(finish[0].body).taskVersions, [], '일정 항목은 할 일 version을 싣지 않는다')
+    const final = await lastSave(page)
+    assert.ok(Number.isInteger(final.firstScheduleId) && (final.firstTaskId ?? null) === null, '첫 일은 일정 id로')
+  })
+  await page.close()
+}
+
+/**
+ * `slot-taken`: 마무리가 409 SLOT_TAKEN이면 시각을 비우고 그 항목의 "언제"로 돌아가며 서버 문구를 띠로 보인다.
+ * 다시 골라 마치면 성공한다.
+ */
+const sceneSlotTaken = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  expected = [/status: 409/]
+  await login(page, { beforeSubmit: () => mock(page, () => window.__pinitMock.dayOpening.slotTakenOnce()) })
+  await recordRequests(page)
+  await toWhy(page, { picks: ['디자인 시안 정리', '디자인 리뷰 피드백 반영'] })
+  await answerToFirst(page)
+  await card(page).locator('button.day-opening__opt').first().click()
+  await pressCta(page, '확인')
+  let cleared = null
+  await step(page, viewport, 'slot-taken', async () => {
+    await expectHeading(page, '언제 할까요?')
+    const message = '정한 시각이 더는 비어 있지 않아요. 일정은 하나도 바꾸지 않았으니 표시된 일의 시각을 다시 골라 주세요.'
+    await page.getByText(message, { exact: false }).first().waitFor()
+    assert.equal(await card(page).locator('.day-opening__opt--chip[aria-pressed="true"]').count(), 0, '시각이 비어 있다')
+    assert.ok((await whenChips(page).count()) >= 1, '다시 고를 보기가 있다')
+    const requests = await finishRequests(page)
+    assert.equal(requests.length, 1, '마무리를 한 번 보냈다')
+    assert.equal(requests[0].status, 409)
+    assert.equal(await page.locator('.day-opening-panel.is-final').count(), 0, '마무리 연출이 없다')
+    // 틀어진 칸은 하나도 만들지 않았다: 마무리 전의 판과 같다(고른 둘 모두 있고, 시각이 빈 줄이 있다).
+    assert.equal(await panelRows(page).count(), 2)
+    assert.ok((await panelShape(page)).some((entry) => entry.group), '시각이 빈 줄은 묶음 아래')
+    cleared = (await whenLabels(page))[1]
+  })
+  // 다시 골라 마친다.
+  await whenChips(page).nth(1).click()
+  await pressCta(page, '확인')
+  await pressCta(page, '계속')
+  for (let guard = 0; guard < 30; guard += 1) {
+    const title = await heading(page).textContent()
+    if (title === '오늘은 이거 해 봐요!') break
+    if (title === '가장 먼저 손댈 일은 무엇인가요?') {
+      if ((await card(page).locator('.day-opening__opt[aria-pressed="true"]').count()) === 0) await card(page).locator('button.day-opening__opt').first().click()
+      await pressCta(page, '확인')
+    } else await answerRemainingOnce(page)
+    await page.waitForTimeout(50)
+  }
+  await step(page, viewport, 'slot-taken-retry', async () => {
+    await expectHeading(page, '오늘은 이거 해 봐요!')
+    await page.locator('.day-opening-panel.is-final').waitFor()
+    const requests = await finishRequests(page)
+    assert.deepEqual(requests.map((request) => request.status), [409, 200], '다시 마쳤다')
+    assert.equal(await page.locator('.day-opening-panel__group').count(), 0, '모든 줄에 시각이 있다')
+    const times = await panelShape(page).then((shape) => shape.map((entry) => entry.time))
+    assert.ok(times.every((time) => time !== null) && times.includes(plainClock(cleared)), `다시 고른 시각(${cleared})이 판에 있다 ${times}`)
+  })
+  await page.close()
+}
+
+/** `finale`: 마무리의 핀이 꽂힌 판에 고른 시각이 찍히고, 저장·마무리 요청이 그 시각과 일정 항목을 담는다. */
+const sceneFinale = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await recordRequests(page)
+  await toWhy(page, { picks: ['디자인 시안 정리', MEETING, '디자인 리뷰 피드백 반영'] })
+  // 두 할 일의 언제를 보기 둘째·첫째로 직접 고른다.
+  const chosen = []
+  for (let guard = 0; guard < 30; guard += 1) {
+    const title = await heading(page).textContent()
+    if (title === '언제 할까요?') {
+      const name = await card(page).locator('.day-opening__taskline b').textContent()
+      const index = chosen.length === 0 ? 1 : 0
+      const label = (await whenLabels(page))[index]
+      await whenChips(page).nth(index).click()
+      await pressCta(page, '확인')
+      await pressCta(page, '계속')
+      chosen.push({ name, time: plainClock(label) })
+    } else if (title === '가장 먼저 손댈 일은 무엇인가요?') break
+    else await answerRemainingOnce(page)
+  }
+  assert.equal(chosen.length, 2)
+  await card(page).locator('button.day-opening__opt', { hasText: chosen[0].name }).click()
+  await finaleRecorder(page)
+  await pressCta(page, '확인')
+  await step(page, viewport, 'finale', async () => {
+    await expectHeading(page, '오늘은 이거 해 봐요!')
+    await page.locator('.day-opening[data-finale="done"]').waitFor({ timeout: 6000 })
+    await page.locator('.day-opening-panel.is-final').waitFor()
+    assert.equal(await page.locator('.day-opening-panel__row.is-pinned').count(), 3, '고른 셋이 꽂힌다')
+    assert.equal(await page.locator('.day-opening-panel__pin.is-placed').count(), 1, '핀이 꽂혀 있다')
+    // 판: 회의(10:00)와 고른 두 시각이 시각 순으로, 묶음 머리 없이.
+    const shape = await panelShape(page)
+    assert.equal(shape.some((entry) => entry.group), false, '시각 없는 줄이 없다')
+    const expectedTimes = ['10:00', ...chosen.map((entry) => entry.time)].sort()
+    assert.deepEqual(shape.map((entry) => entry.time), expectedTimes, '고른 시각이 시각 순으로 찍힌다')
+    for (const entry of chosen) {
+      const row = panelRows(page).filter({ hasText: entry.name })
+      assert.equal((await row.locator('.day-opening-panel__time').textContent()).replace('·', '').trim(), entry.time, `${entry.name}의 시각`)
+    }
+    await assertPanelBorders(page)
+    assert.ok((await page.locator('.day-opening-panel__sum').textContent()).includes(`첫 일 ${expectedTimes[0]}`))
+    // 보낸 것: 시각은 회원 시간대의 오늘 날짜와 고른 시각, 할 일 version은 두 할 일만.
+    const body = await lastSave(page)
+    for (const entry of chosen) {
+      const item = body.items.find((candidate) => candidate.plannedStart?.endsWith(`T${entry.time}:00`))
+      assert.ok(item, `${entry.name}의 plannedStart를 보냈다`)
+      assert.match(item.plannedStart, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/)
+    }
+    const finish = JSON.parse((await finishRequests(page))[0].body)
+    assert.equal(finish.taskVersions.length, 2)
+    assert.equal(await button(page, '하루 계획에 배치하기').count(), 0)
+    await button(page, '첫 일 시작하기').waitFor()
+  })
+  await page.close()
+}
+
+/**
+ * `reopen-own-slot`: 다시 정하기에서 내가 마무리로 잡은 칸이 "언제" 보기에 다시 있다.
+ * 마무리 직후 서버의 빈 칸에는 그 칸이 없다(일정이 차지한다).
+ */
+const sceneReopenOwnSlot = async (browser, viewport) => {
+  const page = await newPage(browser, viewport, { at: '18:03' })
+  await login(page)
+  await recordRequests(page)
+  await toWhy(page, { picks: ['디자인 리뷰 피드백 반영'] })
+  await answerToFirst(page)
+  await card(page).locator('button.day-opening__opt').first().click()
+  await pressCta(page, '확인')
+  await expectHeading(page, '오늘은 이거 해 봐요!')
+  await page.locator('.day-opening-panel__pin.is-placed').waitFor({ state: 'attached' })
+  // 마친 날을 다시 열어야 "다시 정하기"가 보인다.
+  await page.waitForTimeout(400)
+  await button(page, '그만하기').click()
+  await page.waitForURL(/\/app\/today$/)
+  await openFlow(page)
+  await expectHeading(page, '오늘은 이거 해 봐요!')
+  const slot = clockAt('18:05').getTime()
+  const free = (instant) =>
+    page.evaluate(async (at) => {
+      const headers = window.__qaRequests.map((r) => r.headers).filter((h) => h?.authorization).at(-1)
+      const today = await (await fetch('/v2/day-openings/today', { headers })).json()
+      return today.freeIntervals.some((interval) => Date.parse(interval.start) <= at && at < Date.parse(interval.end))
+    }, instant)
+  assert.equal(await free(slot), false, '잡은 칸은 서버의 빈 칸에서 빠졌다')
+  await step(page, viewport, 'reopen-own-slot', async () => {
+    await button(page, '다시 정하기').click()
+    await expectHeading(page, '오늘은 어떤 일을 할까요?')
+    await pressCta(page, '1개로 시작')
+    for (let guard = 0; guard < 10 && (await heading(page).textContent()) !== '언제 할까요?'; guard += 1) await answerRemainingOnce(page)
+    await expectHeading(page, '언제 할까요?')
+    const labels = await assertWhenOptions(page, { minutes: 30, count: 4 })
+    assert.equal(labels[0], '지금 18:05', '내가 잡았던 칸이 보기에 다시 있다')
+    assert.equal(await card(page).locator('.day-opening__opt--chip[aria-pressed="true"]').count(), 1, '저장된 시각이 골라져 있다')
+    assert.equal(await pressedChip(page), '지금 18:05')
+  })
+  await page.close()
+}
+
+/**
+ * `completion-meeting`: 할 일 없는 회의를 일정 화면에서 완료하면 완료 확인 시트가 뜨고, 결과가 오늘 카드의 그 줄에 남는다.
+ */
+const sceneCompletionMeeting = async (browser, viewport) => {
+  const page = await newPage(browser, viewport)
+  await login(page)
+  await openFlow(page)
+  await quickFlow(page, { picks: [MEETING, '디자인 리뷰 피드백 반영'] })
+  await page.waitForTimeout(400)
+  await button(page, '그만하기').click()
+  await page.waitForURL(/\/app\/today$/)
+  await step(page, viewport, 'completion-meeting', async () => {
+    await page.locator('.schedule-card', { hasText: MEETING }).first().getByRole('button', { name: '즉시 완료' }).click()
+    await sheet(page).waitFor()
+    assert.ok((await sheet(page).textContent()).includes(MEETING), '시트에 회의 이름')
+    await sheet(page).getByText('아침에 정한 조건:', { exact: false }).waitFor()
+    await sheet(page).getByRole('button', { name: '다 됐어요', exact: true }).waitFor()
+  })
+  await step(page, viewport, 'completion-meeting-saved', async () => {
+    await sheet(page).getByRole('button', { name: '다 됐어요', exact: true }).click()
+    await page.getByText('결과를 남겼어요.').first().waitFor()
+    await sheet(page).waitFor({ state: 'detached' })
+    const row = todayCard(page).locator('.day-opening-card__rows li', { hasText: MEETING })
+    await row.locator('.day-opening-card__outcome--met').waitFor()
+  })
+  await page.close()
+}
+
 const sceneEmpty = async (browser, viewport) => {
   const page = await newPage(browser, viewport)
   expected = [/API Error.*status: 404.*\/v2\/workspace\/schedules\/1\b/, /^Failed to load active schedule/]
@@ -1697,8 +2180,7 @@ const sceneEmpty = async (browser, viewport) => {
 }
 
 const sceneKeyboard = async (browser, viewport) => {
-  const page = await browser.newPage({ viewport: viewports[viewport], deviceScaleFactor: 1 })
-  watch(page, viewport)
+  const page = await newPage(browser, viewport)
   await login(page)
   await openFlow(page)
   await step(page, viewport, 'keyboard', async () => {
@@ -1751,6 +2233,12 @@ const scenes = {
   back: sceneBack,
   'back-key': sceneBackKey,
   'defer-many': sceneDeferMany,
+  when: sceneWhen,
+  'schedule-only': sceneScheduleOnly,
+  'slot-taken': sceneSlotTaken,
+  finale: sceneFinale,
+  'reopen-own-slot': sceneReopenOwnSlot,
+  'completion-meeting': sceneCompletionMeeting,
   conflict: sceneConflict,
   'reopen-conflict': sceneReopenConflict,
   midnight: sceneMidnight,

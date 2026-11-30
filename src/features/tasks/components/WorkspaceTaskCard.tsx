@@ -73,7 +73,7 @@ export default function WorkspaceTaskCard({
         },
       })
       // 오늘 하루 열기에 고른 일이면 다짐을 확인한다(ADR-0038 §6). 다시 미완료로 돌린 것은 묻지 않는다.
-      if (!done) requestCompletionCheck({ taskId: item.id, via: 'COMPLETION' })
+      if (!done) requestCompletionCheck({ taskId: item.id, scheduleId: null, via: 'COMPLETION' })
       setTask(result.task)
       setError(result.refreshError)
       setRefreshOnly(result.refreshError !== null)

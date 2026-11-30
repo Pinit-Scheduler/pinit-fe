@@ -157,6 +157,7 @@ export const planningWindow = (
   zoneId: string,
   actor: number,
   nowMs: number,
+  ignoreScheduleIds: ReadonlySet<number> = new Set(),
 ) => {
   const today = dayjs(nowMs).tz(zoneId).format('YYYY-MM-DD')
   const hasSleepRoutine = mockRoutines.some(
@@ -175,7 +176,7 @@ export const planningWindow = (
   const windowEnd = sleep.valueOf()
   // 장애물은 스페이스와 상관없이 내 모든 일정이다(ADR-0037 §10). 남의 일정은 자리를 차지하지 않는다.
   const daySchedules = mockSchedules.filter((schedule) => {
-    if (schedule.ownerId !== actor) return false
+    if (schedule.ownerId !== actor || ignoreScheduleIds.has(schedule.id)) return false
     const span = scheduleSpan(schedule)
     return span.end > wake.valueOf() && span.start < windowEnd
   })

@@ -230,6 +230,26 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+.day-opening-panel__time {
+  color: var(--workspace-muted);
+  font-variant-numeric: tabular-nums;
+}
+.day-opening-panel__group {
+  list-style: none;
+  padding: 8px 0 2px;
+  color: var(--workspace-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.day-opening-panel__group:not(:first-child) {
+  padding-top: 10px;
+  border-top: 1px solid var(--workspace-line);
+}
+/* 묶음 머리 바로 아래 줄은 머리가 구분을 맡는다(첫 줄처럼 위 선과 여백이 없다). */
+.day-opening-panel__group + .day-opening-panel__row {
+  padding-top: 4px;
+  border-top: 0;
+}
 .day-opening-panel__fields {
   display: grid;
   gap: 2px;

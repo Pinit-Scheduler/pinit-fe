@@ -78,7 +78,7 @@ test('인자가 있는 문구', () => {
   assert.equal(labels.planFocusBand(2), '하루 열기에서 고른 2개만 오늘 몫 시간으로 보여 줘요.')
   assert.equal(labels.reviewOpenedDays(5), '하루를 연 날 5/7일')
   assert.equal(labels.reviewMeasured(2, 150, 165), '실제 시간을 아는 2개: 예상 2시간 30분 · 실제 2시간 45분')
-  assert.equal(labels.DAY_OPENING_DISCLOSURE_VERSION, '1')
+  assert.equal(labels.DAY_OPENING_DISCLOSURE_VERSION, '2')
   assert.equal(labels.CONFETTI_MS, 2400)
   assert.equal(labels.CONFETTI_PIECES, 110)
   assert.equal(labels.SUGGESTION_TIMEOUT_MS, 8000)
@@ -86,11 +86,11 @@ test('인자가 있는 문구', () => {
 })
 
 test('동의 안내는 아는 버전만', () => {
-  const disclosure = labels.disclosureFor('1', 'Anthropic')
+  const disclosure = labels.disclosureFor('2', 'Anthropic')
   assert.equal(disclosure.title, '선택지를 AI가 제안해도 될까요?')
   assert.ok(disclosure.lead.includes('외부 AI 제공자(Anthropic)'))
-  assert.ok(disclosure.sends.startsWith('고른 할 일의 제목·설명·마감'))
-  assert.equal(labels.disclosureFor('2', 'Anthropic'), null)
+  assert.ok(disclosure.sends.startsWith('고른 할 일과 일정의 제목·설명·시작·길이'))
+  assert.equal(labels.disclosureFor('1', 'Anthropic'), null)
 })
 
 test('서버 문구 둘을 상수로 두지 않는다', () => {

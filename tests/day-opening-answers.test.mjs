@@ -5,6 +5,7 @@ import { loadModules } from './support/mocks.mjs'
 const load = loadModules()
 const answers = load('src/features/day-opening/model/answers.ts')
 const plain = (value) => JSON.parse(JSON.stringify(value))
+const task = (taskId) => ({ taskId, scheduleId: null })
 
 const ready = (source, items, requestId = 1) =>
   answers.receiveSuggestions(answers.startSuggestions(requestId), requestId, { source, items })
@@ -14,7 +15,7 @@ const ai = ready('AI', [
 ])
 
 test('AI 선택지는 앞의 셋', () => {
-  assert.deepEqual(plain(answers.optionsFor(ai, 1, 'impact', null)), {
+  assert.deepEqual(plain(answers.optionsFor(ai, task(1), 'impact', null)), {
     loading: false,
     options: [
       { text: 'a', source: 'AI' },
@@ -23,12 +24,12 @@ test('AI 선택지는 앞의 셋', () => {
     ],
     note: null,
   })
-  assert.deepEqual(plain(answers.optionsFor(ai, 1, 'doneCondition', null).options), [{ text: 'x', source: 'AI' }])
+  assert.deepEqual(plain(answers.optionsFor(ai, task(1), 'doneCondition', null).options), [{ text: 'x', source: 'AI' }])
 })
 
 test('지난 답은 지난 답이라고 말한다', () => {
   const history = ready('HISTORY', [{ taskId: 1, impacts: ['지난 이유'], doneConditions: [] }])
-  assert.deepEqual(plain(answers.optionsFor(history, 1, 'impact', null)), {
+  assert.deepEqual(plain(answers.optionsFor(history, task(1), 'impact', null)), {
     loading: false,
     options: [{ text: '지난 이유', source: 'HISTORY' }],
     note: 'history',
@@ -37,35 +38,35 @@ test('지난 답은 지난 답이라고 말한다', () => {
 
 test('없으면 직접 쓰는 칸만', () => {
   const none = ready('NONE', [])
-  assert.deepEqual(plain(answers.optionsFor(none, 1, 'impact', null)), { loading: false, options: [], note: 'none' })
-  assert.deepEqual(plain(answers.optionsFor(ai, 3, 'impact', null)), { loading: false, options: [], note: 'none' })
+  assert.deepEqual(plain(answers.optionsFor(none, task(1), 'impact', null)), { loading: false, options: [], note: 'none' })
+  assert.deepEqual(plain(answers.optionsFor(ai, task(3), 'impact', null)), { loading: false, options: [], note: 'none' })
   const history = ready('HISTORY', [{ taskId: 1, impacts: [], doneConditions: [] }])
-  assert.deepEqual(plain(answers.optionsFor(history, 1, 'impact', null)), { loading: false, options: [], note: 'none' })
-  assert.deepEqual(plain(answers.optionsFor(ai, 2, 'impact', null)).note, 'none')
+  assert.deepEqual(plain(answers.optionsFor(history, task(1), 'impact', null)), { loading: false, options: [], note: 'none' })
+  assert.deepEqual(plain(answers.optionsFor(ai, task(2), 'impact', null)).note, 'none')
   const typed = { text: '직접', source: 'TYPED' }
-  assert.equal(answers.optionsFor(none, 1, 'impact', typed).note, 'none', '넣은 답은 목록으로 세지 않는다')
+  assert.equal(answers.optionsFor(none, task(1), 'impact', typed).note, 'none', '넣은 답은 목록으로 세지 않는다')
 })
 
 test('기다리는 동안', () => {
   const loading = answers.startSuggestions(1)
-  assert.deepEqual(plain(answers.optionsFor(loading, 1, 'impact', null)), { loading: true, options: [], note: null })
+  assert.deepEqual(plain(answers.optionsFor(loading, task(1), 'impact', null)), { loading: true, options: [], note: null })
   const chosen = { text: '고른 답', source: 'HISTORY' }
-  assert.deepEqual(plain(answers.optionsFor(loading, 1, 'impact', chosen)), { loading: true, options: [chosen], note: null })
+  assert.deepEqual(plain(answers.optionsFor(loading, task(1), 'impact', chosen)), { loading: true, options: [chosen], note: null })
 })
 
 test('늦게 온 제안이 고른 답을 바꾸지 않는다', () => {
   const chosen = { text: '직접 쓴 이유', source: 'TYPED' }
   const loading = answers.startSuggestions(4)
-  assert.deepEqual(plain(answers.optionsFor(loading, 1, 'impact', chosen).options[0]), chosen)
+  assert.deepEqual(plain(answers.optionsFor(loading, task(1), 'impact', chosen).options[0]), chosen)
   const arrived = answers.receiveSuggestions(loading, 4, { source: 'AI', items: [{ taskId: 1, impacts: ['a', 'b', 'c'], doneConditions: [] }] })
-  const view = plain(answers.optionsFor(arrived, 1, 'impact', chosen))
+  const view = plain(answers.optionsFor(arrived, task(1), 'impact', chosen))
   assert.deepEqual(view.options[0], chosen)
   assert.equal(view.options.length, 4)
   const same = answers.receiveSuggestions(answers.startSuggestions(5), 5, {
     source: 'AI',
     items: [{ taskId: 1, impacts: ['a', ' 직접  쓴 이유 ', 'c'], doneConditions: [] }],
   })
-  const merged = plain(answers.optionsFor(same, 1, 'impact', chosen))
+  const merged = plain(answers.optionsFor(same, task(1), 'impact', chosen))
   assert.deepEqual(merged.options, [chosen, { text: 'a', source: 'AI' }, { text: 'c', source: 'AI' }])
   assert.equal(answers.sameText(' a  b', 'a b '), true)
   assert.equal(answers.sameText('a b', 'ab'), false)
@@ -112,6 +113,17 @@ test('같은 날 같은 고른 목록이면 같은 열쇠', () => {
   assert.equal(answers.suggestionsKey('2026-11-28', [5, 1, 4, 1]), '2026-11-28|1,4,5')
   assert.notEqual(answers.suggestionsKey('2026-11-29', [1, 4, 5]), '2026-11-28|1,4,5')
   assert.notEqual(answers.suggestionsKey('2026-11-28', [1, 4]), '2026-11-28|1,4,5')
+  assert.equal(answers.suggestionsKey('2026-11-28', [4, 1], [9, 7]), '2026-11-28|1,4|s7,9', '일정은 따로 센다')
+  assert.notEqual(answers.suggestionsKey('2026-11-28', [], [1]), answers.suggestionsKey('2026-11-28', [1]))
+})
+
+test('일정_항목은_일정_id로_선택지를_찾는다', () => {
+  const both = ready('AI', [
+    { taskId: 1, scheduleId: null, impacts: ['할 일 1'], doneConditions: [] },
+    { taskId: null, scheduleId: 1, impacts: ['일정 1'], doneConditions: [] },
+  ])
+  assert.deepEqual(plain(answers.optionsFor(both, { taskId: 1, scheduleId: null }, 'impact', null).options.map((o) => o.text)), ['할 일 1'])
+  assert.deepEqual(plain(answers.optionsFor(both, { taskId: 3, scheduleId: 1 }, 'impact', null).options.map((o) => o.text)), ['일정 1'], '할 일이 붙은 일정도 일정 id로')
 })
 
 test('검색 결과: 찾은 것을 목록에 더한 뒤에는 "찾는 할 일이 없어요"를 남기지 않는다', () => {

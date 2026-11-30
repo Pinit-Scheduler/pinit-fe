@@ -1,4 +1,7 @@
-/** 하루 열기 화면의 표시 도우미. React·DOM·dayjs 없이 날짜 문자열('YYYY-MM-DD')과 분만 다룬다. */
+/**
+ * 하루 열기 화면의 표시 도우미. React·DOM·dayjs 없이 날짜 문자열('YYYY-MM-DD')과 분을 다루고,
+ * 회원 시간대의 시각은 `Intl`로만 구한다.
+ */
 
 const WEEKDAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'] as const
 
@@ -48,3 +51,57 @@ export const shortDate = (date: string): string => {
 
 /** 1.25→'1.25', 1.2→'1.2', 1→'1' */
 export const formatFactor = (factor: number): string => String(Math.round(factor * 100) / 100)
+
+const zoneFormats = new Map<string, Intl.DateTimeFormat>()
+
+const zoneFormat = (zone: string): Intl.DateTimeFormat => {
+  let format = zoneFormats.get(zone)
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+    zoneFormats.set(zone, format)
+  }
+  return format
+}
+
+/** 오프셋이 붙은 시각(Instant)인가. 'Z'나 '+09:00' 따위로 끝난다. */
+const hasOffset = (value: string): boolean => /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(value)
+
+/**
+ * 시각(Instant 문자열이나 epoch ms)을 회원 시간대의 'YYYY-MM-DDTHH:mm:ss'로.
+ * 오프셋 없는 문자열은 이미 그 시간대의 시각이라 보고 그대로 돌려준다.
+ */
+export const localDateTimeOf = (at: string | number, zone: string): string => {
+  if (typeof at === 'string' && !hasOffset(at)) return at
+  const parts: Record<string, string> = {}
+  for (const part of zoneFormat(zone).formatToParts(new Date(at))) parts[part.type] = part.value
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`
+}
+
+/** 회원 시간대의 'YYYY-MM-DDTHH:mm:ss'(오프셋 없음)를 epoch ms로. `localDateTimeOf`의 거꾸로다. */
+export const epochOfLocal = (local: string, zone: string): number => {
+  const [datePart, timePart = '00:00:00'] = local.split('T')
+  const [y, m, d] = datePart.split('-').map(Number)
+  const [hh, mm, ss = 0] = timePart.split(':').map(Number)
+  const asUtc = Date.UTC(y, m - 1, d, hh, mm, ss)
+  let guess = asUtc
+  for (let i = 0; i < 2; i += 1) {
+    const shown = localDateTimeOf(guess, zone)
+    const [sd, st] = shown.split('T')
+    const [sy, sm, sdd] = sd.split('-').map(Number)
+    const [sh, smin, ss2] = st.split(':').map(Number)
+    guess += asUtc - Date.UTC(sy, sm - 1, sdd, sh, smin, ss2)
+  }
+  return guess
+}
+
+/** 시각(Instant 또는 회원 시간대 LocalDateTime)의 회원 시간대 'HH:mm'. */
+export const clockOf = (at: string, zone: string): string => localDateTimeOf(at, zone).slice(11, 16)

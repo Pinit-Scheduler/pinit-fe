@@ -12,6 +12,8 @@ type ChoiceStepProps = {
   /** 고른 일 가운데 몇 번째인지(1부터). */
   position: number
   today: string
+  /** 일정 항목의 시작('HH:mm'). 할 일 항목은 null. */
+  time?: string | null
   view: OptionsView
   chosen: Option | null
   typed: string
@@ -21,12 +23,12 @@ type ChoiceStepProps = {
 }
 
 /** 왜·어디까지: 선택지(기다리는 동안은 회색 자리 둘) + 직접 쓰기 한 줄. */
-const ChoiceStep = ({ field, title, deadlineDate, position, today, view, chosen, typed, locked, onChoose, onType }: ChoiceStepProps) => {
+const ChoiceStep = ({ field, title, deadlineDate, position, today, time, view, chosen, typed, locked, onChoose, onType }: ChoiceStepProps) => {
   const copy = field === 'impact' ? LABELS.why : LABELS.done
   return (
     <>
       <StepHeading kicker={copy.kicker} title={copy.title} />
-      <TaskLine title={title} deadlineDate={deadlineDate} today={today} position={position} />
+      <TaskLine title={title} deadlineDate={deadlineDate} today={today} position={position} time={time} />
       <div className="day-opening__opts" aria-busy={view.loading || undefined}>
         {view.options.map((option) => (
           <button

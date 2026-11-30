@@ -1,19 +1,31 @@
-# 하루 열기 (ADR-0038)
+# 하루 열기 (ADR-0038, ADR-0039)
 
-2026-11-28 기능 변경 문서다. 회원이 아침에 오늘 할 일을 고르고, 각각 "하면 뭐가 좋아지나"와 "다 했다고 말하려면 무엇이 끝나야 하나"를 적고, 분을 정한 뒤 시작하는 흐름(`/app/day-opening`)과 그 둘레(오늘 카드, 자동 열기, 완료 확인 시트, 통계 다짐 회고)를 설명한다. 화면은 ui-design에서 만들었고 이 저장소로 옮겼다.
+2026-11-28 기능 변경 문서다. 회원이 아침에 오늘 할 것을 고르고, 각각 "하면 뭐가 좋아지나"와 "다 했다고 말하려면 무엇이 끝나야 하나"를 적고, 할 일이면 분과 시각을 정한 뒤 시작하는 흐름(`/app/day-opening`)과 그 둘레(오늘 카드, 자동 열기, 완료 확인 시트, 통계 다짐 회고)를 설명한다. 화면은 ui-design에서 만들었고 이 저장소로 옮겼다.
 
-**병합 조건.** `master`에 병합하면 Vercel이 바로 배포한다. 오늘 화면의 카드는 모든 회원에게 늘 보이므로, BE의 `/v2/day-openings`(D1·D2)가 운영에 반영되기 전에 나가면 모든 회원의 오늘 화면에 R1 404로 `하루 열기를 불러오지 못했어요.`가 보인다. 배포 순서는 BE D1·D2 운영 반영, 그다음 FE 병합이다(ADR §9). 또 유지관리자가 ui-design 화면을 확인(ADR-0038 D3 칸)한 뒤에 병합한다. 병합하면 자동 열기가 기본 켜짐인 채로 모든 회원에게 이 흐름이 나가므로, D4는 이 확인 전에 브랜치로만 진행했다. 이 문서의 "확인했다"는 mock과 로컬 BE fixture까지다. 운영 배포 상태가 아니다.
+2026-11-30부터 흐름은 **일정 기준**이다(pinit-monolith ADR-0039 "하루 열기를 일정 기준으로", 설계 [하루 열기: 일정 기준으로 고르고 배정하기](https://github.com/Pinit-Scheduler/pinit-docs/blob/claude/pinit-schedule-animation-638equ/docs/superpowers/specs/2026-11-29-day-opening-schedule-based-design.md)). 후보는 오늘 내 일정(할 일이 붙은 것과 할 일 없는 회의·약속)과 아직 일정이 없는 내 할 일이다. 할 일은 왜·어디까지·얼마나·**언제**를, 일정은 왜·어디까지만 묻는다. 흐름 중 저장(R2)은 달력을 바꾸지 않고, **마무리(R4)가 한 트랜잭션으로 정한 시각에 일정을 만들거나 옮긴다**. 마무리 뒤 하루 계획으로 넘기는 단추와 `?taskIds=&minutes=` 링크는 없앴다(하루 계획 화면의 그 파라미터 처리는 남긴다). ADR-0039는 ADR-0038의 §2·§4·§5·§7·§9를 대신한다.
 
-- 화면 기준: [D3 계획](https://github.com/Pinit-Scheduler/pinit-docs/blob/main/docs/superpowers/plans/2026-11-28-day-opening-d3-ui-design.md)의 "이 계획이 정한 것" 표. 시안과 확인 기록은 `pinit-ui-design`.
-- API 기준: `pinit-monolith`의 ADR-0038과 `/v2/day-openings…` 구현(아래 "계약 대조").
+**병합 조건(ADR-0039, E3 → E4).** `master`에 병합하면 Vercel이 바로 배포한다. 새 FE는 새 BE만 읽는다(R1의 `kind`·`scheduleCandidates`·`freeIntervals`, R2의 `scheduleId`·`plannedStart`, R4의 `taskVersions`와 일정을 만드는 마무리). 그래서 차례는 다음과 같고, FE 병합은 맨 끝이다.
+
+1. BE PR [#268](https://github.com/Pinit-Scheduler/pinit-monolith/pull/268)(`claude/pinit-schedule-animation-638equ`)의 병합 전 확인: MySQL 시험, 전체 시험, ADR-0039 `Accepted`.
+2. 마이그레이션 `V2_0029`(칼럼 추가만).
+3. BE 배포. 새 BE는 옛 FE의 요청(할 일만 든 R2, 일정 없는 마무리)도 받는다(ADR-0039 §8).
+4. **BE PR #268이 운영에 반영된 것을 확인한 뒤에** 이 FE 브랜치를 병합한다. 옛 BE에 새 FE가 붙으면 R2의 `scheduleId`·`plannedStart`가 거절되고 마무리가 일정을 만들지 않는다.
+5. **동의 v2**: FE의 AI 안내 버전은 `"2"`(`DAY_OPENING_DISCLOSURE_VERSION`, `model/labels.ts`)이고 새 BE의 `DayOpeningDisclosure.CURRENT_VERSION`도 `"2"`다. 할 일 없는 일정의 제목·설명·시작·길이도 모델로 가기 때문이다(ADR-0039 §5). `"1"`에 동의한 회원은 다시 동의해야 AI 선택지를 부른다(`CONSENT_OUTDATED`). 옛 BE(`"1"`)와 새 FE(`"2"`)가 겹치면 FE는 안내를 보이지 않고 AI 없이 진행한다. 이것도 FE를 BE 뒤에 병합하는 이유다.
+
+되돌리기: E3 뒤에 BE를 되돌리려면 FE를 먼저 되돌린다. 새 FE가 쓴 할 일 없는 일정 항목(`task_id` NULL)과 뺀 항목(`dropped`)을 옛 BE가 읽지 못한다(ADR-0039 §8). E4(운영 반영)는 유지관리자 PC 세션이 D6 절차로 한다. 이 문서의 "확인했다"는 mock과 로컬 BE fixture까지다. 운영 배포 상태가 아니다.
+
+- 화면 기준: [D3 계획](https://github.com/Pinit-Scheduler/pinit-docs/blob/main/docs/superpowers/plans/2026-11-28-day-opening-d3-ui-design.md)의 "이 계획이 정한 것" 표, [E2·E3 계획](https://github.com/Pinit-Scheduler/pinit-docs/blob/claude/pinit-schedule-animation-638equ/docs/superpowers/plans/2026-11-30-day-opening-e2-e3-schedule-ui.md). 시안과 확인 기록은 `pinit-ui-design`.
+- API 기준: `pinit-monolith`의 ADR-0038·ADR-0039 §3~§5와 `/v2/day-openings…` 구현(아래 "계약 대조", ADR-0039는 "계약 대조(ADR-0039)").
 
 ## 들어가는 길
 
 - **오늘 화면 맨 위 카드**: 처음(시작하기), 중간(이어 하기), 마친 뒤(오늘 고른 일과 연속 일수)의 세 모양.
 - **하루 한 번 자동 열기**: 오늘 화면을 처음 열 때 오늘 기록이 없으면 흐름으로 보낸다. 열었다는 기억은 **이 기기에만**, 계정마다 둔다. 설정의 `아침에 자동으로 열기`로 끈다. 둘러보기(투어)가 남았으면 그것이 끝날 때까지 미룬다.
 - **`/app/day-opening`**: 앱 셸 `app-shell--focus`(메뉴·탭 없이 한 장). 닫으면 `/app/today`로 가고 저장된 답은 남아 `이어 하기`로 돌아온다.
-- **하루 계획**: 흐름의 마지막에서 고른 일만 `?taskIds=&minutes=`로 하루 계획에 넘긴다.
-- **완료 확인 시트**: 어느 화면에서든 할 일을 완료하는 세 경로(일정 완료, 작업 상세의 완료, 작업 카드의 완료)에서, 오늘 하루 열기에서 고른 할 일이면 결과를 묻는다. 고르지 않은 할 일은 묻지 않는다. 오늘 화면의 `오늘 몫 끝냈어요`도 같은 시트로 이어진다. `나중에`는 아무것도 보내지 않는다.
+- **고르기**: R1의 두 묶음을 한 목록에 `오늘 일정`(할 일이 붙은 오늘 일정 `TODAY_SCHEDULE`과 할 일 없는 일정 `scheduleCandidates`, 시작 순, 시작 시각과 함께)과 `할 일`(`NEW`·`MOVE`, 서버 순서, `MOVE`는 `어제 일정 이어서` 표시)로 보인다. 미리 고른 것은 서버의 `preselected`다(오늘 일정은 모두, 할 일은 셋까지). 검색으로 더한 할 일은 `NEW`다. 항목 키는 할 일 `t:<taskId>`, 일정 `s:<scheduleId>`이고 할 일이 붙은 오늘 일정은 일정 키를 쓴다.
+- **언제**: 할 일마다 얼마나 뒤에 "언제 할까요?"를 묻는다. 보기는 R1 `freeIntervals`에서 앞 할 일이 정한 칸을 뺀 빈 칸의 시작 넷까지다(시각 순, 5분 단위, 지난 시각 없음, `model/when.ts`). 들어갈 칸이 없으면 얼마나를 줄이거나 내일로 미룬다. 다시 정하기로 연 날은 기록의 내가 만든(`CREATED`·`MOVED`) 시작 전 칸을 빈 칸과 남은 시간에 되돌려 넣는다.
+- **마무리 뒤**: 하루 계획으로 넘기는 단추(`하루 계획에 배치하기`)와 `?taskIds=&minutes=` 링크는 없다(ADR-0039 §6). 오늘 계획 판에 모든 줄의 시각이 찍히고, "첫 일 시작하기"는 첫 항목의 일정을 기존 일정 시작 API로 시작한다. 오늘 카드의 다짐 줄은 시각 순이다.
+- **완료 확인 시트**: 어느 화면에서든 할 일을 완료하는 세 경로(일정 완료, 작업 상세의 완료, 작업 카드의 완료)에서, 오늘 하루 열기에서 고른 것이면 결과를 묻는다. 항목에 붙은 일정을 완료해도 묻고, 할 일 없는 일정(회의)은 일정 완료로만 묻는다(ADR-0039 §5). 고르지 않은 것은 묻지 않는다. 오늘 화면의 `오늘 몫 끝냈어요`도 같은 시트로 이어진다. `나중에`는 아무것도 보내지 않는다.
 - **통계 주간 보기의 다짐 회고**: 주간 리뷰 `commitments`가 있을 때만 그린다. D5 BE(`808daee`)가 `commitments`를 주고, 실제 BE로 그려지는 것을 봤다(`real-review`).
 
 ## 화면이 계산하지 않는 것
@@ -22,19 +34,47 @@
 - 연속 일수는 서버가 준 값을 그린다.
 - 몸풀기 문제와 정답 순서(`answerIndex`)는 서버가 만든다. 화면은 고른 보기가 `answerIndex`와 같은지만 채점한다.
 - 남은 시간(`remainingMinutes`)과 후보의 `preselected`·`defaultMinutes`도 서버 값이다.
+- 빈 칸(`freeIntervals`)은 서버가 준다. 화면은 그 안에서 "언제"의 보기를 고를 뿐이다(앞 항목이 정한 칸을 빼는 계산이 흐름 상태에 달려 있어서다, ADR-0039 §3). 칸이 정말 비었는지의 최종 판정은 마무리의 서버다(`SLOT_TAKEN`).
 
 ## 저장과 충돌
 
 - 단계마다 R2(`PUT /v2/day-openings/today`)를 보낸다. 한 번에 하나만 보내고, 그동안 쌓인 변경은 마지막 것만 이어서 보낸다. 저장 줄은 계정마다 따로다(계정을 바꿔도 다른 계정의 저장이 섞이지 않는다).
-- 409 다섯의 처리:
+- R2 항목은 둘 가운데 하나다(ADR-0039 §4). 할 일은 `{taskId, impact…, plannedMinutes, plannedStart, deferred}`, 일정은 `{scheduleId, impact…, deferred}`이고 둘을 함께 싣지 않는다. 일정 항목에는 분·시각을 싣지 않는다. 시각은 회원 시간대의 `YYYY-MM-DDTHH:mm:ss`다. 첫 일은 `firstTaskId`·`firstScheduleId` 가운데 하나만 준다. **R2는 달력을 바꾸지 않는다**(중간에 그만둬도 일정이 생기지 않는다).
+- 마무리 R4(`POST /today/finish`)는 `taskVersions: [{taskId, expectedVersion}]`에 미루지 않은 할 일 항목의 version을 싣는다(일정 항목은 싣지 않는다. 회의만 고른 날은 `[]`). 서버가 한 트랜잭션으로 `NEW`는 일정을 만들고 `MOVE`는 옮기며, 다시 정하기 뒤에는 하루 열기가 만든 일정을 따라 옮기거나 지운다. 하나라도 실패하면 아무것도 남지 않는다. 지난 시작은 서버가 지금으로 당긴다. 화면은 `CREATED`·`MOVED` 항목의 시각·분을 서버가 준 값 그대로 다시 보낸다(5분 단위로 다시 맞추지 않는다). 저장된 시각이 오늘이 아니면(달력에서 다른 날로 옮긴 경우) 비우고 언제를 다시 묻는다(`START_NOT_TODAY`를 피한다).
+- 마무리의 새 409 셋(본문 `{code, message, latestVersion, items:[{itemId, reason, message}]}`, `classifyFinishError`):
+  - `SLOT_TAKEN`(칸이 찼다): 그 항목들의 시각을 비우고 첫 해당 항목의 "언제"로 돌아가 새 보기를 보인다. 서버 문구는 띠로.
+  - `NOT_SCHEDULABLE`(선행 작업, 분할 잠금, 이미 일정 있음 따위): 오늘 가능한가로 돌아가 그 줄 아래에 항목별 서버 문구를 보인다.
+  - `TASK_CHANGED`(협업 할 일 version이 다르다): 토스트 한 번, 최신 후보와 version으로 다시 세운다. 저절로 다시 보내지 않는다.
+- 저장·마무리의 409 다섯의 처리:
   - `VERSION_CONFLICT`, `DAY_FINISHED`: 서버 문구를 토스트로 한 번 알리고 최신 기록으로 다시 세운다. 저절로 다시 보내지 않는다. 사람이 다시 누르면 새 version으로 보낸다.
   - `DAY_CHANGED`: 새 날로 다시 시작한다.
   - `MEMBER_WITHDRAWN`: 잃은 저장(서버 문구와 다시 시도)으로 둔다(D3 계획).
-  - `CONSENT_OUTDATED`: AI 동의 요청에서만 나온다. 동의 안내가 옛 버전이라는 뜻이다(`isConsentOutdated`). 화면은 서버 문구를 안내 토스트로 한 번 보이고, 동의를 기록하지 않은 채 흐름을 이어 간다. 새 안내를 다시 보이지는 않는다. 그 밖의 동의 실패(`MEMBER_WITHDRAWN` 포함)는 조용히 넘기고 흐름을 이어 간다. FE와 BE의 안내 버전이 둘 다 "1"인 동안은 나오지 않는다.
+  - `CONSENT_OUTDATED`: AI 동의 요청에서만 나온다. 동의 안내가 옛 버전이라는 뜻이다(`isConsentOutdated`). 화면은 서버 문구를 안내 토스트로 한 번 보이고, 동의를 기록하지 않은 채 흐름을 이어 간다. 새 안내를 다시 보이지는 않는다. 그 밖의 동의 실패(`MEMBER_WITHDRAWN` 포함)는 조용히 넘기고 흐름을 이어 간다. ADR-0039로 FE와 BE의 안내 버전은 둘 다 "2"다. "1"에 동의한 회원은 다시 동의한다(위 "병합 조건").
 - 400은 그 단계로 돌아가 서버 문구를 아래에 보인다. 500·503 같은 응답을 잃은 저장은 위 막대 아래에 `저장하지 못했어요` 줄과 `다시 시도`를 보이고, 다시 시도가 받은 409는 위 처리를 따른다.
 - 다시 정하기(R4b) 뒤에도 같은 저장 처리가 살아 있어야 한다. 실제 BE 확인에서 이 처리가 죽는 버그를 찾아 고쳤다(아래 "검증한 것").
 
-## 계약 대조
+## 계약 대조(ADR-0039)
+
+2026-11-30, BE `pinit-monolith` `claude/pinit-schedule-animation-638equ` head `90cb7597`(PR #268, 읽기 전용) 기준이다. 이 절의 BE 경로는 `modules/task/src/main/java/me/gg/pinit/pinittask/` 아래다. 아래 "계약 대조"(ADR-0038, D4)의 표에서 이 표가 다루는 칸은 이 표가 대신한다. 실제 BE 열은 `qa/day-opening-real/local.mjs`의 `real-contract`(화면이 받은 모든 하루 열기 응답의 키 모음을 TS 타입에서 옮긴 목록과 견준다)와 장면의 단언이다.
+
+| ADR-0039 | BE | TS(`api/dayOpeningApi.ts`) | 실제 BE로 본 것 | 판정 |
+|---|---|---|---|---|
+| R1 `candidates[]`에 `kind`(`NEW`·`MOVE`·`TODAY_SCHEDULE`)·`scheduleId`·`scheduleStart`(Instant)·`taskVersion` | `application/dayopening/CandidateView.java` | `CandidateView` | `seed`: fixture의 할 일 붙은 오늘 일정은 `TODAY_SCHEDULE`(일정 id·시작이 `/replan-fixture/info`와 같다), 만든 할 일은 `NEW`(`scheduleId`·`scheduleStart` null), 오늘 일정은 모두 미리 고른다, 할 일은 셋까지 | 같음 |
+| R1 `scheduleCandidates[]` `{scheduleId, title, start, plannedMinutes, state, preselected}` | `application/dayopening/ScheduleCandidateView.java` | `ScheduleCandidateView` | fixture의 `고정 약속`, 일정 API로 만든 9802의 `실제 회의`가 들어온다. 고르기의 `오늘 일정` 묶음에 시작 시각과 함께 시작 순 | 같음 |
+| R1 `freeIntervals[]` `{start, end}`(Instant), 지금부터 | `interfaces/dayopening/dto/DayOpeningTodayResponse.java` `FreeIntervalResponse` | `FreeInterval` | 모든 "언제"에서 보기마다 R1 빈 칸(다시 정하는 날은 내 시작 전 칸을 더해) 안에 분이 들어가고, 서버의 지금 뒤이고, 5분 단위이고, 앞 할 일의 칸과 겹치지 않는다(`assertOptionsFit`) | 같음 |
+| `opening.items[]`·`yesterdayPending[]`에 `scheduleId`·`plannedStart`·`scheduleOrigin`·`scheduleState`, `taskId`·`taskState` null 가능. `opening.firstScheduleId` | `application/dayopening/DayOpeningItemView.java`, `DayOpeningView.java` | `DayOpeningItemView`, `DayOpeningView` | 회의 항목은 `taskId`·`taskState` null, `EXISTING`. 오늘 일정을 고른 항목은 R2 뒤부터 `EXISTING`. 할 일 항목은 마무리 전 `scheduleId`·`scheduleOrigin` null, 마무리 뒤 `CREATED`·`NOT_STARTED`, `plannedStart`·`plannedMinutes`는 그 일정의 지금 값 | 같음 |
+| R2 항목 둘(할 일 `taskId`+분·시각, 일정 `scheduleId`+글), `firstTaskId`·`firstScheduleId` 하나만, 시각은 회원 시간대 LocalDateTime | `interfaces/dayopening/dto/DayOpeningSaveRequest.java` | `SaveRequest`, `toSaveRequest` | `real-contract`가 R2 응답을 200(일부러 낸 400·409만 따로)으로 받는다. 일정 항목에 `taskId`·`plannedStart`·`plannedMinutes` 키가 없다. 흐름 중 R2 뒤 R1의 할 일 항목은 `plannedStart`가 고른 시각이고 `scheduleId`·`scheduleOrigin`이 null이다(일정을 만들지 않는다) | 같음 |
+| R3 본문 `{taskIds, scheduleIds}`, 응답 `items[]`에 `scheduleId` | `dto/DayOpeningSuggestionRequest.java`, `DayOpeningSuggestionResponse.java` | `requestSuggestions`, `SuggestionsResponse` | 본문에 두 배열(`scheduleIds`에 일정 1), 응답 키 `taskId·scheduleId·impacts·doneConditions`(`source: NONE`) | 같음 |
+| R4 `taskVersions: [{taskId, expectedVersion}]`(미루지 않은 `NEW`·`MOVE`만), 한 트랜잭션으로 일정을 만들고 옮긴다 | `dto/DayOpeningFinishRequest.java`, `application/dayopening/DayOpeningService.java` | `finishDayOpening` | 본문의 version이 R1 후보의 `taskVersion`과 같다. 회의만 고르면 `[]`이고 일정이 하나도 바뀌지 않는다. 할 일 둘은 고른 시각·분의 일정이 생긴다(`GET /v2/schedules/{id}`의 `taskId`·`date.dateTime`·`plannedDuration`) | 같음 |
+| R4 409 `{code, message, latestVersion, items[{itemId, reason, message}]}`, `SLOT_TAKEN`·`TASK_CHANGED`·`NOT_SCHEDULABLE` | `dto/DayOpeningScheduleConflictResponse.java`, `domain/dayopening/exception/DayOpeningErrorMessages.java` | `classifyFinishError`, `FinishFailure` | `real-slot-taken`: 마무리 직전 일정 API로 같은 칸에 약속을 만들면 409 `SLOT_TAKEN`, `items`는 그 항목 하나(`reason: NO_FREE_SLOT`), `latestVersion`은 지금 version, 만든 일정 0(일정 목록은 끼어든 약속만 늘었다). 화면은 그 일의 "언제"로 돌아가 시각을 비우고 서버 문구를 띠로 보이며 빼앗긴 시각을 보기에서 뺀다. `TASK_CHANGED`·`NOT_SCHEDULABLE`은 fixture로 만들 길이 없어 mock(`slot-taken` 장면과 시험)과 BE 시험으로만 본다 | `SLOT_TAKEN` 같음 |
+| R4b 뒤 마무리: 만든 일정을 따라 옮긴다, 보인 값 그대로면 건드리지 않는다 | `DayOpeningService.java` | `draftFromOpening`, `freeOf` | `real-reopen-move`: A의 시각만 바꾸면 같은 일정 id가 새 시각으로 옮겨지고 `CREATED` 그대로, 일정 수 그대로, 바꾸지 않은 채움 할 일의 일정은 `updatedAt`까지 그대로. 다시 정하는 "언제"에 내가 잡았던 칸이 다시 있고 골라져 있다 | 같음 |
+| R6·주간 리뷰 `misses[]`에 `scheduleId`·`plannedStart` | `application/dayopening/DayOpeningItemView.java`, 주간 리뷰 `CommitmentMiss` | `CommitmentMiss` | `real-review`: 키 모음과 R6으로 따로 센 값이 같다(회의·일정 항목 포함). R6 항목에 `scheduleId`·`plannedStart`가 있고 9802의 회의 항목은 `taskId` null | 같음 |
+| 안내 버전 `"2"` | `domain/dayopening/model/DayOpeningDisclosure.java` `CURRENT_VERSION` | `DAY_OPENING_DISCLOSURE_VERSION` | R1 `consent.currentVersion` `"2"`, `PUT /consent {disclosureVersion: "1"}`는 409 `CONSENT_OUTDATED`(`currentVersion: "2"`) | 같음 |
+| 문구 | `DayOpeningErrorMessages.java` 상수 30개, `scheduleRejection` 사유 11개 | mock `src/mocks/dayOpening.ts` | 상수 30개 모두 mock에 같은 글로 있다(문자열 포함 검사). 실제 BE의 `SLOT_TAKEN` 문구와 `NO_FREE_SLOT` 사유 문구가 mock과 바이트가 같다 | 같음(아래 남긴 차이 8) |
+
+400 규칙(`ITEM_REF_INVALID`, `DUPLICATE_SCHEDULE`, `SCHEDULE_NOT_PICKABLE`, `START_NOT_ALLOWED`, `START_NOT_TODAY`, `START_NOT_STEP`, `FIRST_REF_INVALID`, `MINUTES_REQUIRED_WITH_START`)은 화면이 내지 않게 보낸다(일정 항목에 시각 없음, 오늘이 아닌 시각은 비우고 다시 묻기, 보기는 5분 단위). 실제 BE에서 일부러 내 보지는 않았다. 하네스가 실제로 낸 400은 글 길이(`TEXT_TOO_LONG`)뿐이다.
+
+## 계약 대조(ADR-0038, D4)
 
 TS 타입(`src/features/day-opening/api/dayOpeningApi.ts`), mock(`src/mocks/dayOpening.ts`, 하루 계획은 `src/mocks/planner.ts`)을 실제 백엔드(`pinit-monolith` head `782920d`, 읽기 전용)와 견줬다. 이 절의 BE 경로는 `modules/task/src/main/java/me/gg/pinit/pinittask/` 아래다.
 
@@ -130,6 +170,7 @@ D5 BE가 `commitments`를 준다(`WeeklyReviewResponse.Commitments`·`Commitment
 5. mock 하루 계획 응답은 `calibrationApplied`와 블록의 `baseDuration`·`calibrationFactor`·`factorSource`를 싣지 않는다(BE `DayPlanResponse`에는 있다). TS는 `calibrationApplied?`가 선택이라 화면은 보정 안내를 띄우지 않을 뿐 깨지지 않는다. 하루 열기 이전부터 있던 mock이고 고른 일 길과 무관하다.
 6. mock R1의 `defaultMinutes`는 오늘 행의 항목도 "가장 최근 기록"에 센다. BE는 `findLatestPlannedMinutes`가 그 할 일의 가장 최근 날짜 항목을 쓰며 오늘 행도 같은 표라 같게 동작한다.
 7. mock `warmup.choices`는 섞지 않고 BE는 회원·날짜로 섞는다(`WarmupQuestions`). `answerIndex`로 채점하므로 화면은 같다.
+8. (ADR-0039) mock의 마무리 409 `items[].message`는 사유 넷(`NO_FREE_SLOT`, `VERSION_CONFLICT`, `TASK_NOT_FOUND`, `TASK_ALREADY_SCHEDULED`)만 BE와 같은 글로 내고 나머지 사유는 BE의 `default` 글을 낸다. BE에는 사유 문구가 더 있다(`OVERLAPS_SCHEDULE`, `OVERLAPS_BLOCK`, `STARTS_IN_PAST`, `TASK_COMPLETED`, `TASK_LOCKED_BY_SPLIT`, `PREDECESSOR_ENDS_AFTER_START`, `DUPLICATE_TASK`). 화면은 서버 문구를 그대로 보이므로 화면 동작은 같고, mock이 그 사유를 내지 않을 뿐이다.
 
 ## mock 사용법
 
@@ -170,7 +211,21 @@ node qa/day-opening/local.mjs
 - `real-back`이 마지막 일(검색으로 더한 개인 할 일 A, 45분)의 분을 바꾸므로 `real-plan`·`real-plan-apply`의 블록 길이 단언은 45 대신 R1에서 읽은 A의 `plannedMinutes`와 견준다.
 - 결과: desktop·tablet·mobile 세 폭 모두 `day-opening real QA: 모든 단계 통과`(폭마다 26줄 `ok` = 지난 25줄 + `real-back`, 폭마다 새 fixture). `escaped`·하루 열기와 하루 계획의 fallback이 비어 있다는 하네스 끝 단언이 세 번 모두 통과했다.
 
-실제 BE로 보지 않은 것(fixture가 보여 줄 수 없다): 자정(`DAY_CHANGED` 화면), AI 동의·AI 선택지(스위치가 꺼져 `available:false`), `MEMBER_WITHDRAWN`, 다짐 회고 화면(`commitments` 없음). 이들은 mock 장면과 "계약 대조"로만 본다.
+**일정 기준(ADR-0039, E3, 2026-11-30)**: BE `pinit-monolith` `claude/pinit-schedule-animation-638equ` head `90cb7597`(PR #268, 읽기 전용, 소스를 바꾸지 않았다)의 `:modules:task:replanBrowserFixture`. FE는 ui-design `451c957`을 옮긴 작업 트리에 로컬 서버 주소를 박아 빌드했다. 뷰포트마다 fixture를 새로 띄웠다. 하네스는 fixture가 심은 것(시계 09:00, 9801의 할 일 붙은 오늘 일정 넷과 할 일 없는 `고정 약속`)에 더해 장면 준비에서 공개 API로 할 일(`POST /v2/tasks`)과 할 일 없는 일정(`POST /v2/schedules`, 9802의 `실제 회의` 14:00, 마무리 직전의 `끼어든 약속`)을 만든다.
+
+- `real-meeting-pick`·`real-meeting-only`(9802): 미리 고른 것을 끄고 회의 하나만 고르면 왜 → 어디까지 → 오늘 가능한가(`고른 일 0분`)뿐이고 얼마나·언제가 없다. R2 항목은 `{scheduleId}`와 글뿐, R4 `taskVersions: []`, R1 항목은 `taskId`·`taskState` null·`EXISTING`·시작 14:00·30분, `firstScheduleId`는 회의. 마무리 전후 9802의 그날 일정 목록(`GET /v2/schedules?time&zoneId`)이 같다(만든 것도 옮긴 것도 없다). 판은 `14:00 · 실제 회의` 한 줄.
+- `real-pick`: 미리 고른 것 = R1 `preselected`(오늘 일정 다섯과 할 일 셋), `오늘 일정` 묶음은 시작 순이고 시각이 보인다. 오늘 일정 둘(`첫 번째 할 일`·`두 번째 할 일`)과 할 일 둘(`채움 할 일 1`, 검색으로 더한 A)을 고른다.
+- `real-done-typed`·`real-answers`: 일정 항목은 왜·어디까지 뒤 바로 다음 항목으로 가고, 할 일은 왜·어디까지·얼마나·언제를 묻는다. "언제"마다 보기가 실제 R1 빈 칸에 맞다. R2 뒤 R1의 `plannedStart`가 고른 시각이고 일정은 아직 없다.
+- `real-back`: ←가 마지막 일(A)의 "언제"로 돌아가 저장된 시각을 고른 채 들어가고 저장하지 않는다. 다른 보기로 바꿔 계속하면 R1 `plannedStart`가 바뀐다. 뒤로 키도 같은 "언제".
+- `real-slot-taken`·`real-slot-retry`: 마무리 직전 일정 API로 채움 할 일의 칸에 약속을 만들면 R4가 409 `SLOT_TAKEN`(`items: [{itemId: 채움 할 일 항목, reason: NO_FREE_SLOT, message}]`), 마치지 않았고 만든 일정이 없다. 화면은 그 일의 "언제"로 돌아가 서버 문구를 보이고 시각을 비우며 빼앗긴 시각을 보기에서 뺀다. 다시 골라 마치면 200.
+- `real-first`: R4 본문의 `taskVersions`가 두 할 일의 R1 `taskVersion`. R1에서 두 할 일 항목은 `CREATED`·`NOT_STARTED`이고 `plannedStart`·`plannedMinutes`가 고른 값, 일정 API(`GET /v2/schedules/{id}`)의 `taskId`·`date.dateTime`·`plannedDuration`이 같다. 오늘 일정 둘은 `EXISTING`(일정 1·2), `firstScheduleId` 1. 판은 네 줄 모두 시각이 있고 시각 순, 합계는 할 일 둘의 분, `하루 계획에 배치하기`가 없다.
+- `real-start-first`: "첫 일 시작하기"가 첫 항목의 일정 1을 `IN_PROGRESS`로.
+- `real-reopen-move`: 다시 정하기(R4b)에서 A의 "언제"에 내가 잡았던 시각이 골라져 있고, 다른 시각으로 바꿔 다시 마치면 같은 일정 id가 그 시각으로 옮겨진다(`CREATED` 그대로, 그날 일정 id 목록 그대로, 바꾸지 않은 채움 할 일의 일정은 `updatedAt`까지 그대로). 시작한 일정 1은 시각을 묻지 않는다.
+- `real-complete`·`real-complete-created`: 미니 플레이어로 일정 1 완료 → 시트 → `MET`/`COMPLETION`, 고른 할 일의 체크 → `나중에`(R5 없음), 고르지 않은 할 일은 시트 없음. 하루 열기가 만든 A의 일정을 오늘 화면의 일정 카드 `즉시 완료`로 완료하면 시트가 A와 아침의 조건을 묻고, `못 했어요` → R5 `{NOT_MET, COMPLETION}` 204, 일정은 `COMPLETED`, 오늘 카드의 그 줄에 결과.
+- `real-today-share`·`real-redecide-kept`·`real-day-finished`·`real-review`·`real-contract`: 지난 장면과 같다. `real-contract`는 ADR-0039 키(위 "계약 대조(ADR-0039)")와 마무리 409 본문, 9802의 R6 회의 항목, 안내 버전 `"2"`(`"1"` 동의는 409 `CONSENT_OUTDATED`)를 본다. 지난 `real-plan`·`real-plan-apply`·`real-plan-all`(하루 계획 넘기기)은 단추가 없어져 뺐다.
+- 결과: desktop(1280x860)·tablet(768x1024)·mobile(390x800) 세 폭 모두 `day-opening real QA: 모든 단계 통과`(폭마다 29줄 `ok` = 28단계 + `seed`, 폭마다 새 fixture, 한 폭 약 110초), `fallbacks`·`escaped` 비어 있음. BE와 화면이 다른 곳은 찾지 못했다(BE 쪽 고칠 것 없음, ui-design 쪽 고칠 것 없음).
+
+실제 BE로 보지 않은 것(fixture가 보여 줄 수 없다): 자정(`DAY_CHANGED` 화면), AI 동의·AI 선택지(스위치가 꺼져 `available:false`), `MEMBER_WITHDRAWN`, 마무리 409 `TASK_CHANGED`(하네스는 마무리 사이에 할 일 version을 바꾸지 않았다)·`NOT_SCHEDULABLE`, 어제 일정을 옮기는 `MOVE`(fixture는 오늘 하루뿐이라 그 전 날 일정이 없다), 넘치는 날의 "언제" 칸 없음(줄이기·미루기). 이들은 mock 장면과 "계약 대조"로만 본다.
 
 ## 화면이 정한 것
 
@@ -244,11 +299,22 @@ for d in src public tests qa; do
 done
 ```
 
-출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v47`, `public/sw.js`와 `constants.js`)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값(v46)보다 크다(`tests/service-worker-cache-version.test.mjs`는 두 파일이 서로 같은지만 본다. master의 v46보다 큰지는 2026-11-30에 받은 `origin/master`(`6fea37e`)와 직접 견줘 확인했다).
+출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v48`, `public/sw.js`와 `constants.js`. 일정 기준(E3)에서 v47 → v48)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값(v46)보다 크다(`tests/service-worker-cache-version.test.mjs`는 두 파일이 서로 같은지만 본다. master의 v46보다 큰지는 2026-11-30에 받은 `origin/master`(`6fea37e`)와 직접 견줘 확인했다).
 
 이전 단계와 미룰 일 고르기(2026-11-30): ui-design `73a9d33`의 `src`·`public`·`tests`·`qa/day-opening`을 `rsync -a --delete`로 옮긴 뒤 넷 모두 `diff -rq` 출력이 없고, `qa` 전체(`screenshots`·`node_modules`·`.runtime`·`day-opening-real` 제외)도 출력이 없다. 옮긴 커밋은 FE `d145486`이고 바뀐 것은 하루 열기 파일과 캐시 두 파일뿐이다.
 
+일정 기준(ADR-0039, E3, 2026-11-30): ui-design `61979e9..451c957`(E2 Task 1~8)에서 `src`·`public`·`tests`·`qa/day-opening` 아래 바뀐 52개 파일(더한 것 `WhenStep.tsx`·`model/when.ts`·`tests/day-opening-when.test.mjs`, 지운 것 없음)을 그대로 옮겼다. 넷 모두 `diff -rq -x screenshots` 출력이 없다(`qa/day-opening/screenshots/`는 두 저장소 모두 `.gitignore`라 뺐다). ui-design의 `README.md` 변경(mock 장면 안내)은 이 저장소의 이 문서와 `qa/day-opening-real/README.md`에 맞게 따로 적었다.
+
 ## 검증한 것과 하지 않은 것
+
+**일정 기준(ADR-0039, E3, 2026-11-30)**
+
+- 시험: FE `npm test` 1258개 중 1255개 통과. 실패 3개는 기존 `tests/day-replanning-mocks.test.mjs`(`:58`·`:99`·`:141`, 실제 시각에 기대는 재배치 mock 보호 사유)이고 이번 변경 전에도 같다. `npm run lint` 깨끗, `npm run build` 통과.
+- mock QA(`node qa/day-opening/local.mjs`, FE에서 한 번): 세 폭 모두 `day-opening QA: 모든 단계 통과`, `ok` 187줄(desktop 62·tablet 62·mobile 63, ui-design Task 8과 같은 수).
+- 실제 BE 세 폭: 위 "실제 BE 확인"의 "일정 기준". 폭마다 29줄 `ok`.
+- 계약: 위 "계약 대조(ADR-0039)". 다른 곳 없음.
+- 확인하지 않은 것: 실제 BE의 `TASK_CHANGED`·`NOT_SCHEDULABLE`·`MOVE`·넘치는 날의 "언제"(mock과 BE 시험으로만), 운영 MySQL에서의 `V2_0029`와 마무리, 운영 배포(E4).
+
 
 **검증한 것**
 

@@ -40,16 +40,24 @@ const normalizeSpaces = (text: string): string => text.trim().replace(/\s+/g, ' 
 /** 앞뒤 공백과 이어진 공백을 무시하고 같음. */
 export const sameText = (a: string, b: string): boolean => normalizeSpaces(a) === normalizeSpaces(b)
 
-/** 그 할 일·칸의 선택지. 지금 고른 답이 목록에 없으면 맨 앞에 넣는다(늦게 온 제안이 고른 답을 바꾸지 않게). */
+/**
+ * 그 항목·칸의 선택지. 일정 항목(`scheduleId`가 있음)은 일정 id로, 할 일 항목은 할 일 id로 응답을 찾는다(R3는 일정이면 `taskId`가 null).
+ * 지금 고른 답이 목록에 없으면 맨 앞에 넣는다(늦게 온 제안이 고른 답을 바꾸지 않게).
+ */
 export const optionsFor = (
   state: Suggestions,
-  taskId: number,
+  ref: { taskId: number | null; scheduleId: number | null },
   field: Field,
   chosen: { text: string; source: Option['source'] } | null,
 ): OptionsView => {
   if (state.status === 'loading') return { loading: true, options: chosen ? [chosen] : [], note: null }
   const { source, items } = state.response
-  const entry = source === 'NONE' ? undefined : items.find((candidate) => candidate.taskId === taskId)
+  const entry =
+    source === 'NONE'
+      ? undefined
+      : items.find((candidate) =>
+          ref.scheduleId !== null ? candidate.scheduleId === ref.scheduleId : candidate.taskId !== null && candidate.taskId === ref.taskId,
+        )
   const texts = entry ? (field === 'impact' ? entry.impacts : entry.doneConditions) : []
   const listed: Option[] = []
   for (const text of texts.slice(0, SHOWN_OPTIONS)) {
@@ -91,15 +99,20 @@ export const searchedDefaultMinutes = (expectedDuration: string | null | undefin
  * 검색 결과의 보임. 이미 목록에 있는 할 일은 빼고 보이되, "찾는 할 일이 없어요"는 서버가 아무것도 돌려주지 않았을 때만 낸다
  * (찾은 것을 더해 목록으로 옮겨 간 뒤에는 그 문구를 남기지 않는다).
  */
-export const searchView = <T extends { taskId: number }>(
+export const searchView = <T extends { taskId: number | null }>(
   results: { query: string; entries: T[] } | null,
   query: string,
   known: ReadonlySet<number>,
 ): { found: T[] | null; empty: boolean } => {
   if (!results || results.query !== query.trim()) return { found: null, empty: false }
-  return { found: results.entries.filter((entry) => !known.has(entry.taskId)), empty: results.entries.length === 0 }
+  return {
+    found: results.entries.filter((entry) => entry.taskId === null || !known.has(entry.taskId)),
+    empty: results.entries.length === 0,
+  }
 }
 
-/** 같은 날·같은 고른 목록이면 같은 열쇠: '2026-11-28|1,4,5'(id 오름차순, 겹침 하나). */
-export const suggestionsKey = (date: string, taskIds: readonly number[]): string =>
-  `${date}|${[...new Set(taskIds)].sort((a, b) => a - b).join(',')}`
+const idList = (ids: readonly number[]): string => [...new Set(ids)].sort((a, b) => a - b).join(',')
+
+/** 같은 날·같은 고른 목록이면 같은 열쇠: '2026-11-28|1,4,5', 일정이 있으면 '…|s7,9'(id 오름차순, 겹침 하나). */
+export const suggestionsKey = (date: string, taskIds: readonly number[], scheduleIds: readonly number[] = []): string =>
+  `${date}|${idList(taskIds)}${scheduleIds.length > 0 ? `|s${idList(scheduleIds)}` : ''}`

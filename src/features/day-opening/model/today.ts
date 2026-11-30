@@ -1,11 +1,16 @@
 /** 오늘 화면 쪽 판단: 카드 상태, 하루 한 번 자동 열기, 완료 확인 대상, 흐름을 닫을 때 갈 곳. */
 
+import { localDateTimeOf } from './format'
+
 type ItemLike = {
   id: number
-  taskId: number
+  taskId: number | null
   position: number
   taskTitle: string
-  taskState: string
+  taskState: string | null
+  scheduleId: number | null
+  plannedStart: string | null
+  scheduleState?: string | null
   doneCondition: string | null
   plannedMinutes: number | null
   deferred: boolean
@@ -22,13 +27,16 @@ export type TodayLike = {
 
 export type CommitmentRow = {
   itemId: number
-  taskId: number
+  taskId: number | null
+  scheduleId: number | null
+  /** 회원 시간대의 'HH:mm'. 시각이 없으면 null. */
+  time: string | null
   title: string
   doneCondition: string | null
   plannedMinutes: number | null
   action: 'share' | 'outcome' | 'unavailable'
   outcome: 'MET' | 'PARTLY' | 'NOT_MET' | null
-  taskState: string
+  taskState: string | null
 }
 
 export type CardState =
@@ -41,23 +49,33 @@ const TODAY_PATH = '/app/today'
 const recordedOutcome = (outcome: string): CommitmentRow['outcome'] =>
   outcome === 'MET' || outcome === 'PARTLY' || outcome === 'NOT_MET' ? outcome : null
 
-export const cardState = (today: TodayLike): CardState => {
+export const cardState = (today: TodayLike, zone: string): CardState => {
   const streak = today.streak.current
   if (!today.opening) return { kind: 'start', streak }
   if (!today.opening.finishedAt) return { kind: 'resume', streak }
+  // 오늘 고른 일을 시각 순으로. 시각 없는 항목(옛 모양)은 뒤에서 차례대로.
   const rows = [...today.opening.items]
     .filter((item) => !item.deferred)
-    .sort((a, b) => a.position - b.position)
-    .map((item): CommitmentRow => ({
-      itemId: item.id,
-      taskId: item.taskId,
-      title: item.taskTitle,
-      doneCondition: item.doneCondition,
-      plannedMinutes: item.plannedMinutes,
-      action: item.taskState !== 'ACTIVE' ? 'unavailable' : item.outcome === 'NONE' ? 'share' : 'outcome',
-      outcome: recordedOutcome(item.outcome),
-      taskState: item.taskState,
-    }))
+    .map((item) => ({ item, local: item.plannedStart ? localDateTimeOf(item.plannedStart, zone) : null }))
+    .sort((a, b) => {
+      if (a.local !== b.local) return a.local === null ? 1 : b.local === null ? -1 : a.local < b.local ? -1 : 1
+      return a.item.position - b.item.position
+    })
+    .map(({ item, local }): CommitmentRow => {
+      const gone = item.taskId === null ? item.scheduleState === 'GONE' : item.taskState !== 'ACTIVE'
+      return {
+        itemId: item.id,
+        taskId: item.taskId,
+        scheduleId: item.scheduleId,
+        time: local ? local.slice(11, 16) : null,
+        title: item.taskTitle,
+        doneCondition: item.doneCondition,
+        plannedMinutes: item.plannedMinutes,
+        action: gone ? 'unavailable' : item.outcome === 'NONE' ? 'share' : 'outcome',
+        outcome: recordedOutcome(item.outcome),
+        taskState: item.taskState,
+      }
+    })
   return { kind: 'commitments', streak, rows }
 }
 
@@ -76,12 +94,19 @@ export const shouldAutoOpen = (input: {
   input.today.candidates.length > 0 &&
   input.openedOn !== openedOnValue(input.account, input.today.date)
 
-/** 오늘 기록(마쳤든 아니든)에 그 할 일이 있고 결과가 없고 미루지 않았을 때만. */
+/** 회고의 놓친 항목 키. 할 일 없는 항목은 일정 id로 구분한다. */
+export const missKey = (miss: { date: string; taskId: number | null; scheduleId: number | null }): string =>
+  `${miss.date}-${miss.taskId ?? `s${miss.scheduleId}`}`
+
+/** 오늘 기록(마쳤든 아니든)에 그 일정(없으면 그 할 일)의 항목이 있고 결과가 없고 미루지 않았을 때만. 일정 id가 먼저다. */
 export const completionTarget = (
   today: TodayLike | undefined,
-  taskId: number,
+  ref: { taskId: number | null; scheduleId: number | null },
 ): { itemId: number; title: string; doneCondition: string | null } | null => {
-  const item = today?.opening?.items.find((candidate) => candidate.taskId === taskId)
+  const items = today?.opening?.items ?? []
+  const item =
+    (ref.scheduleId !== null ? items.find((candidate) => candidate.scheduleId === ref.scheduleId) : undefined) ??
+    (ref.taskId !== null ? items.find((candidate) => candidate.taskId === ref.taskId) : undefined)
   if (!item || item.deferred || item.outcome !== 'NONE') return null
   return { itemId: item.id, title: item.taskTitle, doneCondition: item.doneCondition }
 }

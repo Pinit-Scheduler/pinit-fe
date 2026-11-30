@@ -120,7 +120,7 @@ test('completing shows the saved state at once and keeps it when the save lands'
   const after = h.render()
   assert.equal(after.currentState, 'COMPLETED')
   assert.equal(after.isMutating, false)
-  assert.deepEqual(h.checks.map((c) => ({ ...c })), [{ taskId: 4, via: 'COMPLETION' }], 'the day-opening check is asked once, after the save')
+  assert.deepEqual(h.checks.map((c) => ({ ...c })), [{ taskId: 4, scheduleId: 9, via: 'COMPLETION' }], 'the day-opening check is asked once, after the save')
 })
 
 test('a failed completion rolls the shown state back and passes the server message through', async () => {

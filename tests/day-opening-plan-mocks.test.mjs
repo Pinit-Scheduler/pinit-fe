@@ -165,7 +165,7 @@ test('주간 리뷰의 commitments 키는 BE WeeklyReviewResponse와 같다', as
   )
   assert.ok(body.commitments.misses.length > 0)
   for (const miss of body.commitments.misses) {
-    assert.deepEqual(Object.keys(miss).sort(), ['date', 'doneCondition', 'outcome', 'taskId', 'taskTitle'])
+    assert.deepEqual(Object.keys(miss).sort(), ['date', 'doneCondition', 'outcome', 'plannedStart', 'scheduleId', 'taskId', 'taskTitle'])
   }
   assert.match(body.commitments.misses[0].date, /^\d{4}-\d{2}-\d{2}$/)
 })

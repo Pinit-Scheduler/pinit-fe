@@ -1,13 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useScheduleCache } from '@contexts/ScheduleCacheContext'
-import { useToast } from '@contexts/ToastContext'
-import { fetchSchedules, startSchedule } from '@features/schedules/api/schedules'
-import { getRequestFailureMessage } from '@shared/api/errorMessage'
 import { StatusPanel } from '@shared/components/common'
 import { MOTION_EXIT_MS, prefersReducedMotion } from '@shared/motion/tokens'
 import { useTweenedNumber } from '@shared/motion/useTweenedNumber'
-import { dispatchScheduleChanged } from '@shared/utils/events'
 import Celebration from '../components/Celebration'
 import FinishStep from '../components/steps/FinishStep'
 import FeedbackFooter from '../components/FeedbackFooter'
@@ -21,26 +16,26 @@ import IntroStep from '../components/steps/IntroStep'
 import PickStep from '../components/steps/PickStep'
 import TimeStep from '../components/steps/TimeStep'
 import WarmupStep from '../components/steps/WarmupStep'
+import WhenStep from '../components/steps/WhenStep'
 import YesterdayStep from '../components/steps/YesterdayStep'
 import { useDayKey } from '../hooks/useDayOpeningToday'
 import { useDayOpeningFlow } from '../hooks/useDayOpeningFlow'
 import { useFinale } from '../hooks/useFinale'
 import { usePlanOpen } from '../hooks/usePlanOpen'
 import { useStepBackGuard } from '../hooks/useStepBackGuard'
-import { activeItems } from '../model/flow'
+import { activeItems, isTaskItem, minutesOf } from '../model/flow'
+import { clockOf } from '../model/format'
 import { keyIntent } from '../model/keys'
 import { calibrationChips, disclosureFor, LABELS } from '../model/labels'
-import { focusFromDraft, focusSearch } from '../model/planFocus'
 import { filledKeys, PANEL_FILL_MS, type PlanPanelView } from '../model/planPanel'
 import { closeAction } from '../model/today'
-import { PLAN_PATH, TODAY_PATH } from '../paths'
+import { TODAY_PATH } from '../paths'
 import '../day-opening.css'
 
 type Card = { key: string; element: ReactElement; phase: 'in' | 'out' }
 
 /** 연속 숫자가 오르기 전에 기다리는 시간. */
 const STREAK_BUMP_DELAY_MS = 700
-const STARTABLE = new Set(['NOT_STARTED', 'SUSPENDED'])
 
 /** 카드 하나에 질문 하나. 열쇠가 바뀌면 옛 카드는 옆으로 밀려 나가고 새 카드가 들어온다. */
 const useCardSwap = (key: string, element: ReactElement): Card[] => {
@@ -74,8 +69,6 @@ const DayOpeningPage = () => {
   const pinRef = useRef<HTMLSpanElement>(null)
   /** 폰에서 오늘 계획 줄을 펼쳤는지(마무리에서는 늘 펼친다). 넓은 화면에서는 판이 늘 펼쳐 있다. */
   const [planOpen, setPlanOpen] = usePlanOpen(step?.kind === 'finish')
-  const { addToast } = useToast()
-  const { upsertSchedule, setActiveSchedule } = useScheduleCache()
   const finish = flow.finish
   const [bumpShown, setBumpShown] = useState(false)
   const celebrating = finish.status === 'done' && finish.celebrate
@@ -115,36 +108,18 @@ const DayOpeningPage = () => {
   })
   const close = useCallback(() => exit(closeNow), [exit, closeNow])
 
-  /** 첫 일 시작하기: 오늘 일정이 있으면 시작하고 오늘 화면으로, 없으면 오늘 화면을 배경으로 작업 상세를 연다. */
+  /** 첫 일 시작하기: 첫 항목의 일정을 시작하고 오늘 화면으로. 일정 없는 할 일이면 오늘 화면을 배경으로 작업 상세를 연다. */
   const startFirst = async () => {
-    if (!session) return
-    const draft = session.draft
-    const taskId = draft.firstTaskId ?? activeItems(draft)[0]?.taskId
-    if (taskId === undefined) {
+    const target = await flow.startFirst()
+    if (!target) return
+    if (target.to === 'today') {
       exit(() => navigate(TODAY_PATH, { replace: true }))
       return
     }
-    try {
-      const schedules = await fetchSchedules(
-        { dateTime: `${session.today.date}T12:00:00`, zoneId: session.today.zoneId },
-        { allSpaces: true, mine: true },
-      )
-      const linked = schedules.find((schedule) => schedule.taskId === taskId && schedule.state !== 'COMPLETED')
-      if (linked) {
-        if (STARTABLE.has(linked.state)) {
-          const saved = await startSchedule(linked.id, undefined, linked.version)
-          upsertSchedule(saved)
-          setActiveSchedule(saved.id)
-          dispatchScheduleChanged({ scheduleId: saved.id, reason: 'state-mutated', payload: { state: saved.state } })
-        }
-        exit(() => navigate(TODAY_PATH, { replace: true }))
-        return
-      }
-      const background = { pathname: TODAY_PATH, search: '', hash: '', state: null, key: 'day-opening' }
-      exit(() => navigate(`/app/tasks/${taskId}`, { replace: true, state: { backgroundLocation: background, returnTo: TODAY_PATH } }))
-    } catch (error) {
-      addToast(getRequestFailureMessage(error, LABELS.finish.startFirstFailed), 'error')
-    }
+    const background = { pathname: TODAY_PATH, search: '', hash: '', state: null, key: 'day-opening' }
+    exit(() =>
+      navigate(`/app/tasks/${target.taskId}`, { replace: true, state: { backgroundLocation: background, returnTo: TODAY_PATH } }),
+    )
   }
 
   const ctaRef = useRef(cta)
@@ -169,7 +144,7 @@ const DayOpeningPage = () => {
     return () => window.removeEventListener('keydown', onKey)
   }, [close])
 
-  const cardKey = session && step ? `${session.flow.at}:${step.kind}:${'taskId' in step ? step.taskId : ''}` : 'none'
+  const cardKey = session && step ? `${session.flow.at}:${step.kind}:${'key' in step ? step.key : ''}` : 'none'
 
   useEffect(() => {
     if (cardKey === 'none') return
@@ -205,7 +180,7 @@ const DayOpeningPage = () => {
         return (
           <IntroStep
             date={today.date}
-            candidateCount={today.candidates.length}
+            candidateCount={today.candidates.length + today.scheduleCandidates.length}
             remainingMinutes={today.remainingMinutes}
             streak={today.streak.current}
           />
@@ -238,16 +213,17 @@ const DayOpeningPage = () => {
             entries={session.catalog}
             picked={selection.pick}
             today={today.date}
+            zone={today.zoneId}
             preselectedCount={session.ctx.preselectedCount}
-            onToggle={(taskId) =>
+            onToggle={(key) =>
               setSelection((previous) => ({
                 ...previous,
-                pick: previous.pick.includes(taskId) ? previous.pick.filter((id) => id !== taskId) : [...previous.pick, taskId],
+                pick: previous.pick.includes(key) ? previous.pick.filter((known) => known !== key) : [...previous.pick, key],
               }))
             }
             onAdd={(entry) => {
               flow.setSession({ ...session, catalog: [...session.catalog, entry] })
-              setSelection((previous) => ({ ...previous, pick: [...previous.pick, entry.taskId] }))
+              setSelection((previous) => ({ ...previous, pick: [...previous.pick, entry.key] }))
             }}
           />
         )
@@ -264,6 +240,7 @@ const DayOpeningPage = () => {
             deadlineDate={item.deadlineDate}
             position={position}
             today={today.date}
+            time={!isTaskItem(item) && item.scheduleStart ? clockOf(item.scheduleStart, today.zoneId) : null}
             view={flow.optionsView}
             chosen={selection.choice}
             typed={selection.typed}
@@ -289,9 +266,33 @@ const DayOpeningPage = () => {
         ) : (
           <></>
         )
+      case 'when':
+        return item && flow.whenView ? (
+          <WhenStep
+            title={item.title}
+            deadlineDate={item.deadlineDate}
+            minutes={minutesOf(item)}
+            position={position}
+            today={today.date}
+            options={flow.whenView.options}
+            chosen={selection.when}
+            locked={locked}
+            onChoose={(start) => setSelection((previous) => ({ ...previous, when: start }))}
+            onShrink={flow.whenShrink}
+            onDefer={flow.whenDefer}
+          />
+        ) : (
+          <></>
+        )
       case 'budget':
         return flow.budgetView ? (
-          <BudgetStep view={flow.budgetView} locked={locked} onToggle={flow.toggleDeferRow} onShrink={flow.shrink} />
+          <BudgetStep
+            view={flow.budgetView}
+            zone={today.zoneId}
+            locked={locked}
+            onToggle={flow.toggleDeferRow}
+            onShrink={flow.shrink}
+          />
         ) : (
           <></>
         )
@@ -300,8 +301,9 @@ const DayOpeningPage = () => {
           <FirstStep
             items={activeItems(session.draft)}
             chosen={selection.first}
+            zone={today.zoneId}
             locked={locked}
-            onChoose={(taskId) => setSelection((previous) => ({ ...previous, first: taskId }))}
+            onChoose={(key) => setSelection((previous) => ({ ...previous, first: key }))}
           />
         )
       case 'finish':
@@ -346,15 +348,10 @@ const DayOpeningPage = () => {
   }
 
   const atFinish = step?.kind === 'finish'
-  const planFocus = focusFromDraft(session.draft.items)
   const finishBand =
     atFinish && finish.status === 'failed' ? { tone: 'miss' as const, title: LABELS.common.saveFailed, body: finish.message } : null
   const footerCta =
     atFinish && finish.status === 'done' ? { ...cta, run: () => void startFirst() } : cta
-  const footerSecondary =
-    atFinish && finish.status === 'done' && planFocus
-      ? { label: LABELS.finish.toPlan, onClick: () => exit(() => navigate(`${PLAN_PATH}?${focusSearch(planFocus)}`)) }
-      : null
   const shownBand = band ?? finishBand
   const chips = band?.chips
   const chipLabels = chips && item ? calibrationChips(chips.values[0], chips.values[1], item.calibrationFactor ?? 1) : null
@@ -404,7 +401,7 @@ const DayOpeningPage = () => {
             ctaLabel={footerCta.label}
             ctaEnabled={footerCta.enabled}
             onCta={footerCta.run}
-            secondary={atFinish ? footerSecondary : band ? null : cta.secondary}
+            secondary={atFinish || band ? null : cta.secondary}
           />
         </div>
         <aside className={`day-opening__aside${panel.pinned ? ' is-final' : ''}`}>
