@@ -39,17 +39,18 @@ export const useSuggestions = () => {
 
   useEffect(() => stop, [stop])
 
+  /** 할 일이 있는 항목(할 일이 붙은 오늘 일정 포함)은 `taskIds`, 할 일 없는 일정 항목만 `scheduleIds`로 나눠 보낸다. */
   const request = useCallback(
-    (date: string, taskIds: number[]) => {
+    (date: string, taskIds: number[], scheduleIds: number[] = []) => {
       stop()
       const requestId = ++sequence.current
-      const key = `${currentAccountScope()}|${suggestionsKey(date, taskIds)}`
+      const key = `${currentAccountScope()}|${suggestionsKey(date, taskIds, scheduleIds)}`
       const known = remembered.get(key)
       if (known) {
         setState({ status: 'ready', requestId, response: known })
         return
       }
-      if (taskIds.length === 0) {
+      if (taskIds.length === 0 && scheduleIds.length === 0) {
         setState({ status: 'ready', requestId, response: NONE })
         return
       }
@@ -66,7 +67,7 @@ export const useSuggestions = () => {
         timer.current = null
         return true
       }
-      requestSuggestions(taskIds, abort.signal).then(
+      requestSuggestions(taskIds, scheduleIds, abort.signal).then(
         (response) => {
           if (abort.signal.aborted) return
           if (response.source === 'AI') remembered.set(key, response)

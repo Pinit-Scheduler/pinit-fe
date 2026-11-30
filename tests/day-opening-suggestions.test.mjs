@@ -30,8 +30,8 @@ const setup = () => {
     require: requireFrom({
       react: h.react,
       '../api/dayOpeningApi': {
-        requestSuggestions: async (taskIds) => {
-          calls.push({ account, taskIds })
+        requestSuggestions: async (taskIds, scheduleIds) => {
+          calls.push({ account, taskIds, scheduleIds })
           return { source: source_, items: taskIds.map((taskId) => ({ taskId, impacts: [`${account}의 답`], doneConditions: [] })) }
         },
       },
@@ -81,4 +81,15 @@ test('동의 전 받은 지난 답은 기억하지 않아 같은 날 다시 부�
   ai.h.render(ai.use).request('2026-11-28', [1, 4])
   await settle()
   assert.equal(ai.calls.length, 1, 'AI 답은 기억한다')
+})
+
+test('할_일과_일정을_나눠_부르고_일정만이면_빈_taskIds를_보낸다', async () => {
+  const { h, calls, use } = setup()
+  h.render(use).request('2026-11-28', [1], [30])
+  await settle()
+  h.render(use).request('2026-11-28', [], [30, 40])
+  await settle()
+  h.render(use).request('2026-11-28', [1], [30])
+  await settle()
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.map((c) => [c.taskIds, c.scheduleIds]))), [[[1], [30]], [[], [30, 40]]], '같은 목록은 다시 부르지 않는다')
 })

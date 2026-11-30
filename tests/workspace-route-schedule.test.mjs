@@ -241,7 +241,7 @@ for (const action of ['complete', 'cancel'])
     assert.equal(h.states[2], null)
     assert.deepEqual(
       h.checks.map((c) => ({ ...c })),
-      action === 'complete' ? [{ taskId: 4, via: 'COMPLETION' }] : [],
+      action === 'complete' ? [{ taskId: 4, scheduleId: 9, via: 'COMPLETION' }] : [],
       'only a completion asks for the day-opening check',
     )
   })

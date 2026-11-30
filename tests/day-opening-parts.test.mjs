@@ -110,9 +110,9 @@ test('부품 CSS에 눌리는 두꺼운 단추와 흔들림이 없다', () => {
 })
 
 const budgetRows = [
-  { taskId: 1, title: '가', minutes: 60, deferred: false, locked: false },
-  { taskId: 2, title: '나', minutes: 60, deferred: true, locked: false },
-  { taskId: 3, title: '다', minutes: 30, deferred: false, locked: true },
+  { key: 't:1', kind: 'NEW', title: '가', minutes: 60, scheduleStart: null, deferred: false, locked: false },
+  { key: 't:2', kind: 'NEW', title: '나', minutes: 60, scheduleStart: null, deferred: true, locked: false },
+  { key: 't:3', kind: 'MOVE', title: '다', minutes: 30, scheduleStart: null, deferred: false, locked: true },
 ]
 const budgetProps = (view, extra = {}) => ({ view, locked: false, onToggle() {}, onShrink() {}, ...extra })
 const count = (out, part) => out.split(part).length - 1
@@ -157,4 +157,38 @@ test('위 막대는 돌아갈 곳이 있을 때만 ←를 그린다', () => {
   assert.match(withBack, /data-icon="back"/)
   const without = renderToStaticMarkup(React.createElement(FlowTopBar, { ...props, onBack: null }))
   assert.equal(without.includes(labels.LABELS.topBar.back), false)
+})
+
+test('일정_줄은_시각을_보이고_줄이지_않으며_미루면_달력에_그대로라고_한다', () => {
+  const rows = [
+    { key: 't:1', kind: 'NEW', title: '가', minutes: 60, scheduleStart: null, deferred: false, locked: false },
+    // 서울 10:00
+    { key: 's:40', kind: 'SCHEDULE', title: '주간 팀 회의', minutes: 30, scheduleStart: '2026-11-28T01:00:00Z', deferred: true, locked: false },
+  ]
+  const view = { budget: { total: 60, remaining: 120, over: 0, fits: true }, rows, list: true, changed: true, notes: { 't:1': '이미 다른 날에 일정이 있어요.' } }
+  const out = html(BudgetStep, budgetProps(view, { zone: 'Asia/Seoul' }))
+  assert.ok(out.includes('<span class="day-opening__budget-min">10:00</span>'), '일정 줄은 분 대신 시각')
+  assert.equal(count(out, 'day-opening__shrink'), 1, '일정 줄은 줄이지 않는다')
+  assert.ok(out.includes(labels.LABELS.budget.calendarStays))
+  assert.ok(out.includes('이미 다른 날에 일정이 있어요.'), '서버 문구는 그 줄 아래에 그대로')
+})
+
+const WhenStep = load('components/steps/WhenStep.tsx', {
+  '../NoteLine': { default: NoteLine },
+  './StepHeading': { default: () => null },
+  './TaskLine': { default: () => null },
+})
+
+test('언제_보기는_분_칩과_같은_선택_행이고_칸이_없으면_줄이기와_미루기', () => {
+  const props = { title: 't', deadlineDate: null, minutes: 60, position: 1, today: '2026-11-28', chosen: '2026-11-28T14:30:00', locked: false, onChoose() {}, onShrink() {}, onDefer() {} }
+  const options = [{ value: '2026-11-28T09:00:00', label: '지금 09:00' }, { value: '2026-11-28T14:30:00', label: '14:30' }]
+  const out = html(WhenStep, { ...props, options })
+  assert.equal(count(out, 'day-opening__opt day-opening__opt--chip'), 2)
+  assert.equal(count(out, 'aria-pressed="true"'), 1)
+  assert.ok(out.includes('지금 09:00'))
+  const empty = html(WhenStep, { ...props, options: [] })
+  assert.ok(empty.includes(labels.LABELS.when.empty))
+  assert.ok(empty.includes(`>${labels.LABELS.when.shrink}<`) && empty.includes(`>${labels.LABELS.when.defer}<`))
+  const last = html(WhenStep, { ...props, options: [], onDefer: null })
+  assert.ok(!last.includes(labels.LABELS.when.defer), '남은 항목이 하나면 미루지 않는다')
 })

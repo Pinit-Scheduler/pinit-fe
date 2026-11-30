@@ -72,6 +72,21 @@ const durationMinutes = (value) => {
   assert.ok(match, `ISO 길이가 아니다: ${value}`)
   return Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0)
 }
+/** Instant → 회원 시간대(서울)의 'YYYY-MM-DDTHH:mm:ss'. */
+const seoulLocal = (instant) => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(instant)).map((part) => [part.type, part.value]))
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`
+}
+/** 서울 'YYYY-MM-DDTHH:mm:ss' → epoch ms(서울은 서머타임이 없다). */
+const seoulEpoch = (local) => Date.parse(`${local}+09:00`)
+/** "언제" 보기 이름('HH:mm' 또는 '지금 HH:mm') → 'HH:mm'. */
+const clockOfLabel = (label) => {
+  const match = /(\d{2}:\d{2})$/.exec(label.trim())
+  assert.ok(match, `보기 이름이 시각이 아니다: ${label}`)
+  return match[1]
+}
 
 // ---- 로컬 서버: dist/를 주고 고른 앞머리를 fixture로 넘긴다 ----
 const PROXIED = ['/v2/day-openings', '/v2/plans', '/v2/tasks', '/v2/schedules', '/v2/workspace', '/v2/spaces', '/v2/projects', '/v2/categories',
@@ -143,6 +158,8 @@ let browser
 let page
 let context
 const failure = {}
+/** report.json에 남기는 실제 요청·응답(보고용). */
+const evidence = {}
 const date = new Intl.DateTimeFormat('en-CA', { timeZone: info.zoneId, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(info.now))
 
 const useMember = async (member, { autoOpen = false } = {}) => {
@@ -223,8 +240,10 @@ const pressCta = async (label) => {
 }
 const expectHeading = (text) =>
   page.waitForFunction((wanted) => document.querySelector('.day-opening__card[data-phase="in"] h1')?.textContent === wanted, text, { timeout: 15_000 })
-const puts = () => native.filter((entry) => entry.method === 'PUT' && entry.path === '/v2/day-openings/today')
-const callsOf = (method, pathname) => native.filter((entry) => entry.method === method && entry.path === pathname)
+/** 장면이 보는 요청은 `since`(회원을 바꿀 때 옮긴다) 뒤의 것이다. */
+let since = 0
+const puts = () => native.slice(since).filter((entry) => entry.method === 'PUT' && entry.path === '/v2/day-openings/today')
+const callsOf = (method, pathname) => native.slice(since).filter((entry) => entry.method === method && entry.path === pathname)
 const keysOf = (value) => Object.keys(value).sort()
 const quiet = async (count, read, message) => {
   await page.waitForTimeout(1500)
@@ -249,6 +268,55 @@ const seedTask = async (member, title, dueDate, importance, minutes) => {
   })
   assert.equal(result.status, 201, `할 일 만들기 ${title}: ${JSON.stringify(result.json)}`)
   return result.json
+}
+/** 일정 API로 읽는다(`GET /v2/schedules/{id}`). */
+const readSchedule = async (member, id) => {
+  const result = await direct(member, 'GET', `/v2/schedules/${id}`)
+  assert.equal(result.status, 200, `일정 ${id}: ${JSON.stringify(result.json)}`)
+  return result.json
+}
+/** 그날의 일정 목록(`GET /v2/schedules?time&zoneId`)을 `{id, taskId, start(서울 로컬), minutes, state}`로. */
+const schedulesOfDay = async (member) => {
+  const result = await direct(member, 'GET', '/v2/schedules', undefined, { time: `${date}T00:00:00`, zoneId: info.zoneId })
+  assert.equal(result.status, 200, JSON.stringify(result.json))
+  return result.json
+    .map((entry) => ({ id: entry.id, taskId: entry.taskId, title: entry.title, start: entry.date.dateTime, minutes: durationMinutes(entry.plannedDuration), state: entry.state }))
+    .sort((a, b) => a.id - b.id)
+}
+/** 할 일 없는 일정을 일정 API로 만든다(장면 준비). */
+const seedMeeting = async (member, title, startLocal, minutes) => {
+  const result = await direct(member, 'POST', '/v2/schedules', {
+    title, description: SEED_DESC, date: { dateTime: startLocal, zoneId: info.zoneId }, scheduleType: 'QUICK_TASK', plannedDuration: `PT${minutes}M`,
+  })
+  assert.equal(result.status, 201, `일정 만들기 ${title}: ${JSON.stringify(result.json)}`)
+  assert.equal(result.json.taskId, null)
+  return result.json
+}
+/**
+ * "언제" 보기가 실제 서버의 빈 칸과 맞는가: 모든 보기가 R1 `freeIntervals`(다시 정하는 날이면 기록의 내가 만든 시작 전 칸을 더해)
+ * 하나 안에 `minutes`가 들어가고, 서버의 지금보다 이르지 않고, 5분 단위이고, `taken`([시작, 끝) epoch)과 겹치지 않는다.
+ */
+const assertOptionsFit = (labels, today, minutes, taken = []) => {
+  assert.ok(labels.length > 0, '"언제" 보기가 있다')
+  const free = today.freeIntervals.map((interval) => [Date.parse(interval.start), Date.parse(interval.end)])
+  for (const item of today.opening?.items ?? [])
+    if ((item.scheduleOrigin === 'CREATED' || item.scheduleOrigin === 'MOVED') && item.scheduleState === 'NOT_STARTED' && item.plannedStart)
+      free.push([Date.parse(item.plannedStart), Date.parse(item.plannedStart) + item.plannedMinutes * 60_000])
+  free.sort((a, b) => a[0] - b[0])
+  const merged = []
+  for (const [from, to] of free) {
+    const last = merged.at(-1)
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to)
+    else merged.push([from, to])
+  }
+  for (const label of labels) {
+    const start = seoulEpoch(`${date}T${clockOfLabel(label)}:00`)
+    const end = start + minutes * 60_000
+    assert.equal(start % 300_000, 0, `5분 단위(${label})`)
+    assert.ok(start >= Date.parse(info.now), `지난 시각이 아니다(${label})`)
+    assert.ok(merged.some(([from, to]) => from <= start && end <= to), `서버의 빈 칸 안이다(${label}, ${minutes}분)`)
+    for (const [from, to] of taken) assert.ok(!(start < to && from < end), `앞 항목의 칸과 겹치지 않는다(${label})`)
+  }
 }
 const addDays = (value, days) => new Date(Date.parse(value + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10)
 
@@ -289,31 +357,36 @@ const expectedCommitments = (openings, weekStart) => {
         result.plannedMinutes += item.plannedMinutes
       } else result.actualUnknown += 1
       if (item.outcome === 'PARTLY' || item.outcome === 'NOT_MET')
-        result.misses.push({ date: day.date, taskId: item.taskId, taskTitle: item.taskTitle, outcome: item.outcome, doneCondition: item.doneCondition })
+        result.misses.push({ date: day.date, taskId: item.taskId, scheduleId: item.scheduleId, plannedStart: item.plannedStart, taskTitle: item.taskTitle, outcome: item.outcome, doneCondition: item.doneCondition })
     }
   }
   return result
 }
 const KEYS = {
-  today: ['date', 'zoneId', 'opening', 'candidates', 'remainingMinutes', 'streak', 'warmup', 'yesterdayPending', 'suggestions'],
-  opening: ['id', 'date', 'startedAt', 'finishedAt', 'firstTaskId', 'version', 'items'],
-  item: ['id', 'taskId', 'position', 'taskTitle', 'taskState', 'impact', 'impactSource', 'doneCondition', 'doneConditionSource', 'plannedMinutes', 'deferred', 'outcome', 'outcomeVia', 'actualMinutes'],
-  candidate: ['taskId', 'title', 'deadlineDate', 'importance', 'defaultMinutes', 'preselected', 'calibrationFactor'],
+  today: ['date', 'zoneId', 'opening', 'candidates', 'scheduleCandidates', 'freeIntervals', 'remainingMinutes', 'streak', 'warmup', 'yesterdayPending', 'suggestions'],
+  opening: ['id', 'date', 'startedAt', 'finishedAt', 'firstTaskId', 'firstScheduleId', 'version', 'items'],
+  item: ['id', 'taskId', 'position', 'taskTitle', 'taskState', 'impact', 'impactSource', 'doneCondition', 'doneConditionSource', 'plannedMinutes',
+    'scheduleId', 'plannedStart', 'scheduleOrigin', 'scheduleState', 'deferred', 'outcome', 'outcomeVia', 'actualMinutes'],
+  candidate: ['taskId', 'title', 'deadlineDate', 'importance', 'defaultMinutes', 'preselected', 'calibrationFactor', 'kind', 'scheduleId', 'scheduleStart', 'taskVersion'],
+  scheduleCandidate: ['scheduleId', 'title', 'start', 'plannedMinutes', 'state', 'preselected'],
+  freeInterval: ['start', 'end'],
   warmup: ['kind', 'prompt', 'choices', 'answerIndex', 'explanation'],
   suggestions: ['available', 'consent', 'dailyLimit', 'usedToday'],
   consent: ['currentVersion', 'consented', 'provider'],
   streak: ['current', 'todayDone'],
   r3: ['source', 'items'],
-  r3item: ['taskId', 'impacts', 'doneConditions'],
+  r3item: ['taskId', 'scheduleId', 'impacts', 'doneConditions'],
   finish: ['version', 'streak'],
   version: ['version'],
   conflict: ['code', 'message', 'latestVersion'],
+  scheduleConflict: ['code', 'message', 'latestVersion', 'items'],
+  scheduleConflictItem: ['itemId', 'reason', 'message'],
   outdated: ['code', 'message', 'currentVersion'],
   error: ['timestamp', 'status', 'error', 'message', 'path', 'errors'],
   violation: ['field', 'rejectedValue', 'reason'],
   range: ['from', 'to', 'openings'],
   commitments: ['openedDays', 'longestStreak', 'items', 'met', 'partly', 'notMet', 'unknown', 'deferred', 'plannedMinutes', 'actualMinutes', 'actualUnknown', 'misses'],
-  miss: ['date', 'taskId', 'taskTitle', 'outcome', 'doneCondition'],
+  miss: ['date', 'taskId', 'scheduleId', 'plannedStart', 'taskTitle', 'outcome', 'doneCondition'],
 }
 const checkOpening = (label, view) => {
   sameKeys(`${label} opening`, view, KEYS.opening)
@@ -323,6 +396,8 @@ const checkToday = (label, today) => {
   sameKeys(`${label} R1`, today, KEYS.today)
   if (today.opening) checkOpening(`${label} R1`, today.opening)
   for (const candidate of today.candidates) sameKeys(`${label} candidate`, candidate, KEYS.candidate)
+  for (const schedule of today.scheduleCandidates) sameKeys(`${label} scheduleCandidate`, schedule, KEYS.scheduleCandidate)
+  for (const interval of today.freeIntervals) sameKeys(`${label} freeInterval`, interval, KEYS.freeInterval)
   if (today.warmup) sameKeys(`${label} warmup`, today.warmup, KEYS.warmup)
   for (const item of today.yesterdayPending) sameKeys(`${label} yesterdayPending`, item, KEYS.item)
   sameKeys(`${label} suggestions`, today.suggestions, KEYS.suggestions)
@@ -344,14 +419,72 @@ try {
   // 후보는 8개까지다(BE MAX_CANDIDATES). 오늘 마감인 일정 없는 할 일 넷이 앞서 A·B가 후보 밖에 있어야 `다른 할 일 찾기`로 더하는 길을 본다.
   const fillers = []
   for (let index = 1; index <= 4; index += 1) fillers.push(await seedTask(MAIN, `채움 할 일 ${index}`, date, 5, 30))
+  const filler = fillers[0]
   const autoTask = await seedTask(AUTO, '자동 열기 할 일', tomorrow, 5, 30)
+  // 할 일 없는 회의: 9802에는 fixture가 만든 것이 없어 일정 API로 만든다(9801의 fixture '고정 약속'은 본 흐름에서 끈다).
+  const MEETING = '실제 회의'
+  const MEETING_LOCAL = `${date}T14:00:00`
+  const autoMeeting = await seedMeeting(AUTO, MEETING, MEETING_LOCAL, 30)
   const seeded = await readToday(MAIN)
   assert.equal(seeded.opening, null)
   assert.equal(seeded.candidates.length, 8, '후보는 가득 찼다')
   assert.ok(!seeded.candidates.some((c) => [personalA.id, personalB.id].includes(c.taskId)), 'A·B는 후보 밖에서 검색으로 더한다')
-  assert.deepEqual(seeded.candidates.filter((c) => c.preselected).map((c) => c.taskId).sort(), [1, 2, 5], '미리 고른 것')
-  assert.ok((await readToday(AUTO)).candidates.some((c) => c.taskId === autoTask.id))
+  // ADR-0039 §3: 할 일이 붙은 오늘 일정은 TODAY_SCHEDULE(일정 id·시작), 일정 없는 할 일은 NEW(일정 없음). 오늘 일정은 미리 고른다.
+  const firstCandidate = seeded.candidates.find((c) => c.taskId === 1)
+  assert.deepEqual([firstCandidate.kind, firstCandidate.scheduleId, firstCandidate.scheduleStart, firstCandidate.preselected], ['TODAY_SCHEDULE', info.scheduleId, info.currentStart, true])
+  for (const candidate of seeded.candidates.filter((c) => c.kind === 'TODAY_SCHEDULE')) assert.equal(candidate.preselected, true, `오늘 일정은 미리 고른다(${candidate.title})`)
+  const fillerCandidate = seeded.candidates.find((c) => c.taskId === filler.id)
+  assert.deepEqual([fillerCandidate.kind, fillerCandidate.scheduleId, fillerCandidate.scheduleStart], ['NEW', null, null])
+  assert.ok(seeded.candidates.filter((c) => c.kind === 'NEW' && c.preselected).length <= 3, '할 일은 셋까지 미리 고른다')
+  const fixedMeeting = seeded.scheduleCandidates.find((s) => s.title === '고정 약속')
+  assert.ok(fixedMeeting && fixedMeeting.preselected && fixedMeeting.state === 'NOT_STARTED', 'fixture의 할 일 없는 일정은 scheduleCandidates에 미리 골라 온다')
+  assert.ok(seeded.freeIntervals.length > 0 && seeded.freeIntervals.every((i) => Date.parse(i.start) >= Date.parse(info.now)), '빈 칸은 지금부터')
+  const autoSeeded = await readToday(AUTO)
+  assert.ok(autoSeeded.candidates.some((c) => c.taskId === autoTask.id))
+  const meetingCandidate = autoSeeded.scheduleCandidates.find((s) => s.scheduleId === autoMeeting.id)
+  assert.ok(meetingCandidate, '만든 회의가 9802의 scheduleCandidates에 있다')
+  assert.equal(seoulLocal(meetingCandidate.start), MEETING_LOCAL)
   console.log(`ok ${viewportName} seed`)
+
+  // ---- 흐름 도우미(두 회원이 같이 쓴다) ----
+  const typed = (text) => card().locator('input.day-opening__free').fill(text)
+  const taskLine = async () => (await card().locator('.day-opening__taskline b').textContent()).trim()
+  const whenChips = () => card().locator('.day-opening__chips-grid .day-opening__opt--chip')
+  const whenLabels = async () => (await whenChips().allTextContents()).map((text) => text.trim())
+  const pressedChip = async () => (await card().locator('.day-opening__opt--chip[aria-pressed="true"]').textContent()).trim()
+  const pressedCount = () => card().locator('.day-opening__opt[aria-pressed="true"]').count()
+  const keepButton = () => page.locator('.day-opening__mini').filter({ hasText: '그대로' })
+  const pickCard = (title) => card().locator('.day-opening__opt--pick').filter({ has: page.getByText(title, { exact: true }) })
+  const finishes = () => callsOf('POST', '/v2/day-openings/today/finish')
+  const WHY = '이 일을 하면 뭐가 좋아지나요?'
+  const DONE = '다 했다고 말하려면 무엇이 끝나 있어야 하나요?'
+  const TIME = '오늘 이 일에 몇 분 쓸까요?'
+  const WHEN = '언제 할까요?'
+  const FITS = '오늘 시간 안에 들어와요'
+  const FIRST = '가장 먼저 손댈 일은 무엇인가요?'
+  const FINISH = '오늘은 이거 해 봐요!'
+  /** 판의 목록 한 칸씩: `{ group, time('HH:mm' 또는 null), title }`. */
+  const panelShape = () =>
+    page.locator('.day-opening-panel__rows > li').evaluateAll((items) =>
+      items.map((li) => {
+        const time = li.querySelector('.day-opening-panel__time')
+        const title = li.querySelector('.day-opening-panel__title')
+        return {
+          group: li.classList.contains('day-opening-panel__group'),
+          time: time ? time.textContent.replace('·', '').trim() : null,
+          title: title ? title.textContent.replace(time?.textContent ?? '', '').trim() : li.textContent.trim(),
+        }
+      }),
+    )
+  /** 지금 화면의 고르기 카드 가운데 `keep`만 켠 채로 둔다(미리 고른 다른 것은 끈다). */
+  const pickOnly = async (keep) => {
+    for (const title of await card().locator('.day-opening__opt--pick[aria-pressed="true"] b').allTextContents())
+      if (!keep.includes(title.trim())) await pickCard(title.trim()).click()
+    for (const title of keep)
+      if ((await pickCard(title).getAttribute('aria-pressed')) !== 'true') await pickCard(title).click()
+    const pressed = (await card().locator('.day-opening__opt--pick[aria-pressed="true"] b').allTextContents()).map((text) => text.trim())
+    assert.deepEqual([...pressed].sort(), [...keep].sort(), '고른 것')
+  }
 
   // 2. real-auto-open (9802) --------------------------------------------------------------------------------
   failure.step = 'real-auto-open'
@@ -364,7 +497,9 @@ try {
     await expectHeading('오늘 하루를 열어 볼까요?')
     const stats = await page.locator('.day-opening__stats > div').allInnerTexts()
     const joined = stats.join('|').replace(/\s+/g, ' ')
-    assert.ok(joined.includes(`오늘 후보 ${autoToday.candidates.length}`) || stats.some((text) => /오늘 후보/.test(text) && text.includes(String(autoToday.candidates.length))), `오늘 후보 ${autoToday.candidates.length}: ${joined}`)
+    // 오늘 후보 = 할 일 후보 + 할 일 없는 일정 후보
+    const count = autoToday.candidates.length + autoToday.scheduleCandidates.length
+    assert.ok(stats.some((text) => /오늘 후보/.test(text) && text.replace(/\D+/g, ' ').trim().split(' ').includes(String(count))), `오늘 후보 ${count}: ${joined}`)
     assert.ok(stats.some((text) => /남은 시간/.test(text) && text.includes(minutesText(autoToday.remainingMinutes))), `남은 시간 ${minutesText(autoToday.remainingMinutes)}: ${joined}`)
     await button(page, '그만하기').click()
     await page.waitForURL(/\/app\/today$/)
@@ -372,11 +507,93 @@ try {
   })
   assert.equal((await readToday(AUTO)).opening, null, '그만하기는 기록을 만들지 않는다')
 
-  // 3. real-flow (9801) -------------------------------------------------------------------------------------
+  // 3. real-meeting-only (9802): 할 일 없는 회의만 고르면 왜·어디까지만 묻고, 마무리는 일정을 만들지도 옮기지도 않는다 -----------
+  const autoSchedulesBefore = await schedulesOfDay(AUTO)
+  assert.ok(autoSchedulesBefore.some((entry) => entry.id === autoMeeting.id && entry.taskId === null))
+  await useMember(AUTO)
+  const meetingAsked = []
+  await step('real-meeting-pick', async () => {
+    await page.goto(frontend + '/app/today', { waitUntil: 'domcontentloaded' })
+    await todayCard().getByRole('button', { name: '하루 열기', exact: true }).click()
+    await page.waitForURL(/\/app\/day-opening$/)
+    await pressCta('시작하기')
+    if (autoToday.warmup) {
+      await expectHeading(autoToday.warmup.prompt)
+      await card().locator('.day-opening__opt').nth(autoToday.warmup.answerIndex).click()
+      await pressCta('확인')
+      await pressCta('계속')
+    }
+    await expectHeading('오늘은 어떤 일을 할까요?')
+    // 회의는 '오늘 일정' 묶음에 시작 시각과 함께 있다.
+    const meetingCard = card().locator('section[aria-label="오늘 일정"] .day-opening__opt--pick').filter({ has: page.getByText(MEETING, { exact: true }) })
+    assert.equal((await meetingCard.locator('.day-opening__pick-time').textContent()).trim(), '14:00')
+    await pickOnly([MEETING])
+    assert.equal((await cta().textContent()).trim(), '1개로 시작')
+  })
+  await pressCta('1개로 시작')
+  await step('real-meeting-only', async () => {
+    for (let guard = 0; guard < 20; guard += 1) {
+      await settle()
+      const title = await heading().textContent()
+      if (title === FIRST) break
+      meetingAsked.push(title)
+      if (title === WHY || title === DONE) {
+        assert.equal(await taskLine(), MEETING)
+        if ((await pressedCount()) === 0) await typed(title === WHY ? '회의 준비 이유' : '회의록을 남긴다')
+        await pressCta('확인')
+        await pressCta('계속')
+      } else if (title === FITS) {
+        // 합계는 할 일 항목의 분만 센다: 회의만 고르면 0분.
+        await card().getByText('고른 일 0분', { exact: true }).waitFor()
+        await pressCta('계속')
+      } else assert.fail(`회의만 고른 날에 나오지 않을 단계: ${title}`)
+    }
+    assert.deepEqual(meetingAsked, [WHY, DONE, FITS], '얼마나·언제를 묻지 않는다')
+    // 저장 본문: 일정 항목은 scheduleId와 글만 싣는다.
+    const saves = puts().filter((entry) => entry.status === 200)
+    assert.ok(saves.length >= 2)
+    for (const save of saves) {
+      assert.equal(save.body.items.length, 1)
+      const [item] = save.body.items
+      assert.equal(item.scheduleId, autoMeeting.id)
+      assert.ok(!('taskId' in item) && item.plannedStart == null && item.plannedMinutes == null, `일정 항목에 할 일 id·시각·분이 없다: ${JSON.stringify(item)}`)
+    }
+    await expectHeading(FIRST)
+    await card().locator('button.day-opening__opt', { hasText: MEETING }).click()
+    await pressCta('확인')
+    await expectHeading(FINISH)
+    await page.locator('.day-opening-panel.is-final').waitFor()
+    const finish = await until(() => finishes().at(-1), 'R4')
+    assert.equal(finish.status, 200, JSON.stringify(finish.response))
+    assert.deepEqual(finish.body.taskVersions, [], '일정 항목은 할 일 version을 싣지 않는다')
+    const lastSave = puts().filter((entry) => entry.status === 200).at(-1)
+    assert.equal(lastSave.body.firstScheduleId, autoMeeting.id)
+    assert.equal(lastSave.body.firstTaskId ?? null, null)
+    // 서버 기록: 할 일 없는 일정 항목, 원래 있던 일정(EXISTING), 시각은 그 일정의 시작.
+    const saved = (await readToday(AUTO)).opening
+    assert.ok(saved.finishedAt, '마쳤다')
+    assert.equal(saved.firstScheduleId, autoMeeting.id)
+    assert.equal(saved.firstTaskId, null)
+    assert.equal(saved.items.length, 1)
+    const [item] = saved.items
+    assert.deepEqual(
+      [item.scheduleId, item.taskId, item.taskState, item.scheduleOrigin, item.scheduleState, seoulLocal(item.plannedStart), item.plannedMinutes],
+      [autoMeeting.id, null, null, 'EXISTING', 'NOT_STARTED', MEETING_LOCAL, 30],
+    )
+    evidence.meetingOnly = { request: finish.body, status: finish.status, item, schedulesBefore: autoSchedulesBefore }
+    // 일정 API: 마무리가 만들거나 옮긴 일정이 없다.
+    assert.deepEqual(await schedulesOfDay(AUTO), autoSchedulesBefore, '회의만 고른 마무리는 일정을 하나도 바꾸지 않는다')
+    // 판: 한 줄, 회의 시각.
+    assert.deepEqual((await panelShape()).map(({ time, title }) => [time, title]), [['14:00', MEETING]])
+    assert.equal(await button(page, '하루 계획에 배치하기').count(), 0, '하루 계획 넘기기 단추는 없다')
+  })
+
+  // 4. real-flow (9801) -------------------------------------------------------------------------------------
   const r1 = await readToday(MAIN)
   assert.equal(r1.opening, null)
   await useMember(MAIN)
-  const typed = (text) => card().locator('input.day-opening__free').fill(text)
+  since = native.length
+  const KEEP = ['첫 번째 할 일', '두 번째 할 일', filler.title]
   await step('real-flow-intro', async () => {
     await page.goto(frontend + '/app/today', { waitUntil: 'domcontentloaded' })
     await todayCard().getByRole('button', { name: '하루 열기', exact: true }).click()
@@ -397,9 +614,19 @@ try {
   await pressCta('계속')
   await step('real-pick', async () => {
     await expectHeading('오늘은 어떤 일을 할까요?')
-    const wanted = r1.candidates.filter((c) => c.preselected).map((c) => c.title).sort()
+    // 미리 고른 것 = R1 preselected(오늘 일정 + 할 일 셋까지 + 할 일 없는 일정)
+    const wanted = [...r1.candidates.filter((c) => c.preselected).map((c) => c.title), ...r1.scheduleCandidates.filter((s) => s.preselected).map((s) => s.title)].sort()
     const pressed = await card().locator('.day-opening__opt[aria-pressed="true"] b').allTextContents()
     assert.deepEqual([...pressed].sort(), wanted, '미리 고른 것이 R1 preselected와 같다')
+    // 두 묶음: 오늘 일정(시작 시각과 함께, 시작 순)과 할 일
+    const scheduleTitles = await card().locator('section[aria-label="오늘 일정"] .day-opening__opt--pick b').allTextContents()
+    const expectedSchedules = [...r1.candidates.filter((c) => c.kind === 'TODAY_SCHEDULE').map((c) => ({ title: c.title, start: c.scheduleStart })),
+      ...r1.scheduleCandidates.map((s) => ({ title: s.title, start: s.start }))].sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).map((s) => s.title)
+    assert.deepEqual(scheduleTitles, expectedSchedules, '오늘 일정 묶음은 시작 순')
+    assert.equal((await pickCard('첫 번째 할 일').locator('.day-opening__pick-time').textContent()).trim(), seoulLocal(info.currentStart).slice(11, 16))
+    const taskTitles = await card().locator('section[aria-label="할 일"] .day-opening__opt--pick b').allTextContents()
+    assert.deepEqual(taskTitles, r1.candidates.filter((c) => c.kind !== 'TODAY_SCHEDULE').map((c) => c.title), '할 일 묶음은 서버 순서')
+    await pickOnly(KEEP)
     await button(card(), '다른 할 일 찾기').click()
     await card().locator('input[type="search"]').fill(personalA.title)
     const found = card().locator('.day-opening__search .day-opening__opt', { hasText: personalA.title })
@@ -412,14 +639,21 @@ try {
   })
   await pressCta('4개로 시작')
   await step('real-why-none', async () => {
-    await expectHeading('이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(WHY)
+    assert.equal(await taskLine(), '첫 번째 할 일')
     const first = await until(() => puts()[0], '첫 PUT')
     assert.equal(first.body.expectedVersion, 0, '처음 저장은 expectedVersion 0')
     assert.equal(first.status, 200)
     assert.deepEqual(first.response, { version: 1 })
+    // 저장 본문: 할 일이 붙은 오늘 일정은 scheduleId로(taskId 없이), 할 일은 taskId로(scheduleId 없이).
+    assert.deepEqual(first.body.items.map((item) => [item.scheduleId ?? null, item.taskId ?? null]), [[1, null], [2, null], [null, filler.id], [null, personalA.id]])
+    for (const item of first.body.items.slice(0, 2)) assert.ok(!('taskId' in item) && !('plannedStart' in item) && !('plannedMinutes' in item), `일정 항목: ${JSON.stringify(item)}`)
     await card().getByText('이번에는 제안이 없어요. 직접 써 주세요.').waitFor()
     const r3 = await until(() => callsOf('POST', '/v2/day-openings/today/suggestions').at(-1), 'R3')
+    assert.equal(r3.status, 200)
     assert.equal(r3.response.source, 'NONE')
+    assert.ok(Array.isArray(r3.body.taskIds) && Array.isArray(r3.body.scheduleIds), `R3 본문은 taskIds·scheduleIds를 싣는다: ${JSON.stringify(r3.body)}`)
+    assert.ok(r3.body.scheduleIds.includes(1), 'R3에 일정 id')
   })
   await step('rejected', async () => {
     await typed('가'.repeat(201))
@@ -432,17 +666,19 @@ try {
     for (const item of put.response.errors) sameKeys('400 errors[i]', item, KEYS.violation)
     assert.equal(put.response.errors[0].reason, '글은 200자까지 적을 수 있어요. 글을 줄여 주세요.')
     assert.equal((await page.locator('.day-opening__foot-error').textContent()).trim(), put.response.errors[0].reason)
-    await expectHeading('이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(WHY)
   }, { errors: [/status of 400/, /API Error.*400/, /status: 400/] })
   await step('real-done-typed', async () => {
     await typed('실제 서버 확인 이유')
     await pressCta('확인')
     await pressCta('계속')
-    await expectHeading('다 했다고 말하려면 무엇이 끝나 있어야 하나요?')
+    await expectHeading(DONE)
     await typed('실제 서버에 저장한다')
     await pressCta('확인')
     await pressCta('계속')
-    await expectHeading('오늘 이 일에 몇 분 쓸까요?')
+    // 일정 항목은 얼마나·언제를 묻지 않는다: 다음은 둘째 일의 왜다.
+    await expectHeading(WHY)
+    assert.equal(await taskLine(), '두 번째 할 일')
   })
   await step('close-resume', async () => {
     await button(page, '그만하기').click()
@@ -451,20 +687,26 @@ try {
     const saved = await readToday(MAIN)
     assert.equal(saved.opening.items[0].impact, '실제 서버 확인 이유')
     assert.equal(saved.opening.items[0].doneCondition, '실제 서버에 저장한다')
+    assert.equal(saved.opening.items[0].scheduleId, 1)
+    assert.equal(saved.opening.items[0].scheduleOrigin, 'EXISTING', '오늘 일정을 고른 항목은 원래 있던 일정을 가리킨다')
     await todayCard().getByRole('button', { name: '이어 하기', exact: true }).click()
-    await expectHeading('오늘 이 일에 몇 분 쓸까요?')
-    assert.equal(await card().locator('.day-opening__opt[aria-pressed="true"]').count(), 1, '저장된 분이 골라져 있다')
+    await expectHeading(WHY)
+    assert.equal(await taskLine(), '두 번째 할 일', '멈춘 곳(둘째 일의 왜)부터')
   })
 
   // conflict: 다른 화면이 먼저 바꿨다
+  const asSaveItem = (item) => {
+    const answers = { impact: item.impact, impactSource: item.impactSource, doneCondition: item.doneCondition, doneConditionSource: item.doneConditionSource, deferred: item.deferred }
+    return item.scheduleId !== null ? { scheduleId: item.scheduleId, ...answers } : { taskId: item.taskId, ...answers, plannedMinutes: item.plannedMinutes, plannedStart: item.plannedStart ? seoulLocal(item.plannedStart) : null }
+  }
   await step('conflict', async () => {
     const latest = (await readToday(MAIN)).opening
     const bump = await direct(MAIN, 'PUT', '/v2/day-openings/today', {
-      date, expectedVersion: latest.version, firstTaskId: latest.firstTaskId,
-      items: latest.items.map((item) => ({ taskId: item.taskId, impact: item.impact, impactSource: item.impactSource, doneCondition: item.doneCondition, doneConditionSource: item.doneConditionSource, plannedMinutes: item.plannedMinutes, deferred: item.deferred })),
+      date, expectedVersion: latest.version, firstTaskId: latest.firstTaskId, firstScheduleId: latest.firstScheduleId, items: latest.items.map(asSaveItem),
     })
-    assert.equal(bump.status, 200)
+    assert.equal(bump.status, 200, JSON.stringify(bump.json))
     const before = puts().length
+    await typed('충돌 전에 쓴 이유')
     await pressCta('확인')
     await pressCta('계속')
     const message = '다른 화면에서 오늘의 하루 열기가 먼저 바뀌었어요. 최신 내용을 불러온 뒤 다시 골라 주세요.'
@@ -479,35 +721,18 @@ try {
     assert.equal(await toastCount(message), 1, '토스트는 한 번')
   }, { errors: [/status of 409/, /API Error.*409/, /status: 409/] })
 
-  let sawSearched = false
-  const answerRemaining = async () => {
-    for (let guard = 0; guard < 60; guard += 1) {
-      const title = await heading().textContent()
-      if (title === '오늘 이 일에 몇 분 쓸까요?') {
-        // 검색으로 더한 할 일은 충돌 뒤 다시 읽어도 예상 시간(45분)을 미리 고른다.
-        if ((await card().locator('.day-opening__taskline b').textContent()) === personalA.title) {
-          sawSearched = true
-          assert.equal((await card().locator('button.day-opening__opt[aria-pressed="true"]').textContent()).trim(), '45분', '검색한 할 일의 예상 시간')
-        }
-        await pressCta('확인')
-        const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
-        if (await keep.count()) await keep.click()
-        await pressCta('계속')
-      } else if (title === '이 일을 하면 뭐가 좋아지나요?' || title === '다 했다고 말하려면 무엇이 끝나 있어야 하나요?') {
-        const existing = card().locator('button.day-opening__opt[aria-pressed="true"]')
-        if ((await existing.count()) === 0) await typed(title.startsWith('이 일') ? '실제 서버 이유' : '실제 서버 완료 조건')
-        await pressCta('확인')
-        await pressCta('계속')
-      } else return title
-      await page.waitForTimeout(80)
+  /** 지금 문제 하나에 답한다: 왜·어디까지는 비어 있으면 쓰고, 얼마나는 고른 분 그대로. "언제"는 따로 다룬다. */
+  const answerText = async (title) => {
+    if ((await pressedCount()) === 0) {
+      const free = card().locator('input.day-opening__free')
+      if (!(await free.inputValue())) await typed(title === WHY ? '실제 서버 이유' : '실제 서버 완료 조건')
     }
-    throw new Error('문제가 끝나지 않는다')
   }
-
   await step('save-lost', async () => {
+    const title = await heading().textContent()
+    if (title === WHY || title === DONE) await answerText(title)
     await pressCta('확인')
-    const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
-    if (await keep.count()) await keep.click()
+    if (await keepButton().count()) await keepButton().click()
     const before = puts().length
     failNext = 'lost'
     await pressCta('계속')
@@ -531,172 +756,297 @@ try {
     assert.equal(await toastCount(message), 1, '토스트는 한 번')
   }, { errors: [/status of 409/, /API Error.*409/, /status: 409/] })
 
-  // 남은 답: 서버가 제안이 없으므로 직접 쓴다.
+  // 할 일마다 고른 시각: 제목 → { label, local }
+  const chosen = new Map()
+  const TASK_ORDER = [filler.title, personalA.title]
+  const takenBy = (title) =>
+    TASK_ORDER.slice(0, TASK_ORDER.indexOf(title)).flatMap((other) => {
+      const entry = chosen.get(other)
+      if (!entry) return []
+      const start = seoulEpoch(entry.local)
+      return [[start, start + entry.minutes * 60_000]]
+    })
+  const asked = []
+  let sawSearched = false
+  /**
+   * 남은 문제에 답한다. "언제"는 `whenChoice({ title, labels, pressed })`가 누를 보기 이름을 주면 누르고, null이면 골라진 것을 둔다.
+   * 모든 "언제"에서 보기가 실제 서버의 빈 칸 안에 있고 앞 할 일의 칸과 겹치지 않는지 본다.
+   */
+  const answerRemaining = async (whenChoice) => {
+    for (let guard = 0; guard < 60; guard += 1) {
+      await settle()
+      const title = await heading().textContent()
+      if (![WHY, DONE, TIME, WHEN].includes(title)) return title
+      const name = await taskLine()
+      asked.push([name, title])
+      if (title === TIME) {
+        // 검색으로 더한 할 일은 충돌 뒤 다시 읽어도 예상 시간(45분)을 미리 고른다.
+        if (name === personalA.title) {
+          sawSearched = true
+          assert.equal(await pressedChip(), '45분', '검색한 할 일의 예상 시간')
+        }
+        await pressCta('확인')
+        if (await keepButton().count()) await keepButton().click()
+        await pressCta('계속')
+      } else if (title === WHEN) {
+        const today = await readToday(MAIN)
+        const minutes = minutesFrom(await card().locator('.day-opening__taskline .day-opening__pill').last().textContent())
+        const saved = today.opening.items.find((item) => item.taskTitle === name)
+        assert.equal(minutes, saved.plannedMinutes, `"언제"의 할 일 줄에 정한 분(${name})`)
+        const labels = await whenLabels()
+        assertOptionsFit(labels, today, minutes, takenBy(name))
+        const pressedNow = (await card().locator('.day-opening__opt--chip[aria-pressed="true"]').count()) ? await pressedChip() : null
+        const pick = whenChoice({ title: name, labels, pressed: pressedNow }) ?? pressedNow
+        assert.ok(pick, `${name}: 누를 보기`)
+        if (pick !== pressedNow) await whenChips().filter({ hasText: new RegExp(`^${pick}$`) }).click()
+        chosen.set(name, { label: pick, local: `${date}T${clockOfLabel(pick)}:00`, minutes })
+        await pressCta('확인')
+        await band().getByText(`${pick}에 시작해요`).waitFor()
+        await pressCta('계속')
+      } else {
+        await answerText(title)
+        await pressCta('확인')
+        await pressCta('계속')
+      }
+      await page.waitForTimeout(80)
+    }
+    throw new Error('문제가 끝나지 않는다')
+  }
+
+  // 남은 답: 서버가 제안이 없으므로 직접 쓴다. 채움 할 일은 첫 보기, A는 둘째 보기.
   await step('real-answers', async () => {
-    const title = await answerRemaining()
-    assert.equal(title, '오늘 시간 안에 들어와요')
+    const title = await answerRemaining(({ title: name, labels, pressed }) => pressed ?? (name === personalA.title ? labels[1] ?? labels[0] : labels[0]))
+    assert.equal(title, FITS)
     assert.ok(sawSearched, '검색한 할 일의 분 단계를 지나지 않았다')
+    // 일정 항목(두 번째 할 일)은 왜·어디까지만, 할 일(채움·A)은 왜·어디까지·얼마나·언제.
+    const of = (name) => [...new Set(asked.filter(([entry]) => entry === name).map(([, question]) => question))]
+    // 둘째 일의 왜는 save-lost에서 답했다. 남은 것은 어디까지뿐이고 얼마나·언제는 없다.
+    assert.deepEqual(of('두 번째 할 일'), [DONE])
+    for (const name of TASK_ORDER) assert.deepEqual(of(name), [WHY, DONE, TIME, WHEN], name)
+    // R2는 시각을 회원 시간대의 LocalDateTime으로 저장하고 일정은 만들지 않는다.
+    const saved = await readToday(MAIN)
+    for (const name of TASK_ORDER) {
+      const item = saved.opening.items.find((entry) => entry.taskTitle === name)
+      assert.equal(seoulLocal(item.plannedStart), chosen.get(name).local, `${name}의 저장된 시각`)
+      assert.deepEqual([item.scheduleId, item.scheduleOrigin], [null, null], '흐름 중 저장은 일정을 만들지 않는다')
+    }
   }, { dark: false })
+  // 할 일 항목(일정이 아직 없거나 하루 열기가 만들거나 옮긴 것)의 분 합. 원래 있던 일정의 항목은 세지 않는다.
+  const plannedTotal = (opening) => opening.items
+    .filter((item) => !item.deferred && (item.scheduleId === null || item.scheduleOrigin === 'CREATED' || item.scheduleOrigin === 'MOVED'))
+    .reduce((sum, item) => sum + item.plannedMinutes, 0)
   await step('real-budget', async () => {
     const latest = await readToday(MAIN)
-    const total = latest.opening.items.filter((item) => !item.deferred).reduce((sum, item) => sum + item.plannedMinutes, 0)
-    await card().getByText(`고른 일 ${minutesText(total)}`, { exact: true }).waitFor()
+    // 합계는 할 일 항목의 분만(일정 항목은 이미 남은 시간에서 빠져 있다).
+    await card().getByText(`고른 일 ${minutesText(plannedTotal(latest.opening))}`, { exact: true }).waitFor()
     await card().getByText(`남은 시간 ${minutesText(latest.remainingMinutes)}`, { exact: true }).waitFor()
     assert.equal(await card().locator('li.day-opening__budget-row').count(), 0, '시간 안이고 미룬 일이 없으면 줄 목록이 없다')
   })
-  // 이전 단계: ←는 저장하지 않고 마지막 일의 얼마나로 돌아가 저장된 분을 고른 채 들어간다. 다른 분을 골라 계속하면 서버 기록이 바뀐다.
+  // 이전 단계: ←는 저장하지 않고 마지막 일(A)의 "언제"로 돌아가 저장된 시각을 고른 채 들어간다. 다른 시각을 골라 계속하면 서버 기록이 바뀐다.
   // 이어서 브라우저의 뒤로 키(막아 주는 기록 하나)가 같은 주소에서 한 단계 돌아간다.
   await step('real-back', async () => {
     const backButton = page.locator('button.day-opening__back')
-    const chip = (text) => card().locator('.day-opening__opt--chip').filter({ hasText: new RegExp(`^${text}$`) })
-    const pressedChip = async () => (await card().locator('.day-opening__opt--chip[aria-pressed="true"]').textContent()).trim()
-    const keep = page.locator('.day-opening__mini').filter({ hasText: '그대로' })
-    const fits = '오늘 시간 안에 들어와요'
     await quiet(puts().length, puts, '오늘 가능한가에서는 저장하지 않는다')
     const before = await readToday(MAIN)
     const saves = puts().length
     assert.equal(await backButton.getAttribute('aria-label'), '이전 단계')
     await backButton.click()
-    await expectHeading('오늘 이 일에 몇 분 쓸까요?')
-    const title = (await card().locator('.day-opening__taskline b').textContent()).trim()
+    await expectHeading(WHEN)
+    const title = await taskLine()
     const kept = before.opening.items.filter((item) => !item.deferred)
+    assert.equal(title, [...kept].sort((a, b) => a.position - b.position).at(-1).taskTitle, '마지막 일')
     const item = kept.find((entry) => entry.taskTitle === title)
-    assert.ok(item, `돌아간 단계의 일(${title})이 오늘 기록에 있다`)
-    assert.equal(item.taskId, [...kept].sort((a, b) => a.position - b.position).at(-1).taskId, '마지막 일')
-    assert.equal(await pressedChip(), minutesText(item.plannedMinutes), `저장된 분(${minutesText(item.plannedMinutes)})이 골라져 있다`)
+    assert.equal(clockOfLabel(await pressedChip()), seoulLocal(item.plannedStart).slice(11, 16), '저장된 시각이 골라져 있다')
     await quiet(saves, puts, '돌아가기만으로는 저장하지 않는다')
-    // 시간 안에 남는 다른 칩 가운데 가장 짧은 것.
-    const total = kept.reduce((sum, entry) => sum + entry.plannedMinutes, 0)
-    const chips = (await card().locator('.day-opening__opt--chip[aria-pressed="false"]').allTextContents()).map((text) => text.trim())
-    const other = chips.find((text) => total - item.plannedMinutes + minutesFrom(text) <= before.remainingMinutes)
-    assert.ok(other, `시간 안에 남는 다른 칩이 있다(${chips})`)
-    const picked = minutesFrom(other)
-    await chip(other).click()
+    const labels = await whenLabels()
+    const other = labels.find((label) => label !== chosen.get(title).label)
+    assert.ok(other, `다른 보기가 있다(${labels})`)
+    await whenChips().filter({ hasText: new RegExp(`^${other}$`) }).click()
     assert.equal(await pressedChip(), other)
+    chosen.set(title, { ...chosen.get(title), label: other, local: `${date}T${clockOfLabel(other)}:00` })
     await pressCta('확인')
-    if (await keep.count()) await keep.click()
     await pressCta('계속')
-    await expectHeading(fits)
+    await expectHeading(FITS)
     await until(() => puts().length > saves && puts().slice(saves).every((entry) => entry.status === 200), '계속의 저장')
     const after = await readToday(MAIN)
-    assert.equal(after.opening.items.find((entry) => entry.taskId === item.taskId).plannedMinutes, picked, `서버 기록의 분이 ${picked}`)
-    const newTotal = after.opening.items.filter((entry) => !entry.deferred).reduce((sum, entry) => sum + entry.plannedMinutes, 0)
-    await card().getByText(`고른 일 ${minutesText(newTotal)}`, { exact: true }).waitFor()
-    assert.equal(await card().locator('li.day-opening__budget-row').count(), 0)
+    assert.equal(seoulLocal(after.opening.items.find((entry) => entry.id === item.id).plannedStart), chosen.get(title).local, '서버 기록의 시각이 바뀌었다')
     // 브라우저의 뒤로 키: 막아 주는 기록이 쌓이고 화면이 그 위치를 받은 뒤에 누른다.
     await page.waitForFunction(() => window.history.state?.usr?.dayOpeningBackGuard === true)
     await settle()
     const savesBeforeKey = puts().length
     await page.goBack()
-    await expectHeading('오늘 이 일에 몇 분 쓸까요?')
-    assert.equal((await card().locator('.day-opening__taskline b').textContent()).trim(), title, '뒤로 키도 마지막 일의 얼마나')
+    await expectHeading(WHEN)
+    assert.equal(await taskLine(), title, '뒤로 키도 마지막 일의 언제')
     assert.ok(page.url().endsWith('/app/day-opening'), `흐름 화면 주소 그대로(${page.url()})`)
-    assert.equal(await pressedChip(), other, '방금 저장한 분이 골라져 있다')
+    assert.equal(await pressedChip(), other, '방금 저장한 시각이 골라져 있다')
     await quiet(savesBeforeKey, puts, '뒤로 키만으로는 저장하지 않는다')
     await pressCta('확인')
-    if (await keep.count()) await keep.click()
     await pressCta('계속')
-    await expectHeading(fits)
+    await expectHeading(FITS)
   })
   await pressCta('계속')
-  await step('real-first', async () => {
-    await expectHeading('가장 먼저 손댈 일은 무엇인가요?')
+
+  // 마무리 직전에 다른 곳에서 채움 할 일의 칸에 약속이 생겼다: 409 SLOT_TAKEN이면 아무 일정도 남지 않고 그 일의 "언제"로 돌아간다.
+  let intruder = null
+  await step('real-slot-taken', async () => {
+    await expectHeading(FIRST)
     await card().locator('button.day-opening__opt', { hasText: '첫 번째 할 일' }).click()
+    const schedulesBefore = await schedulesOfDay(MAIN)
+    intruder = await seedMeeting(MAIN, '끼어든 약속', chosen.get(filler.title).local, 30)
+    const finishCount = finishes().length
     await pressCta('확인')
-    await expectHeading('오늘은 이거 해 봐요!')
-    const finish = await until(() => callsOf('POST', '/v2/day-openings/today/finish').at(-1), 'R4')
-    assert.equal(finish.status, 200)
+    const refused = await until(() => finishes().slice(finishCount).at(-1), 'R4 409')
+    assert.equal(refused.status, 409, JSON.stringify(refused.response))
+    assert.equal(refused.response.code, 'SLOT_TAKEN')
+    evidence.slotTaken = { request: refused.body, status: refused.status, response: refused.response }
+    sameKeys('409 SLOT_TAKEN', refused.response, KEYS.scheduleConflict)
+    for (const entry of refused.response.items) sameKeys('409 SLOT_TAKEN items[i]', entry, KEYS.scheduleConflictItem)
+    const latest = await readToday(MAIN)
+    const fillerItem = latest.opening.items.find((entry) => entry.taskId === filler.id)
+    assert.deepEqual(refused.response.items.map((entry) => entry.itemId), [fillerItem.id], '칸을 빼앗긴 항목만')
+    assert.equal(latest.opening.finishedAt, null, '마치지 않았다')
+    assert.equal(refused.response.latestVersion, latest.opening.version)
+    // 한 트랜잭션: 다른 할 일(A)의 일정도 만들지 않았다. 바뀐 것은 끼어든 약속 하나뿐이다.
+    const afterIds = (await schedulesOfDay(MAIN)).map((entry) => entry.id)
+    assert.deepEqual(afterIds, [...schedulesBefore.map((entry) => entry.id), intruder.id])
+    await expectHeading(WHEN)
+    assert.equal(await taskLine(), filler.title, '칸을 빼앗긴 일의 언제')
+    await page.getByText(refused.response.message, { exact: false }).first().waitFor()
+    assert.equal(await card().locator('.day-opening__opt--chip[aria-pressed="true"]').count(), 0, '시각이 비어 있다')
+    const labels = await whenLabels()
+    assertOptionsFit(labels, latest, chosen.get(filler.title).minutes)
+    assert.ok(!labels.includes(chosen.get(filler.title).label), '빼앗긴 시각은 보기에 없다')
+  }, { errors: [/status of 409/, /API Error.*409/, /status: 409/] })
+  await step('real-slot-retry', async () => {
+    const title = await answerRemaining(({ labels, pressed }) => pressed ?? labels[0])
+    if (title === FITS) await pressCta('계속')
+    await expectHeading(FIRST)
+    if ((await card().locator('button.day-opening__opt[aria-pressed="true"]').count()) === 0)
+      await card().locator('button.day-opening__opt', { hasText: '첫 번째 할 일' }).click()
+    await pressCta('확인')
+    await expectHeading(FINISH)
+    const finish = await until(() => finishes().find((entry) => entry.status === 200), 'R4 200')
+    assert.deepEqual(finishes().map((entry) => entry.status), [409, 200], '다시 마쳤다')
     assert.equal(finish.response.streak.current, 1)
+  })
+  let createdIds = null
+  await step('real-first', async () => {
+    const finish = finishes().at(-1)
+    // R4 본문: 미루지 않은 NEW 할 일의 version만
+    assert.deepEqual([...finish.body.taskVersions].sort((a, b) => a.taskId - b.taskId),
+      [filler, personalA].map((task) => ({ taskId: task.id, expectedVersion: r1.candidates.find((c) => c.taskId === task.id)?.taskVersion ?? task.version ?? 0 })).sort((a, b) => a.taskId - b.taskId))
     await page.locator('.day-opening__streak .day-opening-streak__n').filter({ hasText: /^1$/ }).waitFor()
     const latest = await readToday(MAIN)
-    assert.equal(latest.opening.firstTaskId, 1)
-    // 오늘 계획 판: 서버에 다시 묻지 않고 흐름의 답에서 채운 값이 저장된 하루 열기와 맞는다.
+    assert.ok(latest.opening.finishedAt)
+    assert.equal(latest.opening.firstScheduleId, 1)
+    assert.equal(latest.opening.firstTaskId, null)
+    // R1: 할 일 항목마다 마무리가 만든 일정(CREATED)이 고른 시각·분으로 붙었고, 오늘 일정은 원래 있던 것(EXISTING)이다.
+    for (const name of TASK_ORDER) {
+      const item = latest.opening.items.find((entry) => entry.taskTitle === name)
+      assert.ok(Number.isInteger(item.scheduleId), `${name}: scheduleId`)
+      assert.deepEqual([item.scheduleOrigin, item.scheduleState, seoulLocal(item.plannedStart), item.plannedMinutes],
+        ['CREATED', 'NOT_STARTED', chosen.get(name).local, chosen.get(name).minutes], name)
+      // 일정 API: 그 시각에 그 할 일의 일정이 있다.
+      const schedule = await readSchedule(MAIN, item.scheduleId)
+      assert.deepEqual([schedule.taskId, schedule.date.dateTime, durationMinutes(schedule.plannedDuration), schedule.state],
+        [item.taskId, chosen.get(name).local, chosen.get(name).minutes, 'NOT_STARTED'], `${name}의 일정`)
+    }
+    for (const [name, id] of [['첫 번째 할 일', 1], ['두 번째 할 일', 2]]) {
+      const item = latest.opening.items.find((entry) => entry.taskTitle === name)
+      assert.deepEqual([item.scheduleId, item.scheduleOrigin], [id, 'EXISTING'], name)
+    }
+    evidence.firstFinish = { request: finish.body, status: finish.status, response: finish.response,
+      items: latest.opening.items.map(({ id, taskId, taskTitle, scheduleId, plannedStart, plannedMinutes, scheduleOrigin, scheduleState }) => ({ id, taskId, taskTitle, scheduleId, plannedStart, plannedMinutes, scheduleOrigin, scheduleState })) }
+    createdIds = TASK_ORDER.map((name) => latest.opening.items.find((entry) => entry.taskTitle === name).scheduleId)
+    const day = await schedulesOfDay(MAIN)
+    for (const id of createdIds) assert.ok(day.some((entry) => entry.id === id), '그날 일정 목록에 있다')
+    assert.equal(day.filter((entry) => entry.taskId === filler.id || entry.taskId === personalA.id).length, 2, '할 일마다 일정 하나')
+    // 오늘 계획 판: 서버에 다시 묻지 않고 흐름의 답에서 채운 값이 저장된 하루 열기와 맞는다(시각 순, 모든 줄에 시각).
     const kept = latest.opening.items.filter((item) => !item.deferred)
-    const panel = page.locator('.day-opening-panel')
-    await panel.waitFor()
-    assert.equal(await page.locator('.day-opening-panel__row').count(), kept.length, '판의 줄 수 = 미루지 않은 일')
-    assert.equal((await page.locator('.day-opening-panel__row .day-opening-panel__title').first().textContent()).trim(), '첫 번째 할 일', '첫 순서가 맨 위')
-    const sum = kept.reduce((total, item) => total + (item.plannedMinutes ?? 0), 0)
-    assert.ok((await page.locator('.day-opening-panel__head h2').textContent()).includes(minutesText(sum)), `판의 합계 ${minutesText(sum)}`)
+    await page.locator('.day-opening-panel').waitFor()
+    const shape = await panelShape()
+    assert.equal(shape.some((entry) => entry.group), false, '시각 없는 줄이 없다')
+    const expectedRows = kept.map((item) => [seoulLocal(item.plannedStart).slice(11, 16), item.taskTitle]).sort((a, b) => (a[0] < b[0] ? -1 : 1))
+    assert.deepEqual(shape.map(({ time, title }) => [time, title]), expectedRows, '판의 줄 = 고른 일, 시각 순')
+    const sumText = await page.locator('.day-opening-panel__sum').textContent()
+    assert.ok(sumText.includes(`${kept.length}개 · ${minutesText(plannedTotal(latest.opening))}`), `판의 합계 ${minutesText(plannedTotal(latest.opening))}: ${sumText}`)
     await page.locator('.day-opening-panel.is-final').waitFor()
     await page.locator('.day-opening-panel__pin').waitFor({ state: 'attached' })
+    assert.equal(await button(page, '하루 계획에 배치하기').count(), 0, '하루 계획 넘기기 단추는 없다')
     if (viewportName === 'mobile') {
       assert.equal(await page.locator('.day-opening-panel__toggle').getAttribute('aria-expanded'), 'true', '폰은 마무리에서 판을 펼친다')
     }
   })
 
-  // 4. real-start-first -------------------------------------------------------------------------------------
+  // 5. real-start-first -------------------------------------------------------------------------------------
   await step('real-start-first', async () => {
     await pressCta('첫 일 시작하기')
     await page.waitForURL(/\/app\/today$/)
     await page.locator('.mini-player').first().waitFor()
     await page.locator('.mini-player').getByText('첫 번째 할 일').first().waitFor()
-    const schedule = await direct(MAIN, 'GET', '/v2/schedules/1')
-    assert.equal(schedule.json.state, 'IN_PROGRESS', '09:20 NOT_STARTED였던 일정이 진행 중이 된다')
+    const schedule = await readSchedule(MAIN, 1)
+    assert.equal(schedule.state, 'IN_PROGRESS', '09:20 NOT_STARTED였던 일정이 진행 중이 된다')
   }, { dark: false })
 
-  let plannedA = null
-  // 5. real-plan --------------------------------------------------------------------------------------------
-  await step('real-plan', async () => {
+  // 6. real-reopen-move: 다시 정하기에서 A의 시각을 바꿔 다시 마치면 하루 열기가 만든 그 일정이 옮겨진다 -------------------------
+  await step('real-reopen-move', async () => {
     await todayCard().getByRole('button', { name: '다시 보기', exact: true }).click()
     await page.waitForURL(/\/app\/day-opening$/)
-    await expectHeading('오늘은 이거 해 봐요!')
+    await expectHeading(FINISH)
     assert.equal(await page.locator('.day-opening__confetti').count(), 0, '축하 없이')
     await page.locator('.day-opening-panel__pin.is-placed').waitFor({ state: 'attached' })
     assert.equal(await page.locator('.day-opening').getAttribute('data-finale'), null, '마무리 연출 없음')
-    await button(page, '하루 계획에 배치하기').click()
-    await page.waitForURL(/\/app\/plan\?taskIds=\d+(,\d+)*&minutes=\d+(,\d+)*$/)
-    const params = new URL(page.url()).searchParams
-    const ids = params.get('taskIds').split(',').map(Number)
-    const minutes = params.get('minutes').split(',').map(Number)
-    const saved = (await readToday(MAIN)).opening.items.filter((item) => !item.deferred && item.plannedMinutes)
-    assert.deepEqual([...ids].sort((a, b) => a - b), saved.map((item) => item.taskId).sort((a, b) => a - b), '미룬 것·분 없는 것을 뺀 고른 일')
-    ids.forEach((id, index) => assert.equal(minutes[index], saved.find((item) => item.taskId === id).plannedMinutes))
-    await page.getByText(`하루 열기에서 고른 ${ids.length}개만 오늘 몫 시간으로 보여 줘요.`).waitFor()
-    const plan = await until(() => native.filter((entry) => entry.method === 'GET' && entry.path === '/v2/plans').at(-1), 'GET /v2/plans')
-    const query = new URLSearchParams(plan.search)
-    assert.equal(query.get('taskIds'), params.get('taskIds'))
-    assert.equal(query.get('minutes'), params.get('minutes'))
-    assert.equal(query.get('zoneId'), info.zoneId)
-    assert.equal(query.has('spaceId') || query.has('projectId'), false, '스페이스·프로젝트를 싣지 않는다')
-    assert.equal(plan.status, 200)
-    await page.locator('.plan-page__apply').waitFor()
-    // 일정이 있는 셋은 블록이 아니다. 일정이 없는 개인 할 일 A만 그 분 길이로 있다(`real-back`이 바꾼 경우 그 저장된 분).
-    plannedA = saved.find((item) => item.taskId === personalA.id).plannedMinutes
-    assert.deepEqual(plan.response.blocks.map((block) => block.taskId), [personalA.id])
-    assert.equal(durationMinutes(plan.response.blocks[0].duration), plannedA)
-  })
-  await step('real-plan-apply', async () => {
-    await page.locator('.plan-page__apply').click()
-    const applied = await until(() => callsOf('POST', '/v2/plans/apply').at(-1), 'apply')
-    assert.equal(applied.status, 201, '실제 서버는 새 일정을 만들어 201을 준다')
-    assert.equal(applied.body.blocks.find((block) => block.taskId === personalA.id).plannedMinutes, plannedA)
-    const made = applied.response.schedules[0]
-    const read = await direct(MAIN, 'GET', `/v2/schedules/${made.id}`)
-    assert.equal(durationMinutes(read.json.plannedDuration), plannedA, '새 일정의 계획 길이')
-  })
-  await step('real-plan-all', async () => {
-    await button(page, '모든 작업 보기').click()
-    await page.waitForFunction(() => !window.location.search.includes('taskIds'))
-    await page.locator('.plan-page__focus').waitFor({ state: 'detached' })
-  })
-
-  // 6. real-today-share -------------------------------------------------------------------------------------
-  await step('real-today-share', async () => {
-    await page.goto(frontend + '/app/today', { waitUntil: 'domcontentloaded' })
-    await todayCard().getByRole('heading', { name: '오늘의 다짐' }).waitFor()
-    const row = todayCard().locator('.day-opening-card__rows li', { hasText: personalA.title })
-    await row.getByRole('button', { name: '오늘 몫 끝냈어요' }).click()
-    const item = (await readToday(MAIN)).opening.items.find((entry) => entry.taskId === personalA.id)
-    await sheet().getByRole('heading', { name: '오늘 다짐을 확인해요' }).waitFor()
-    await sheet().getByText(item.doneCondition ? `아침에 정한 조건: ${item.doneCondition}` : '오늘 아침에 고른 일이에요', { exact: false }).waitFor()
-    await sheet().getByRole('button', { name: '일부만', exact: true }).click()
-    const put = await until(() => callsOf('PUT', `/v2/day-openings/items/${item.id}/outcome`).at(-1), 'R5 TODAY_SHARE')
-    assert.deepEqual(put.body, { outcome: 'PARTLY', via: 'TODAY_SHARE' })
-    assert.equal(put.status, 204)
-    await page.getByText('결과를 남겼어요.').first().waitFor()
-    await row.locator('.day-opening-card__outcome--partly').waitFor()
-    assert.equal((await row.locator('.day-opening-card__outcome').textContent()).trim(), '일부만')
+    assert.equal(await button(page, '하루 계획에 배치하기').count(), 0)
+    const before = await readToday(MAIN)
+    const schedulesBefore = await schedulesOfDay(MAIN)
+    const itemA = before.opening.items.find((entry) => entry.taskId === personalA.id)
+    const fillerBefore = await readSchedule(MAIN, createdIds[0])
+    await button(page, '다시 정하기').click()
+    await expectHeading('오늘은 어떤 일을 할까요?')
+    const reopened = await until(() => callsOf('POST', '/v2/day-openings/today/reopen').at(-1), 'R4b')
+    assert.equal(reopened.status, 200)
+    assert.deepEqual(reopened.response, { version: before.opening.version + 1 })
+    const pressed = await card().locator('.day-opening__opt[aria-pressed="true"] b').allTextContents()
+    assert.deepEqual([...pressed].sort(), before.opening.items.map((item) => item.taskTitle).sort(), '저장된 답이 모두 고른 채')
+    await pressCta(`${pressed.length}개로 시작`)
+    asked.length = 0
+    const original = chosen.get(personalA.title).label
+    let moved = null
+    const title = await answerRemaining(({ title: name, labels, pressed: now }) => {
+      if (name !== personalA.title) return null
+      // 내가 잡았던 칸이 보기에 다시 있고 골라져 있다. 다른 보기로 바꾼다.
+      assert.equal(now && clockOfLabel(now), seoulLocal(itemA.plannedStart).slice(11, 16), 'A의 저장된 시각이 골라져 있다')
+      moved = labels.find((label) => label !== original)
+      return moved
+    })
+    assert.ok(moved, 'A의 시각을 바꿨다')
+    assert.ok(asked.some(([name, question]) => name === personalA.title && question === WHEN), '다시 정하기에서 A의 언제를 묻는다')
+    assert.ok(!asked.some(([name, question]) => name === '첫 번째 할 일' && (question === TIME || question === WHEN)), '시작한 일정은 시각을 묻지 않는다')
+    if (title === FITS) await pressCta('계속')
+    await expectHeading(FIRST)
+    if ((await card().locator('button.day-opening__opt[aria-pressed="true"]').count()) === 0)
+      await card().locator('button.day-opening__opt', { hasText: '첫 번째 할 일' }).click()
+    const finishCount = finishes().length
+    await pressCta('확인')
+    await expectHeading(FINISH)
+    const finish = await until(() => finishes().slice(finishCount).at(-1), '다시 마침')
+    assert.equal(finish.status, 200, JSON.stringify(finish.response))
+    // 서버 기록: 같은 일정, CREATED 그대로, 새 시각.
+    const after = await readToday(MAIN)
+    const movedA = after.opening.items.find((entry) => entry.taskId === personalA.id)
+    assert.deepEqual([movedA.scheduleId, movedA.scheduleOrigin, seoulLocal(movedA.plannedStart)], [itemA.scheduleId, 'CREATED', chosen.get(personalA.title).local])
+    assert.notEqual(seoulLocal(movedA.plannedStart), seoulLocal(itemA.plannedStart), '시각이 바뀌었다')
+    // 일정 API: 그 일정이 새 시각으로 옮겨졌고, 새로 만들거나 지운 일정은 없다. 바꾸지 않은 채움 할 일의 일정은 그대로다.
+    const schedule = await readSchedule(MAIN, itemA.scheduleId)
+    assert.deepEqual([schedule.date.dateTime, durationMinutes(schedule.plannedDuration)], [chosen.get(personalA.title).local, itemA.plannedMinutes])
+    assert.deepEqual((await schedulesOfDay(MAIN)).map((entry) => entry.id), schedulesBefore.map((entry) => entry.id), '일정 수는 그대로')
+    const fillerAfter = await readSchedule(MAIN, createdIds[0])
+    assert.deepEqual([fillerAfter.date.dateTime, fillerAfter.plannedDuration, fillerAfter.updatedAt], [fillerBefore.date.dateTime, fillerBefore.plannedDuration, fillerBefore.updatedAt], '보인 값 그대로 다시 저장한 일정은 건드리지 않는다')
+    evidence.reopenMove = { request: finish.body, status: finish.status, before: { plannedStart: itemA.plannedStart, schedule: schedulesBefore.find((entry) => entry.id === itemA.scheduleId) },
+      after: { plannedStart: movedA.plannedStart, scheduleOrigin: movedA.scheduleOrigin, schedule: { id: schedule.id, date: schedule.date, plannedDuration: schedule.plannedDuration, state: schedule.state } } }
+    // 판에 새 시각
+    const row = (await panelShape()).find((entry) => entry.title === personalA.title)
+    assert.equal(row.time, chosen.get(personalA.title).local.slice(11, 16))
   })
 
   // 7. real-complete ---------------------------------------------------------------------------------------
@@ -707,6 +1057,8 @@ try {
   }
   const taskCard = (title) => page.locator('.today-workspace__tasks .workspace-task', { hasText: title }).first()
   await step('real-complete', async () => {
+    await page.goto(frontend + '/app/today', { waitUntil: 'domcontentloaded' })
+    await todayCard().getByRole('heading', { name: '오늘의 다짐' }).waitFor()
     const items = (await readToday(MAIN)).opening.items
     const firstItem = items.find((item) => item.taskId === 1)
     const laterItem = items.find((item) => item.taskId === 2)
@@ -731,18 +1083,56 @@ try {
     await noSheet('고르지 않은 할 일은 묻지 않는다')
     assert.equal(outcomes().length, before)
   })
+  // 하루 열기가 만든 일정(A)을 일정 카드에서 완료하면 완료 확인 시트가 그 다짐을 묻는다.
+  await step('real-complete-created', async () => {
+    const item = (await readToday(MAIN)).opening.items.find((entry) => entry.taskId === personalA.id)
+    const scheduleCard = page.locator('.schedule-card', { hasText: personalA.title }).first()
+    await scheduleCard.getByRole('button', { name: '즉시 완료' }).click()
+    await sheet().getByRole('heading', { name: '오늘 다짐을 확인해요' }).waitFor()
+    assert.equal((await sheet().locator('.day-opening-sheet__task b').textContent()).trim(), personalA.title)
+    await sheet().getByText(`아침에 정한 조건: ${item.doneCondition}`, { exact: false }).waitFor()
+    const before = outcomes().length
+    await sheet().getByRole('button', { name: '못 했어요', exact: true }).click()
+    const put = await until(() => outcomes().slice(before).at(-1), 'R5 COMPLETION(만든 일정)')
+    assert.equal(put.path, `/v2/day-openings/items/${item.id}/outcome`)
+    assert.deepEqual(put.body, { outcome: 'NOT_MET', via: 'COMPLETION' })
+    assert.equal(put.status, 204)
+    await page.getByText('결과를 남겼어요.').first().waitFor()
+    await sheet().waitFor({ state: 'detached' })
+    assert.equal((await readSchedule(MAIN, item.scheduleId)).state, 'COMPLETED', '그 일정이 완료됐다')
+    const saved = (await readToday(MAIN)).opening.items.find((entry) => entry.id === item.id)
+    assert.deepEqual([saved.outcome, saved.outcomeVia, saved.scheduleState], ['NOT_MET', 'COMPLETION', 'COMPLETED'])
+    const row = todayCard().locator('.day-opening-card__rows li', { hasText: personalA.title })
+    await row.locator('.day-opening-card__outcome--not_met').waitFor()
+  })
 
-  // 8. real-redecide-kept -----------------------------------------------------------------------------------
+  // 8. real-today-share -------------------------------------------------------------------------------------
+  await step('real-today-share', async () => {
+    const row = todayCard().locator('.day-opening-card__rows li', { hasText: '두 번째 할 일' })
+    await row.getByRole('button', { name: '오늘 몫 끝냈어요' }).click()
+    const item = (await readToday(MAIN)).opening.items.find((entry) => entry.taskId === 2)
+    await sheet().getByRole('heading', { name: '오늘 다짐을 확인해요' }).waitFor()
+    await sheet().getByText(item.doneCondition ? `아침에 정한 조건: ${item.doneCondition}` : '오늘 아침에 고른 일이에요', { exact: false }).waitFor()
+    await sheet().getByRole('button', { name: '일부만', exact: true }).click()
+    const put = await until(() => callsOf('PUT', `/v2/day-openings/items/${item.id}/outcome`).at(-1), 'R5 TODAY_SHARE')
+    assert.deepEqual(put.body, { outcome: 'PARTLY', via: 'TODAY_SHARE' })
+    assert.equal(put.status, 204)
+    await page.getByText('결과를 남겼어요.').first().waitFor()
+    await row.locator('.day-opening-card__outcome--partly').waitFor()
+    assert.equal((await row.locator('.day-opening-card__outcome').textContent()).trim(), '일부만')
+  })
+
+  // 9. real-redecide-kept -----------------------------------------------------------------------------------
   const settleThrough = async () => {
     // 한 단계: 입력이 비어 있으면 쓰고, 확인 → 계속
     const free = card().locator('input.day-opening__free')
-    if ((await free.count()) && !(await free.inputValue())) await free.fill('다시 정한 답')
+    if ((await free.count()) && !(await free.inputValue()) && (await pressedCount()) === 0) await free.fill('다시 정한 답')
     await pressCta('확인')
     await pressCta('계속')
   }
   await step('real-redecide-kept', async () => {
     await todayCard().getByRole('button', { name: '다시 보기', exact: true }).click()
-    await expectHeading('오늘은 이거 해 봐요!')
+    await expectHeading(FINISH)
     const version = (await readToday(MAIN)).opening.version
     await button(page, '다시 정하기').click()
     await expectHeading('오늘은 어떤 일을 할까요?')
@@ -751,18 +1141,18 @@ try {
     assert.deepEqual(reopened.response, { version: version + 1 })
     const saved = (await readToday(MAIN)).opening.items
     const pressed = await card().locator('.day-opening__opt[aria-pressed="true"] b').allTextContents()
-    assert.deepEqual([...pressed].sort(), saved.map((item) => item.taskTitle).sort(), '저장된 답이 모두 고른 채(완료한 할 일도)')
-    assert.ok(pressed.includes('첫 번째 할 일') && pressed.includes('두 번째 할 일'), '완료한 할 일이 남아 있다')
+    assert.deepEqual([...pressed].sort(), saved.map((item) => item.taskTitle).sort(), '저장된 답이 모두 고른 채(완료한 할 일·일정도)')
+    assert.ok(pressed.includes('첫 번째 할 일') && pressed.includes('두 번째 할 일') && pressed.includes(personalA.title), '완료한 것이 남아 있다')
     const before = puts().length
     await pressCta(`${pressed.length}개로 시작`)
     const put = await until(() => puts()[before], '다시 정한 뒤 PUT')
     assert.equal(put.status, 200, '완료한 할 일이 있어도 TASK_NOT_PICKABLE이 아니다')
   })
 
-  // 9. real-day-finished ------------------------------------------------------------------------------------
+  // 10. real-day-finished ------------------------------------------------------------------------------------
   await step('real-day-finished', async () => {
     const current = (await readToday(MAIN)).opening
-    const finished = await direct(MAIN, 'POST', '/v2/day-openings/today/finish', { date, expectedVersion: current.version })
+    const finished = await direct(MAIN, 'POST', '/v2/day-openings/today/finish', { date, expectedVersion: current.version, taskVersions: [] })
     assert.equal(finished.status, 200, JSON.stringify(finished.json))
     const before = puts().length
     const message = '오늘의 하루 열기는 이미 마쳤어요. 다시 정하기를 누른 뒤 고쳐 주세요.'
@@ -772,12 +1162,12 @@ try {
     sameKeys('409 DAY_FINISHED', refused.response, KEYS.conflict)
     assert.equal(refused.response.message, message)
     await page.getByText(message, { exact: true }).first().waitFor()
-    await expectHeading('오늘은 이거 해 봐요!')
+    await expectHeading(FINISH)
     await quiet(before + 1, () => puts().slice(0), '그 뒤 PUT이 더 가지 않는다')
     assert.equal(await toastCount(message), 1, '토스트는 한 번')
   }, { errors: [/status of 409/, /API Error.*409/, /status: 409/] })
 
-  // 10. real-review ------------------------------------------------------------------------------------------
+  // 11. real-review ------------------------------------------------------------------------------------------
   await step('real-review', async () => {
     await button(page, '그만하기').click()
     await page.waitForURL(/\/app\/today$/)
@@ -813,7 +1203,7 @@ try {
     assert.equal(await page.locator('[aria-busy="true"], [role="alert"]').evaluateAll((nodes) => nodes.filter((node) => !node.closest('.weekly-review')).length), 0)
   })
 
-  // 11. real-contract ---------------------------------------------------------------------------------------
+  // 12. real-contract ---------------------------------------------------------------------------------------
   failure.step = 'real-contract'
   const base = '/v2/day-openings'
   const dayOpeningCalls = native.filter((entry) => entry.path === base || entry.path.startsWith(base + '/'))
@@ -835,6 +1225,12 @@ try {
       sameKeys(label, body, KEYS.r3)
       for (const item of body.items) sameKeys(`${label} items[i]`, item, KEYS.r3item)
     } else if (entry.method === 'POST' && entry.path === `${base}/today/finish`) {
+      if (entry.status === 409) {
+        // ADR-0039 §4: 일정을 만들지 못한 마무리의 409 본문
+        sameKeys(label, body, KEYS.scheduleConflict)
+        for (const item of body.items) sameKeys(`${label} items[i]`, item, KEYS.scheduleConflictItem)
+        continue
+      }
       assert.equal(entry.status, 200)
       sameKeys(label, body, KEYS.finish)
       sameKeys(`${label} streak`, body.streak, KEYS.streak)
@@ -843,24 +1239,33 @@ try {
     else assert.fail(`${label}: 하네스가 모르는 하루 열기 요청`)
   }
   for (const label of ['GET /v2/day-openings/today 200', 'PUT /v2/day-openings/today 200', 'PUT /v2/day-openings/today 400', 'PUT /v2/day-openings/today 409',
-    'POST /v2/day-openings/today/suggestions 200', 'POST /v2/day-openings/today/finish 200', 'POST /v2/day-openings/today/reopen 200', 'PUT /v2/day-openings/items/{id}/outcome 204'])
+    'POST /v2/day-openings/today/suggestions 200', 'POST /v2/day-openings/today/finish 200', 'POST /v2/day-openings/today/finish 409', 'POST /v2/day-openings/today/reopen 200', 'PUT /v2/day-openings/items/{id}/outcome 204'])
     assert.ok(seen.has(label), `화면이 부른 요청에 ${label}이 있어야 한다`)
   const range = await direct(MAIN, 'GET', base, undefined, { from: date, to: date })
   assert.equal(range.status, 200)
   sameKeys('R6', range.json, KEYS.range)
   assert.equal(range.json.openings.length, 1)
   for (const opening of range.json.openings) checkOpening('R6', opening)
-  const outdated = await direct(MAIN, 'PUT', `${base}/consent`, { disclosureVersion: '0' })
+  const r6 = range.json.openings[0]
+  assert.equal(r6.firstScheduleId, 1, 'R6에 첫 일정')
+  for (const item of r6.items) assert.ok(Number.isInteger(item.scheduleId) && item.plannedStart, `R6 항목에 scheduleId·plannedStart(${item.taskTitle})`)
+  // 9802의 회의 항목: 할 일 없는 일정 항목도 R6에 그대로
+  const autoRange = await direct(AUTO, 'GET', base, undefined, { from: date, to: date })
+  assert.equal(autoRange.status, 200)
+  for (const opening of autoRange.json.openings) checkOpening('R6 9802', opening)
+  assert.deepEqual(autoRange.json.openings[0].items.map((item) => [item.taskId, item.scheduleId]), [[null, autoMeeting.id]])
+  // 안내 버전은 "2"다(ADR-0039 §5). "1"에 동의하려 하면 CONSENT_OUTDATED.
+  const outdated = await direct(MAIN, 'PUT', `${base}/consent`, { disclosureVersion: '1' })
   assert.equal(outdated.status, 409)
   assert.equal(outdated.json.code, 'CONSENT_OUTDATED')
   sameKeys('409 CONSENT_OUTDATED', outdated.json, KEYS.outdated)
-  assert.equal(outdated.json.currentVersion, '1')
+  assert.equal(outdated.json.currentVersion, '2')
   counters.n += 1
   console.log(`ok ${viewportName} real-contract`)
 
   const stray = fallbacks.filter((entry) => /\s\/v2\/(day-openings|plans)(\/|$)/.test(entry))
   await writeFile(path.join(runtime, 'report.json'), JSON.stringify({
-    viewport: viewportName, steps: counters.n, fallbacks: [...new Set(fallbacks)], escaped, requests: seen.size,
+    viewport: viewportName, steps: counters.n, evidence, fallbacks: [...new Set(fallbacks)], escaped, requests: seen.size,
     native: native.map(({ method, path: requestPath, search, status }) => `${method} ${requestPath}${search} ${status}`),
   }, null, 2))
   assert.deepEqual(stray, [], '하루 열기·하루 계획 요청이 fallback으로 떨어졌다')

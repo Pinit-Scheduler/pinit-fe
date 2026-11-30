@@ -25,7 +25,7 @@ const RowAction = ({ row }: { row: CommitmentRow }) => {
       <button
         type="button"
         className="workspace-button day-opening-card__share"
-        onClick={() => requestCompletionCheck({ taskId: row.taskId, via: 'TODAY_SHARE' })}
+        onClick={() => requestCompletionCheck({ taskId: row.taskId, scheduleId: row.scheduleId, via: 'TODAY_SHARE' })}
       >
         {LABELS.todayCard.share}
       </button>
@@ -34,7 +34,11 @@ const RowAction = ({ row }: { row: CommitmentRow }) => {
     return <span className={`day-opening-card__outcome day-opening-card__outcome--${row.outcome.toLowerCase()}`}>{OUTCOME_LABELS[row.outcome]}</span>
   return (
     <span className="day-opening-card__unavailable">
-      {row.taskState === 'NOT_ASSIGNED' ? LABELS.todayCard.notAssigned : LABELS.todayCard.trashed}
+      {row.taskId === null
+        ? LABELS.todayCard.goneSchedule
+        : row.taskState === 'NOT_ASSIGNED'
+          ? LABELS.todayCard.notAssigned
+          : LABELS.todayCard.trashed}
     </span>
   )
 }
@@ -85,7 +89,7 @@ export default function DayOpeningTodayCard() {
     )
   }
 
-  const state = cardState(data)
+  const state = cardState(data, data.zoneId)
   const streak = state.streak > 0 ? <StreakPill className="day-opening-card__streak" count={state.streak} label={streakBadge(state.streak)} /> : null
 
   if (state.kind !== 'commitments') {
@@ -121,7 +125,10 @@ export default function DayOpeningTodayCard() {
         {state.rows.map((row) => (
           <li key={row.itemId} className={row.action === 'unavailable' ? 'is-unavailable' : undefined}>
             <div className="day-opening-card__text">
-              <b>{row.title}</b>
+              <b>
+                {row.time && <span className="day-opening-card__time">{row.time}</span>}
+                {row.title}
+              </b>
               {row.doneCondition && <span>{LABELS.finish.donePrefix + row.doneCondition}</span>}
             </div>
             {row.plannedMinutes !== null && <span className="day-opening-card__minutes">{formatMinutes(row.plannedMinutes)}</span>}

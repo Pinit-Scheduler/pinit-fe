@@ -1,7 +1,7 @@
 import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
-import { mockTasks } from './db'
+import { mockSchedules, mockTasks, nextScheduleId, nextTaskId } from './db'
 
 dayjs.extend(utc)
 dayjs.extend(timezone)
@@ -10,9 +10,19 @@ dayjs.extend(timezone)
 
 export type MockOutcome = 'NONE' | 'MET' | 'PARTLY' | 'NOT_MET'
 
+export type MockScheduleOrigin = 'EXISTING' | 'CREATED' | 'MOVED'
+
 export type MockItem = {
   id: number
-  taskId: number
+  /** 할 일 없는 일정 항목이면 null. */
+  taskId: number | null
+  /** 가리키는 일정. 마무리가 일정을 붙이기 전의 할 일 항목은 null. */
+  scheduleId: number | null
+  /** 정한 시작(epoch ms). 새로 만들거나 옮길 일정에 쓴다. 원래 있던 일정의 항목은 null. */
+  plannedStart: number | null
+  scheduleOrigin: MockScheduleOrigin | null
+  /** 다시 정하기에서 사람이 뺀 항목의 표시. 보이지 않고 다음 마무리가 정리한다. */
+  dropped: boolean
   position: number
   taskTitle: string
   impact: string | null
@@ -38,6 +48,7 @@ export type MockOpening = {
   startedAt: string
   finishedAt: string | null
   firstTaskId: number | null
+  firstScheduleId: number | null
   version: number
   items: MockItem[]
 }
@@ -54,7 +65,15 @@ export type WeeklyCommitmentsLike = {
   plannedMinutes: number
   actualMinutes: number
   actualUnknown: number
-  misses: { date: string; taskId: number; taskTitle: string; outcome: 'PARTLY' | 'NOT_MET'; doneCondition: string | null }[]
+  misses: {
+    date: string
+    taskId: number | null
+    scheduleId: number | null
+    plannedStart: string | null
+    taskTitle: string
+    outcome: 'PARTLY' | 'NOT_MET'
+    doneCondition: string | null
+  }[]
 }
 
 /** 회원 시간대(mock 회원은 모두 서울). */
@@ -82,7 +101,58 @@ export const shiftDate = (date: string, days: number) => dayjs(date).add(days, '
 export const ensureDayOpeningFixture = () => {
   if (seeded) return
   seeded = true
-  seedDayOpeningFixture(todayIn(DAY_OPENING_ZONE_ID))
+  const today = todayIn(DAY_OPENING_ZONE_ID)
+  seedScheduleFixture(today)
+  seedDayOpeningFixture(today)
+}
+
+/**
+ * 일정 기준 후보(ADR-0039)를 확인할 할 일·일정. 하루 열기를 처음 쓸 때 한 번 더한다(다른 화면의 mock 데이터 번호와 배치를 건드리지 않는다).
+ * - 할 일 없는 오늘 회의 10:00-10:30
+ * - 어제 시작 전 일정이 붙은 할 일(오늘로 옮길 `MOVE` 후보)
+ * 오늘 일정이 붙은 할 일과 일정 없는 할 일은 기본 mock 데이터에 이미 있다.
+ */
+const seedScheduleFixture = (today: string) => {
+  const carryTask = nextTaskId()
+  mockTasks.push({
+    id: carryTask,
+    ownerId: 1,
+    title: '디자인 시안 정리',
+    description: '어제 못 끝낸 시안 세 장 정리',
+    dueDate: { date: shiftDate(today, -1), zoneId: DAY_OPENING_ZONE_ID, offset: '+09:00' },
+    importance: 7,
+    difficulty: 2,
+    expectedDuration: 'PT30M',
+    isCompleted: false,
+    completed: false,
+    inboundDependencyCount: 0,
+  })
+  const at = (date: string, time: string) => ({ dateTime: `${date}T${time}`, zoneId: DAY_OPENING_ZONE_ID })
+  mockSchedules.push(
+    {
+      id: nextScheduleId(),
+      ownerId: 1,
+      title: '주간 팀 회의',
+      description: '이번 주 우선순위 공유',
+      date: at(today, '10:00:00'),
+      scheduleType: 'ADMIN_TASK',
+      state: 'NOT_STARTED',
+      duration: 'PT0S',
+      plannedDuration: 'PT30M',
+    },
+    {
+      id: nextScheduleId(),
+      ownerId: 1,
+      title: '디자인 시안 정리',
+      description: '시안 세 장',
+      date: at(shiftDate(today, -1), '15:00:00'),
+      scheduleType: 'QUICK_TASK',
+      state: 'NOT_STARTED',
+      taskId: carryTask,
+      duration: 'PT0S',
+      plannedDuration: 'PT30M',
+    },
+  )
 }
 
 export const openingOn = (memberId: number, date: string) =>
@@ -144,7 +214,7 @@ export const commitmentsFor = (memberId: number, weekStart: string): WeeklyCommi
     misses: [],
   }
   for (const day of days) {
-    for (const item of [...day.items].sort((a, b) => a.position - b.position)) {
+    for (const item of [...day.items].filter((i) => !i.dropped).sort((a, b) => a.position - b.position)) {
       if (item.deferred) {
         result.deferred += 1
         continue
@@ -164,6 +234,8 @@ export const commitmentsFor = (memberId: number, weekStart: string): WeeklyCommi
         result.misses.push({
           date: day.date,
           taskId: item.taskId,
+          scheduleId: item.scheduleId,
+          plannedStart: item.plannedStart === null ? null : new Date(item.plannedStart).toISOString(),
           taskTitle: item.taskTitle,
           outcome: item.outcome,
           doneCondition: item.doneCondition,
@@ -247,6 +319,10 @@ export const seedDayOpeningFixture = (today: string) => {
       return {
         id: nextItemId(),
         taskId: seed.taskId,
+        scheduleId: null,
+        plannedStart: null,
+        scheduleOrigin: null,
+        dropped: false,
         position,
         taskTitle: titleOf(seed.taskId),
         impact,
@@ -268,6 +344,7 @@ export const seedDayOpeningFixture = (today: string) => {
       startedAt: startedAt.toISOString(),
       finishedAt: startedAt.add(4, 'minute').toISOString(),
       firstTaskId: items.find((item) => !item.deferred)?.taskId ?? null,
+      firstScheduleId: null,
       version: 3,
       items,
     })

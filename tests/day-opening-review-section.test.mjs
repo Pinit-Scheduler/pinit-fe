@@ -32,6 +32,7 @@ const render = (state) => {
       '@shared/hooks/useRevalidatingQuery': { default: () => state },
       '@features/calibration/api/calibration': { fetchWeeklyReview: async () => ({}) },
       '../model/format': format,
+      '../model/today': modules('src/features/day-opening/model/today.ts'),
       '../model/labels': labels,
       './commitment-review.css': {},
     }),
@@ -51,4 +52,15 @@ test('다짐 회고는 commitments가 없거나 읽는 중이거나 실패하면
   const html = render({ data: { commitments } })
   assert.ok(html.includes('다짐 회고'))
   assert.ok(html.includes('하루를 연 날 3/7일'))
+})
+
+test('회고의_할_일_없는_항목', () => {
+  const misses = [
+    { date: '2026-11-24', taskId: null, scheduleId: 50, plannedStart: '2026-11-24T01:00:00Z', taskTitle: '주간 회의', outcome: 'PARTLY', doneCondition: null },
+    { date: '2026-11-24', taskId: 4, scheduleId: null, plannedStart: null, taskTitle: '보고서', outcome: 'NOT_MET', doneCondition: '3쪽' },
+  ]
+  const html = render({ data: { commitments: { ...commitments, misses } } })
+  assert.ok(html.includes('11/24 주간 회의'))
+  assert.ok(html.includes('11/24 보고서'))
+  assert.ok(!html.includes('조건: null'))
 })

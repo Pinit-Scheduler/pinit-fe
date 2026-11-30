@@ -6,7 +6,7 @@ import { formatFactor, formatMinutes } from './format'
  */
 
 /** 화면이 아는 AI 안내 버전. 서버 버전이 다르면 안내를 보이지 않는다. */
-export const DAY_OPENING_DISCLOSURE_VERSION = '1'
+export const DAY_OPENING_DISCLOSURE_VERSION = '2'
 export const CONFETTI_MS = 2400
 export const CONFETTI_PIECES = 110
 export const TIME_CHIPS = [30, 45, 60, 90, 120, 150] as const
@@ -51,6 +51,10 @@ export const LABELS = {
     searchPlaceholder: '할 일 이름으로 찾기',
     searchEmpty: '찾는 할 일이 없어요.',
     empty: '오늘 고를 할 일이 없어요. 다른 할 일을 찾아 더해 보세요.',
+    schedulesHeader: '오늘 일정',
+    tasksHeader: '할 일',
+    moveTag: '어제 일정 이어서',
+    full: '오늘은 8개까지 고를 수 있어요.',
   },
   consent: {
     accept: '동의하고 계속',
@@ -85,10 +89,18 @@ export const LABELS = {
     why: '왜',
     done: '끝',
     unset: '–',
+    untimed: '시간 정하기 전',
   },
   time: {
     kicker: '얼마나 걸리나요?',
     title: '오늘 이 일에 몇 분 쓸까요?',
+  },
+  when: {
+    kicker: '언제 하나요?',
+    title: '언제 할까요?',
+    empty: '오늘은 들어갈 칸이 없어요',
+    shrink: '얼마나를 줄이기',
+    defer: '내일로 미루기',
   },
   budget: {
     kicker: '오늘 가능한가요?',
@@ -103,6 +115,7 @@ export const LABELS = {
     deferTitle: '내일로 옮겼어요',
     keepTitle: '좋아요, 도전해 봐요',
     keepBody: '시간이 모자라면 하루 계획의 "오늘 남은 일정 다시 짜기"로 조정할 수 있어요.',
+    calendarStays: '달력에는 그대로 있어요',
   },
   first: {
     kicker: '마지막 문제',
@@ -114,7 +127,6 @@ export const LABELS = {
     donePrefix: '끝: ',
     deferredHeader: '내일로 미룬 일',
     startFirst: '첫 일 시작하기',
-    toPlan: '하루 계획에 배치하기',
     reopen: '다시 정하기',
     startFirstFailed: '첫 일을 시작하지 못했어요.',
   },
@@ -139,6 +151,7 @@ export const LABELS = {
     notMet: '못 했어요',
     trashed: '삭제된 할 일',
     notAssigned: '내 담당이 아님',
+    goneSchedule: '지운 일정',
     failed: '하루 열기를 불러오지 못했어요.',
     retry: '다시 시도',
   },
@@ -202,6 +215,9 @@ export const deferOverBand = (total: number, over: number): string =>
 
 export const timeBand = (minutes: number): string => `${formatMinutes(minutes)}으로 잡았어요`
 
+/** "언제"를 확인한 띠. `label`은 보기 이름(`whenLabel`). */
+export const whenBand = (label: string): string => `${label}에 시작해요`
+
 export const calibrationLine = (factor: number): string =>
   factor < 1
     ? `최근 기록을 보면 비슷한 일은 예상의 ${formatFactor(factor)}배면 끝났어요.`
@@ -224,7 +240,8 @@ export const stepCount = (n: number, m: number): string => `${n} / ${m}`
 
 export const streakPill = (n: number): string => `${n}일 연속`
 
-export const panelSummary = (count: number, total: number): string => `${count}개 · ${formatMinutes(total)}`
+export const panelSummary = (count: number, total: number, firstTime: string | null = null): string =>
+  `${count}개 · ${formatMinutes(total)}${firstTime ? ` · 첫 일 ${firstTime}` : ''}`
 
 export const sourceLabel = (source: 'AI' | 'HISTORY' | 'TYPED'): string | null =>
   source === 'AI' ? LABELS.options.sourceAi : source === 'HISTORY' ? LABELS.options.sourceHistory : null
@@ -258,8 +275,11 @@ export const disclosureFor = (
   if (version !== DAY_OPENING_DISCLOSURE_VERSION) return null
   return {
     title: '선택지를 AI가 제안해도 될까요?',
-    lead: `‘왜’와 ‘어디까지’의 선택지를 만들려고 고른 할 일의 아래 내용을 외부 AI 제공자(${provider})에게 보내요. 처음 한 번만 물어봐요.`,
+    lead: `‘왜’와 ‘어디까지’의 선택지를 만들려고 고른 할 일과 일정의 아래 내용을 외부 AI 제공자(${provider})에게 보내요. 처음 한 번만 물어봐요.`,
     sends:
-      '고른 할 일의 제목·설명·마감·중요도·난이도·예상 시간, 같은 할 일에 지난 하루 열기에서 남긴 이유와 완료 조건(최근 3개)',
+      '고른 할 일과 일정의 제목·설명·시작·길이, 할 일의 마감·중요도·난이도·예상 시간, 같은 할 일에 지난 하루 열기에서 남긴 이유와 완료 조건(최근 3개)',
   }
 }
+
+/** "언제" 보기 이름. 지금 시작이면 "지금 10:20", 아니면 "14:30". */
+export const whenLabel = (time: string, now: boolean): string => (now ? `지금 ${time}` : time)

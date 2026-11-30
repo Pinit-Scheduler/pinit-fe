@@ -11,20 +11,27 @@ export type OutcomeVia = 'COMPLETION' | 'TODAY_SHARE' | 'NEXT_MORNING'
 export type AnswerSource = 'AI' | 'HISTORY' | 'TYPED'
 export type SuggestionSource = 'AI' | 'HISTORY' | 'NONE'
 export type TaskState = 'ACTIVE' | 'TRASHED' | 'NOT_ASSIGNED' | 'GONE'
+export type CandidateKind = 'NEW' | 'MOVE' | 'TODAY_SCHEDULE'
+export type ScheduleState = 'NOT_STARTED' | 'IN_PROGRESS' | 'SUSPENDED' | 'COMPLETED' | 'GONE'
+export type ScheduleOrigin = 'EXISTING' | 'CREATED' | 'MOVED'
 
 export type Streak = { current: number; todayDone: boolean }
 
 export type DayOpeningItemView = {
   id: number
-  taskId: number
+  taskId: number | null
   position: number
   taskTitle: string
-  taskState: TaskState
+  taskState: TaskState | null
   impact: string | null
   impactSource: AnswerSource | null
   doneCondition: string | null
   doneConditionSource: AnswerSource | null
   plannedMinutes: number | null
+  scheduleId: number | null
+  plannedStart: string | null
+  scheduleOrigin: ScheduleOrigin | null
+  scheduleState: ScheduleState | null
   deferred: boolean
   outcome: Outcome
   outcomeVia: OutcomeVia | null
@@ -37,6 +44,7 @@ export type DayOpeningView = {
   startedAt: string
   finishedAt: string | null
   firstTaskId: number | null
+  firstScheduleId: number | null
   version: number
   items: DayOpeningItemView[]
 }
@@ -49,7 +57,23 @@ export type CandidateView = {
   defaultMinutes: number
   preselected: boolean
   calibrationFactor: number | null
+  kind: CandidateKind
+  scheduleId: number | null
+  scheduleStart: string | null
+  taskVersion: number
 }
+
+/** 할 일 없는 일정 후보. */
+export type ScheduleCandidateView = {
+  scheduleId: number
+  title: string
+  start: string
+  plannedMinutes: number
+  state: 'NOT_STARTED' | 'IN_PROGRESS' | 'SUSPENDED'
+  preselected: boolean
+}
+
+export type FreeInterval = { start: string; end: string }
 
 export type WarmupQuestion = {
   kind: 'NEAREST_DEADLINE_DDAY' | 'SCHEDULED_TODAY' | 'DUE_THIS_WEEK_COUNT' | string
@@ -72,6 +96,8 @@ export type DayOpeningToday = {
   zoneId: string
   opening: DayOpeningView | null
   candidates: CandidateView[]
+  scheduleCandidates: ScheduleCandidateView[]
+  freeIntervals: FreeInterval[]
   remainingMinutes: number
   streak: Streak
   warmup: WarmupQuestion | null
@@ -79,27 +105,35 @@ export type DayOpeningToday = {
   suggestions: SuggestionAvailability
 }
 
+/** 할 일 항목(`taskId`)이거나 일정 항목(`scheduleId`)이다. 둘을 함께 싣지 않는다. */
 export type SaveItem = {
-  taskId: number
+  taskId?: number
+  scheduleId?: number
   impact: string | null
   impactSource: AnswerSource | null
   doneCondition: string | null
   doneConditionSource: AnswerSource | null
-  plannedMinutes: number | null
+  plannedMinutes?: number | null
+  plannedStart?: string | null
   deferred: boolean
 }
 
 /** R2 `PUT /v2/day-openings/today`. 처음 저장의 `expectedVersion`은 0이다. */
-export type SaveRequest = { date: string; expectedVersion: number; items: SaveItem[]; firstTaskId: number | null }
+export type SaveRequest = { date: string; expectedVersion: number; items: SaveItem[]
+  firstTaskId: number | null
+  firstScheduleId: number | null
+}
 
 export type SuggestionsResponse = {
   source: SuggestionSource
-  items: { taskId: number; impacts: string[]; doneConditions: string[] }[]
+  items: { taskId: number | null; scheduleId: number | null; impacts: string[]; doneConditions: string[] }[]
 }
 
 export type CommitmentMiss = {
   date: string
-  taskId: number
+  taskId: number | null
+  scheduleId: number | null
+  plannedStart: string | null
   taskTitle: string
   outcome: 'PARTLY' | 'NOT_MET'
   doneCondition: string | null
@@ -127,6 +161,18 @@ export type SaveFailure =
   | { kind: 'rejected'; message: string; violations: { field: string; rule: string; reason: string }[] }
   | { kind: 'lost'; message: string }
 
+export type ScheduleFailureCode = 'SLOT_TAKEN' | 'TASK_CHANGED' | 'NOT_SCHEDULABLE'
+
+/** 마무리 실패. 일정을 만들지 못한 409 세 코드는 `schedule`이고 나머지는 저장 실패와 같다. */
+export type FinishFailure =
+  | SaveFailure
+  | {
+      kind: 'schedule'
+      code: ScheduleFailureCode
+      message: string
+      items: { itemId: number; reason: string; message: string }[]
+    }
+
 const url = (path: string) => buildApiUrl(`/day-openings${path}`, 'v2')
 const SAVE_FAILED = LABELS.common.saveFailedMessage
 
@@ -135,10 +181,15 @@ export const fetchDayOpeningToday = (signal?: AbortSignal) => httpClient<DayOpen
 export const saveDayOpening = (request: SaveRequest) =>
   httpClient<{ version: number }>(url('/today'), { method: 'PUT', json: request })
 
-export const requestSuggestions = (taskIds: number[], signal?: AbortSignal) =>
-  httpClient<SuggestionsResponse>(url('/today/suggestions'), { method: 'POST', json: { taskIds }, signal })
+/** R3. `taskIds`는 할 일이 있는 항목(할 일이 붙은 오늘 일정 포함)의 할 일, `scheduleIds`는 할 일 없는 일정만이다. */
+export const requestSuggestions = (taskIds: number[], scheduleIds: number[], signal?: AbortSignal) =>
+  httpClient<SuggestionsResponse>(url('/today/suggestions'), { method: 'POST', json: { taskIds, scheduleIds }, signal })
 
-export const finishDayOpening = (body: { date: string; expectedVersion: number }) =>
+export const finishDayOpening = (body: {
+  date: string
+  expectedVersion: number
+  taskVersions: { taskId: number; expectedVersion: number }[]
+}) =>
   httpClient<{ version: number; streak: Streak }>(url('/today/finish'), { method: 'POST', json: body })
 
 export const reopenDayOpening = (body: { date: string; expectedVersion: number }) =>
@@ -160,20 +211,37 @@ export const saveDayOpeningConsent = (disclosureVersion: string) =>
     json: { disclosureVersion },
   })
 
-/** 초안을 저장 요청으로. 항목은 목록 차례로, 서버가 받는 칸만 싣는다(제목·기본값은 싣지 않는다). */
+const keyId = (key: string | null, prefix: 't' | 's'): number | null => {
+  if (!key?.startsWith(`${prefix}:`)) return null
+  const id = Number(key.slice(2))
+  return Number.isInteger(id) ? id : null
+}
+
+/**
+ * 초안을 저장 요청으로. 항목은 목록 차례로, 서버가 받는 칸만 싣는다(제목·기본값은 싣지 않는다).
+ * 일정 항목은 `scheduleId`와 글만, 할 일 항목은 `taskId`와 분·시각을 싣는다. 첫 일은 `firstKey`에서 나눈다.
+ */
 export const toSaveRequest = (draft: Draft, date: string, expectedVersion: number): SaveRequest => ({
   date,
   expectedVersion,
-  items: draft.items.map((item) => ({
-    taskId: item.taskId,
-    impact: item.impact,
-    impactSource: item.impactSource,
-    doneCondition: item.doneCondition,
-    doneConditionSource: item.doneConditionSource,
-    plannedMinutes: item.plannedMinutes,
-    deferred: item.deferred,
-  })),
-  firstTaskId: draft.firstTaskId,
+  items: draft.items.map((item): SaveItem => {
+    const answers = {
+      impact: item.impact,
+      impactSource: item.impactSource,
+      doneCondition: item.doneCondition,
+      doneConditionSource: item.doneConditionSource,
+    }
+    if (item.scheduleId !== null) return { scheduleId: item.scheduleId, ...answers, deferred: item.deferred }
+    return {
+      taskId: item.taskId as number,
+      ...answers,
+      plannedMinutes: item.plannedMinutes,
+      plannedStart: item.plannedStart,
+      deferred: item.deferred,
+    }
+  }),
+  firstTaskId: keyId(draft.firstKey, 't'),
+  firstScheduleId: keyId(draft.firstKey, 's'),
 })
 
 /** 서버가 답한 실패(ApiError)의 상태와 본문. ApiError는 다른 vm 컨텍스트에서 올 수 있어 `name`으로 가린다. */
@@ -225,6 +293,32 @@ export const classifySaveError = (error: unknown): SaveFailure => {
     return { kind: 'rejected', message: readFailureMessage(error) ?? SAVE_FAILED, violations: violationsOf(response.body.errors) }
   }
   return { kind: 'lost', message: getRequestFailureMessage(error, SAVE_FAILED) }
+}
+
+const SCHEDULE_CODES = new Set<string>(['SLOT_TAKEN', 'TASK_CHANGED', 'NOT_SCHEDULABLE'])
+
+const failedItemsOf = (items: unknown) =>
+  Array.isArray(items)
+    ? items.flatMap((entry: unknown) => {
+        if (!entry || typeof entry !== 'object') return []
+        const { itemId, reason, message } = entry as Record<string, unknown>
+        if (typeof itemId !== 'number') return []
+        return [{ itemId, reason: typeof reason === 'string' ? reason : '', message: typeof message === 'string' ? message : '' }]
+      })
+    : []
+
+/** 마무리 실패를 가른다. 409 `SLOT_TAKEN`·`TASK_CHANGED`·`NOT_SCHEDULABLE`은 일정 실패(서버 문구와 항목별 사유 그대로), 나머지는 `classifySaveError`와 같다. */
+export const classifyFinishError = (error: unknown): FinishFailure => {
+  const response = answered(error)
+  if (response?.status === 409 && SCHEDULE_CODES.has(String(response.body.code))) {
+    return {
+      kind: 'schedule',
+      code: response.body.code as ScheduleFailureCode,
+      message: readFailureMessage(error) ?? SAVE_FAILED,
+      items: failedItemsOf(response.body.items),
+    }
+  }
+  return classifySaveError(error)
 }
 
 /** 동의가 옛 안내 버전이라 거절됐다(409 `CONSENT_OUTDATED`). */

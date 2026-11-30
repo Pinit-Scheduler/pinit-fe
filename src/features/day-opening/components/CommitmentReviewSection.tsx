@@ -2,6 +2,7 @@ import useRevalidatingQuery from '@shared/hooks/useRevalidatingQuery'
 import { fetchWeeklyReview } from '@features/calibration/api/calibration'
 import type { WeeklyReviewResponse } from '@features/calibration/types/calibration'
 import { shortDate } from '../model/format'
+import { missKey } from '../model/today'
 import {
   LABELS,
   reviewDeferred,
@@ -82,7 +83,7 @@ const CommitmentReviewSection = ({ weekStart }: { weekStart: string }) => {
               <h3>{LABELS.review.missesHeader}</h3>
               <ul>
                 {commitments.misses.map((miss) => (
-                  <li key={`${miss.date}-${miss.taskId}`}>
+                  <li key={missKey(miss)}>
                     <div>
                       <b>
                         {shortDate(miss.date)} {miss.taskTitle}

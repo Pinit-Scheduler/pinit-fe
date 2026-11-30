@@ -49,7 +49,7 @@ const CompletionCheckHost = () => {
     refreshToday(dayKey).then(
       (today) => {
         if (!live) return
-        const found = completionTarget(today, request.taskId)
+        const found = completionTarget(today, request)
         if (found) {
           setError(null)
           setTarget({ ...found, via: request.via })

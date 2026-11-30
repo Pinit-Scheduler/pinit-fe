@@ -11,8 +11,8 @@ import {
   type SaveState,
 } from '../model/saveQueue'
 
-/** 저장 줄이 보내는 초안. `expectedVersion`은 저장 줄이 붙인다. */
-export type SaveDraft = { date: string; items: SaveItem[]; firstTaskId: number | null }
+/** 저장 줄이 보내는 초안. `expectedVersion`은 저장 줄이 붙인다. 첫 순서는 할 일·일정 가운데 하나만 준다. */
+export type SaveDraft = { date: string; items: SaveItem[]; firstTaskId: number | null; firstScheduleId: number | null }
 
 type Listener = () => void
 

@@ -179,7 +179,7 @@ const TaskDetailModal = ({
       ownToggles.current++
       dispatchTaskChanged(task.id, nextCompleted ? 'complete' : 'reopen')
       // 오늘 하루 열기에 고른 일이면 다짐을 확인한다(ADR-0038 §6).
-      if (nextCompleted) requestCompletionCheck({ taskId: task.id, via: 'COMPLETION' })
+      if (nextCompleted) requestCompletionCheck({ taskId: task.id, scheduleId: null, via: 'COMPLETION' })
       addToast(
         nextCompleted ? '작업을 완료했어요.' : '작업을 미완료로 전환했어요.',
         'success',

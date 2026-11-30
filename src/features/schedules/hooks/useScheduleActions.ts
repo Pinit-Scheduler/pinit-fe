@@ -227,8 +227,8 @@ const useScheduleActions = (
       'COMPLETED',
     )
     if (!succeeded) return
-    // 연결 작업도 함께 완료된다. 오늘 하루 열기에 고른 일이면 다짐을 확인한다(ADR-0038 §6).
-    if (taskId != null) requestCompletionCheck({ taskId, via: 'COMPLETION' })
+    // 오늘 하루 열기에 고른 일정(할 일 없는 회의도)이면 다짐을 확인한다(ADR-0038 §6).
+    if (scheduleId != null) requestCompletionCheck({ taskId: taskId ?? null, scheduleId, via: 'COMPLETION' })
     if (scheduleId === activeScheduleId) {
       setActiveSchedule(null)
     }
