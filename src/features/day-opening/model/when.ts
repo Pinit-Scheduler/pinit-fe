@@ -55,21 +55,25 @@ export const freeOf = (
   return { free, remaining: Math.floor(total / MINUTE / 5) * 5 }
 }
 
-/** `key` 항목 앞에 있는, 미루지 않은 할 일 항목이 정한 칸. 일정 항목은 이미 빈 칸 밖이라 넣지 않는다. */
-export const takenBefore = (draft: Draft, key: string, zone: string): Interval[] => {
+const ceilTo = (value: number, unit: number): number => Math.ceil(value / unit) * unit
+
+/**
+ * `key` 항목 앞에 있는, 미루지 않은 할 일 항목이 정한 칸. 일정 항목은 이미 빈 칸 밖이라 넣지 않는다.
+ * 시작이 지난 항목은 서버가 마무리에서 지금(5분 올림)으로 당겨 같은 길이로 만들므로 그 당긴 칸을 차지한다.
+ */
+export const takenBefore = (draft: Draft, key: string, zone: string, now: number): Interval[] => {
   const index = draft.items.findIndex((item) => item.key === key)
   if (index < 0) return []
   const before = new Set(draft.items.slice(0, index).map((item) => item.key))
+  const pulled = ceilTo(now, STEP)
   const out: Interval[] = []
   for (const item of activeItems(draft)) {
     if (!before.has(item.key) || !isTaskItem(item) || item.plannedStart === null) continue
-    const start = epochOfLocal(item.plannedStart, zone)
+    const start = Math.max(epochOfLocal(item.plannedStart, zone), pulled)
     out.push({ start, end: start + minutesOf(item) * MINUTE })
   }
   return out
 }
-
-const ceilTo = (value: number, unit: number): number => Math.ceil(value / unit) * unit
 
 /** 'HH:mm' 부분. */
 const clock = (local: string): string => local.slice(11, 16)

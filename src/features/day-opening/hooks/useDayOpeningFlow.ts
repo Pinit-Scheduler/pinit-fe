@@ -213,7 +213,7 @@ export type WhenView = { options: WhenOption[]; canDefer: boolean }
 /** 그 항목의 보기 계산 입력. 빈 칸은 R1 빈 구간에, 다시 정하기로 연 날 내가 만든 칸을 되돌린 것이다. */
 const whenInputOf = (session: Session, item: DraftItem, now: number) => ({
   free: freeOf(session.today, session.today.opening, now, activeKeysOf(session.draft)).free,
-  taken: takenBefore(session.draft, item.key, session.today.zoneId),
+  taken: takenBefore(session.draft, item.key, session.today.zoneId, now),
   minutes: minutesOf(item),
   now,
   zone: session.today.zoneId,

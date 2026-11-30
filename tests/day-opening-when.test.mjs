@@ -98,8 +98,9 @@ test('시간대_경계에서_로컬_시각을_돌려준다', () => {
       { key: 't:5', kind: 'NEW', taskId: 5, plannedStart: null, plannedMinutes: null, defaultMinutes: 30, deferred: false },
     ],
   }
-  assert.deepEqual(plain(when.takenBefore(takenDraft, 't:5', ZONE)), [range('09:00', '10:00'), range('12:00', '12:30')])
-  assert.deepEqual(plain(when.takenBefore(takenDraft, 't:1', ZONE)), [])
+  // 앞 항목의 시작이 아직 오지 않은 때(08:00): 정한 칸 그대로.
+  assert.deepEqual(plain(when.takenBefore(takenDraft, 't:5', ZONE, at('08:00'))), [range('09:00', '10:00'), range('12:00', '12:30')])
+  assert.deepEqual(plain(when.takenBefore(takenDraft, 't:1', ZONE, at('08:00'))), [])
 })
 
 test('보기_이름은_지금_시작이면_지금이_붙는다', () => {
@@ -147,4 +148,19 @@ test('미루거나_뺀_옮긴_일정의_칸은_비우지_않는다', () => {
   ], '고른 MOVED와 CREATED만 되돌린다')
   assert.equal(when.remainingOf({ freeIntervals: free, remainingMinutes: 50, opening }, NOW, active), 50 + 60 + 30)
   assert.equal(when.remainingOf({ freeIntervals: free, remainingMinutes: 50, opening }, NOW, new Set(['t:7', 't:8'])), 50 + 60 + 30 + 30)
+})
+
+test('지난_시작의_앞_항목은_지금으로_당긴_칸을_차지한다', () => {
+  // 서버는 마무리에서 지난 시작을 지금(5분 올림)으로 당겨 같은 길이로 만든다. 지금 10:12 → 10:15.
+  const draft = {
+    firstKey: null,
+    items: [
+      { key: 't:1', kind: 'NEW', taskId: 1, plannedStart: '2026-11-30T09:00:00', plannedMinutes: 60, defaultMinutes: 30, deferred: false },
+      { key: 't:2', kind: 'NEW', taskId: 2, plannedStart: '2026-11-30T13:00:00', plannedMinutes: 30, defaultMinutes: 30, deferred: false },
+      { key: 't:3', kind: 'NEW', taskId: 3, plannedStart: null, plannedMinutes: null, defaultMinutes: 30, deferred: false },
+    ],
+  }
+  assert.deepEqual(plain(when.takenBefore(draft, 't:3', ZONE, NOW)), [range('10:15', '11:15'), range('13:00', '13:30')])
+  const out = when.whenOptions({ free: [range('10:00', '18:00')], taken: when.takenBefore(draft, 't:3', ZONE, NOW), minutes: 30, now: NOW, zone: ZONE })
+  assert.equal(out[0], local('11:15'), '당긴 칸 뒤가 첫 보기')
 })
