@@ -360,11 +360,16 @@ test('rendered preview shows the original and new time once each, short reasons 
   // 일정 1(고름): 왼쪽 칸에 새 시각, 줄 안에는 흐린 원래 시각만.
   assert.match(html, /dateTime="2026-11-09T01:30:00Z">10:30–11:00<\/time>/)
   assert.match(html, /<span>원래 <time dateTime="2026-11-09T01:00:00Z">10:00–10:30<\/time><\/span>/)
-  assert.match(html, /<span>보정됨<\/span>/)
+  assert.match(html, /<span>기록 기반 길이<\/span>/)
+  assert.ok(!html.includes('보정됨'))
   assert.match(html, /<span>마감 안에 못 끝냄<\/span>/)
-  assert.match(html, /<h3>못 옮기는 일정 1<\/h3><span>원래 시간에 남아요<\/span>/)
+  assert.match(html, /<h2>못 옮기는 일정 1<\/h2><span>원래 시각에 남아요<\/span>/)
+  assert.ok(!html.includes('원래 시간'), 'one noun: 원래 시각')
   assert.match(html, /<p class="day-replan__hint">체크한 일정만 옮겨요<\/p>/)
-  assert.match(html, /<h3 id="day-replan-result" tabindex="-1">미리보기<\/h3><span>2개 옮김<\/span>/)
+  assert.match(html, /<h2 id="day-replan-result" tabindex="-1">미리보기<\/h2><span>옮길 일정 2개<\/span>/)
+  assert.match(html, /^<section class="day-replan" aria-labelledby="day-replan-result"/, 'the panel is named by its preview heading')
+  assert.doesNotMatch(html, /<h3|개 옮김/)
+  assert.doesNotMatch(renderPanel({}), /aria-labelledby/, 'no name pointing at a heading that is not there')
   assert.match(html, /<span>스페이스 밖<\/span>/)
   for (const gone of ['변경 전', '변경 후', '바뀜', '시간 보정 설정 반영', '전체 적용이 거절될 수 있어요', '오늘 남은 일정 다시 짜기', '아직 시작하지 않은 일정을', '일정 사이에는 10분', '옮길 수 없음', '스페이스 다시 불러오기'])
     assert.ok(!html.includes(gone), gone)
@@ -601,7 +606,8 @@ test('the "시각 고정" toggle shows only where the preview tells its state: o
     assert.match(toggleFor(title), /aria-checked="false"/, title)
   }
   assert.match(toggleFor('점심 약속'), /aria-checked="true"/)
-  for (const toggle of toggles) assert.match(toggle, /title="시각 고정"/)
+  // 툴팁은 CSS로 그린다. title을 두면 이름(aria-label)에 설명으로 한 번 더 읽힌다.
+  for (const toggle of toggles) { assert.match(toggle, /data-tip="시각 고정"/); assert.doesNotMatch(toggle, /title=/) }
   // 다른 이유로 유지한 일정은 고정과 상관없이 그대로라 토글이 없다.
   assert.equal(toggleFor('진행 중 회의'), undefined)
   assert.equal(toggleFor('다른 스페이스 일정'), undefined)
@@ -610,9 +616,9 @@ test('the "시각 고정" toggle shows only where the preview tells its state: o
   assert.doesNotMatch(html, />시각 고정</, 'no repeated "시각 고정" text under each title')
   const movedRow = html.match(/<li class="day-replan__row" id="day-replan-row-101"[\s\S]*?<\/li>/)[0]
   assert.match(movedRow, /<div class="day-replan__head"><label class="day-replan__change">[\s\S]*?<\/label><button type="button" role="switch"[^>]*><svg data-icon="pin"><\/svg><\/button><\/div>/)
-  // 고정 때문에 남는 줄은 켜진 토글(핀)이 이유를 말한다. 같은 말을 꼬리표로 한 번 더 하지 않는다.
+  // 고정 때문에 남는 줄은 켜진 핀과 함께, 누르기만 하는 화면에서도 읽히게 "고정" 꼬리표(핀 아이콘)를 보인다.
   const pinnedRow = html.match(/<li class="day-replan__row" id="day-replan-row-103"[\s\S]*?<\/li>/)[0]
-  assert.doesNotMatch(pinnedRow, /day-replan__meta/)
+  assert.match(pinnedRow, /<p class="day-replan__meta"><span class="day-replan__tag"><svg data-icon="pin"><\/svg>고정<\/span><\/p>/)
   // 저장하는 동안에는 누른 값으로 보이고, 모든 입력과 적용이 꺼진다.
   const saving = renderPanel({ preview: plan, selectedIds: [101, 102], phase: 'pin', requiresPreview: true, pinning: { scheduleId: 101, timePinned: true } })
   const savingToggle = saving.match(/<button type="button" role="switch"[^>]*aria-label="시각 고정: 일정 1"[^>]*>/)[0]
@@ -727,7 +733,7 @@ test('pinFocusTarget picks the same schedule\'s switch, else its row, else the r
   for (const id of [101, 102, 103, 104])
     assert.match(html, new RegExp(`<button type="button" role="switch"[^>]*id="day-replan-pin-${id}"`), String(id))
   assert.match(html, /<li class="day-replan__row" id="day-replan-row-105" tabindex="-1"/)
-  assert.match(html, /<h3 id="day-replan-result" tabindex="-1">미리보기<\/h3>/)
+  assert.match(html, /<h2 id="day-replan-result" tabindex="-1">미리보기<\/h2>/)
   assert.match(renderPanel({}), /<button id="day-replan-submit"/)
 })
 

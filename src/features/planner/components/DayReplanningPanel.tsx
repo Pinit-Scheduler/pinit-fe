@@ -94,7 +94,8 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
   const pinToggle = (scheduleId: number, title: string, pinned: boolean) => {
     const on = replan.pinning?.scheduleId === scheduleId ? replan.pinning.timePinned : pinned
     return (
-      <button type="button" role="switch" aria-checked={on} aria-label={`시각 고정: ${title}`} title="시각 고정"
+      // 툴팁은 CSS(data-tip)로 그린다. title은 이름 뒤에 설명으로 한 번 더 읽혀 쓰지 않는다.
+      <button type="button" role="switch" aria-checked={on} aria-label={`시각 고정: ${title}`} data-tip="시각 고정"
         id={`day-replan-pin-${scheduleId}`} className="day-replan__pin"
         onClick={() => void replan.setPinned(scheduleId, !on)}
         disabled={inputsOff || !isToday || replan.accessDenied}>
@@ -107,7 +108,7 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
   const delayDescribedBy = ['day-replan-delay-unit', delayError ? 'day-replan-delay-error' : null].filter(Boolean).join(' ')
 
   return (
-    <section className="day-replan" aria-busy={busy}>
+    <section className="day-replan" aria-labelledby={previewPresence.mounted && preview ? 'day-replan-result' : undefined} aria-busy={busy}>
       <form className="day-replan__controls" onSubmit={(event) => { event.preventDefault(); void replan.loadPreview() }}>
         <label htmlFor="day-replan-delay">시작까지 여유</label>
         <div className="day-replan__delay">
@@ -134,8 +135,8 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
         <div className="day-replan__preview" data-state={leaving ? 'closing' : undefined}
           inert={leaving || undefined} aria-hidden={leaving || undefined}>
           <div className="day-replan__summary">
-            <h3 id="day-replan-result" tabIndex={-1}>미리보기</h3>
-            <span>{preview.changes.length}개 옮김</span>
+            <h2 id="day-replan-result" tabIndex={-1}>미리보기</h2>
+            <span>옮길 일정 {preview.changes.length}개</span>
           </div>
           {preview.changes.length > 0
             ? <p className="day-replan__hint">체크한 일정만 옮겨요</p>
@@ -165,9 +166,11 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
                         {row.moved
                           ? <span>원래 <time dateTime={row.item.beforeStart}>{range(row.item.beforeStart, row.item.beforeEnd)}</time></span>
                           : <span>원래 시각에 남아요</span>}
-                        {row.moved && row.item.calibrationApplied && <span>보정됨</span>}
+                        {row.moved && row.item.calibrationApplied && <span>기록 기반 길이</span>}
                       </p>
-                    ) : row.item.reason !== 'TIME_PINNED' && <p className="day-replan__meta"><span>{replanReasonLabel(row.item.reason)}</span></p>}
+                    ) : row.item.reason === 'TIME_PINNED' ? (
+                      <p className="day-replan__meta"><span className="day-replan__tag"><WorkspaceIcon name="pin" />{replanReasonLabel(row.item.reason)}</span></p>
+                    ) : <p className="day-replan__meta"><span>{replanReasonLabel(row.item.reason)}</span></p>}
                   </div>
                 </li>
               ))}
@@ -176,8 +179,8 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
           {preview.unplaced.length > 0 && (
             <div className="day-replan__reasons">
               <div className="day-replan__summary">
-                <h3>못 옮기는 일정 {preview.unplaced.length}</h3>
-                <span>원래 시간에 남아요</span>
+                <h2>못 옮기는 일정 {preview.unplaced.length}</h2>
+                <span>원래 시각에 남아요</span>
               </div>
               <ul>{preview.unplaced.map((item) => (
                 <li key={item.scheduleId}>
