@@ -832,7 +832,7 @@ test('companionsFor follows the chain until nothing more must be chosen', () => 
 })
 
 test('the companions are added only to the overlap rejection, matched by its exact server message', async () => {
-  assert.equal(utils.REPLAN_OVERLAP_MESSAGE, '고른 변경이 그대로 두는 일정이나 생활 시간과 겹쳐요. 관련 변경을 함께 고르거나 미리보기를 다시 받아 주세요.')
+  assert.equal(utils.REPLAN_OVERLAP_MESSAGE, '고른 변경이 그대로 두는 일정이나 생활 시간과 겹쳐요. 관련 변경을 함께 고르거나 변경 미리보기를 다시 받아 주세요.')
   const other = '이대로 옮기면 선행 작업이 후속 일정보다 늦게 끝나요. 관련 변경을 함께 골라 주세요.'
   const host = harness({ applyApi: async () => { throw new ApiError(other, 409) } })
   await host.render().loadPreview()
