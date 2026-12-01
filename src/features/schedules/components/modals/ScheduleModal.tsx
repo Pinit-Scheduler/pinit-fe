@@ -45,6 +45,7 @@ const ScheduleModal = ({ mode, schedule, onClose, closing = false }: ScheduleMod
         description: values.description,
         date: toApiDateTimeWithZone(values.date),
         scheduleType: values.scheduleType,
+        timePinned: values.timePinned === true,
       }
       let result: ScheduleResponse | null = null
       if (mode === 'create') {
@@ -79,6 +80,7 @@ const ScheduleModal = ({ mode, schedule, onClose, closing = false }: ScheduleMod
         description: schedule.description,
         date: toDateFromApi(schedule.date),
         scheduleType: schedule.scheduleType ?? 'DEEP_WORK',
+        timePinned: schedule.timePinned === true,
       }
     : undefined
 

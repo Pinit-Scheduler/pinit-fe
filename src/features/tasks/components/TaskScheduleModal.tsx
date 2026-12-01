@@ -45,6 +45,7 @@ const TaskScheduleModal = ({
   const submissionLock = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [date, setDate] = useState(() => dayjs().minute(0).second(0).toDate())
+  const [timePinned, setTimePinned] = useState(false)
   const [scheduleType, setScheduleType] =
     useState<TaskScheduleRequest['scheduleType']>('DEEP_WORK')
   const [title, setTitle] = useState(defaultTitle ?? '')
@@ -66,6 +67,7 @@ const TaskScheduleModal = ({
     capturedVersion.current = expectedVersion
     setError(null)
     setDate(dayjs().minute(0).second(0).toDate())
+    setTimePinned(false)
     setScheduleType('DEEP_WORK')
     setTitle(defaultTitle ?? '')
     setDescription(defaultDescription ?? '')
@@ -86,6 +88,7 @@ const TaskScheduleModal = ({
           description: description || undefined,
           scheduleType,
           date: toApiDateTimeWithZone(date),
+          timePinned,
         },
         capturedVersion.current,
       )
@@ -141,7 +144,10 @@ const TaskScheduleModal = ({
             <label htmlFor={dateId}>시작 시각</label>
             <button
               type="button"
-              onClick={() => setDate(dayjs().minute(0).second(0).toDate())}
+              onClick={() => {
+                setDate(dayjs().minute(0).second(0).toDate())
+                setTimePinned(true)
+              }}
             >
               지금으로 설정
             </button>
@@ -150,8 +156,28 @@ const TaskScheduleModal = ({
             id={dateId}
             type="datetime-local"
             value={dayjs(date).format('YYYY-MM-DDTHH:mm')}
-            onChange={(e) => setDate(dayjs(e.target.value).toDate())}
+            onChange={(e) => {
+              setDate(dayjs(e.target.value).toDate())
+              setTimePinned(true)
+            }}
           />
+        </div>
+
+        <div className="task-sched-modal__field">
+          <span id={`${dateId}-pin-label`}>시각 고정</span>
+          <button
+            type="button"
+            id={`${titleId}-timePinned`}
+            className="task-sched-modal__chip"
+            aria-pressed={timePinned}
+            aria-labelledby={`${dateId}-pin-label`}
+            onClick={() => setTimePinned((value) => !value)}
+          >
+            {timePinned ? '켜짐' : '꺼짐'}
+          </button>
+          <small>
+            켜 두면 자동 배치가 이 일정을 옮기지 않아요. 시작 시각을 직접 바꾸면 저절로 켜져요.
+          </small>
         </div>
 
         <div className="task-sched-modal__field">

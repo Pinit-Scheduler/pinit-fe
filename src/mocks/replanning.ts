@@ -426,8 +426,8 @@ const placeOf = (reader: number, schedule: ScheduleResponse): Place => {
   return { spaceId: placement.spaceId, projectId: placement.projectId, task }
 }
 
-/** A1 이후 일정의 시각 고정. 일정 타입에 필드가 생기기 전에도 목업 데이터가 켤 수 있다. */
-const isTimePinned = (schedule: ScheduleResponse) => (schedule as { timePinned?: boolean }).timePinned === true
+/** A1 이후 일정의 시각 고정. */
+const isTimePinned = (schedule: ScheduleResponse) => schedule.timePinned === true
 
 /** 보호 사유. 순서는 서버 `protectedReason`과 같다. 스페이스·프로젝트가 비어 있으면 거르지 않는다. */
 const protectedReason = (

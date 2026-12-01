@@ -182,6 +182,24 @@ const ScheduleForm = ({
         />
       </label>
 
+      <div className="schedule-form__field schedule-form__pin">
+        <span id={`${formId}-timePinned-label`}>시각 고정</span>
+        <button
+          type="button"
+          id={`${formId}-timePinned`}
+          className="schedule-form__pin-toggle"
+          aria-pressed={form.values.timePinned}
+          aria-labelledby={`${formId}-timePinned-label`}
+          aria-describedby={`${formId}-timePinned-hint`}
+          onClick={() => form.onChange('timePinned', !form.values.timePinned)}
+        >
+          {form.values.timePinned ? '켜짐' : '꺼짐'}
+        </button>
+        <small id={`${formId}-timePinned-hint`}>
+          켜 두면 자동 배치가 이 일정을 옮기지 않아요. 시작 시각을 직접 바꾸면 저절로 켜져요.
+        </small>
+      </div>
+
       <label className="schedule-form__field">
         <span>계획 길이 (분, 선택)</span>
         <input

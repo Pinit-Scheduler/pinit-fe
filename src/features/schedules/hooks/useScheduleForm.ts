@@ -13,6 +13,7 @@ const createInitialValues = (offsetMinutes: number, overrides?: Partial<Schedule
     description: '',
     date: base.toDate(),
     scheduleType: 'DEEP_WORK',
+    timePinned: false,
   }
   return { ...defaultValues, ...overrides }
 }
@@ -49,7 +50,8 @@ const useScheduleForm = ({ initialValues }: UseScheduleFormOptions = {}): UseSch
   }
 
   const onChange = <K extends keyof ScheduleFormValues>(key: K, value: ScheduleFormValues[K]) => {
-    setValues((prev) => ({ ...prev, [key]: value }))
+    // 시작 시간을 사용자가 직접 바꾸면 같은 호출에서 시각 고정을 켠다. 미리 채운 값은 onChange를 거치지 않는다.
+    setValues((prev) => ({ ...prev, [key]: value, ...(key === 'date' ? { timePinned: true } : {}) }))
   }
 
   const reset = (nextValues?: Partial<ScheduleFormValues>) => {

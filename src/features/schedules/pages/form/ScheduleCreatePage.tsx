@@ -76,6 +76,7 @@ const ScheduleCreatePage = () => {
         description: values.description,
         date: toApiDateTimeWithZone(values.date),
         scheduleType: values.scheduleType,
+        timePinned: values.timePinned === true,
         // 비워 두면 보내지 않는다: 서버가 30분을 저장한다.
         ...(plannedDuration.kind === 'value'
           ? { plannedDuration: minutesToIsoDuration(plannedDuration.minutes) }

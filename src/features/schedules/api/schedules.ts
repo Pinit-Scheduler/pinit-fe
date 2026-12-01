@@ -85,6 +85,8 @@ export type ScheduleSimpleRequest = {
   date: DateTimeWithZone
   scheduleType: 'DEEP_WORK' | 'QUICK_TASK' | 'ADMIN_TASK'
   plannedDuration?: string
+  /** 보내지 않으면 만들 때는 false, 고칠 때는 그대로다 */
+  timePinned?: boolean
   expectedVersion?: number
 }
 export type ScheduleSimplePatchRequest = Partial<ScheduleSimpleRequest>

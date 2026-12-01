@@ -394,6 +394,8 @@ const SchedulesTabPage = () => {
       const updated = await updateSchedule(schedule.id, {
         date: toApiDateTimeWithZone(nextDate),
         expectedVersion: schedule.version,
+        // 끌어 옮기거나 시간을 밀면 사용자가 직접 시각을 정한 것이다.
+        timePinned: true,
       })
       setSchedule(updated)
       // The card leaves this day at once and fades out where it was.
@@ -438,6 +440,8 @@ const SchedulesTabPage = () => {
       const updated = await updateSchedule(schedule.id, {
         date: toApiDateTimeWithZone(nextDate),
         expectedVersion: schedule.version,
+        // 끌어 옮기거나 시간을 밀면 사용자가 직접 시각을 정한 것이다.
+        timePinned: true,
       })
       setSchedule(updated)
       // The handle keeps the new time while the day refreshes in the background. A shift past

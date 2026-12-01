@@ -524,13 +524,14 @@ test('moving or shifting a schedule dispatches one change and refetches nothing 
 
   h.updated = { ...morning, version: 2, date: { dateTime: '2026-11-11T09:00:00', zoneId: 'UTC' } }
   await h.drag.onMove(morning, 1)
-  assert.deepEqual(plain(h.updates.at(-1)), [1, { date: { dateTime: '2026-11-11T09:00:00', zoneId: 'UTC' }, expectedVersion: 1 }])
+  assert.deepEqual(plain(h.updates.at(-1)), [1, { date: { dateTime: '2026-11-11T09:00:00', zoneId: 'UTC' }, expectedVersion: 1, timePinned: true }], 'a drag to another day pins the time')
   assert.deepEqual(plain(h.dispatched).map(({ reason, previousDateKey }) => [reason, previousDateKey]), [['moved', '2026-11-10']])
   assert.deepEqual(Array.from(h.dayUpdate([morning, late]), ({ id }) => id), [2], 'the moved card leaves this day at once')
 
   h.updated = { ...morning, version: 3, date: { dateTime: '2026-11-10T09:30:00', zoneId: 'UTC' } }
   h.commits['일정 1'](30)
   await settle()
+  assert.deepEqual(plain(h.updates.at(-1)), [1, { date: { dateTime: '2026-11-10T09:30:00', zoneId: 'UTC' }, expectedVersion: 1, timePinned: true }], 'a time shift pins the time')
   assert.deepEqual(Array.from(h.dayUpdate([morning, late])), [h.updated, late], 'a shift within the day keeps the card in place')
 
   h.updated = { ...late, version: 2, date: { dateTime: '2026-11-11T00:00:00', zoneId: 'UTC' } }

@@ -332,6 +332,7 @@ export async function createScheduleFromTask(
         scheduleType: TaskScheduleRequest['scheduleType']
         title?: string
         description?: string
+        timePinned?: boolean
       },
   capturedVersion?: number,
 ) {

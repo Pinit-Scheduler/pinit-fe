@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
 import { requireFrom } from './support/errors.mjs'
+import { hookRuntime } from './support/app.mjs'
 
 // 일정은 개인 것이고 어느 스페이스에도 속하지 않는다. 일정 추가 화면은 폼이 무엇을 들고 있든
 // 스페이스·프로젝트·담당자를 보내지 않는다. 서버는 위치 없는 일정을 만든 사람의 것으로 둔다.
@@ -124,6 +125,7 @@ test('a new schedule names no space, project or assignee, whatever the form hold
     description: '한강',
     date: { dateTime: '2026-11-26T09:00:00', zoneId: 'Asia/Seoul' },
     scheduleType: 'QUICK_TASK',
+    timePinned: false,
   })
   assert.deepEqual(h.closed, ['/app/schedules'])
   assert.deepEqual(h.toasts, [])
@@ -138,4 +140,109 @@ test('a new recurring schedule follows the same rule', async () => {
   for (const key of ['spaceId', 'projectId', 'assigneeId'])
     assert.equal(Object.hasOwn(h.series[0], key), false, `${key} is not sent`)
   assert.deepEqual(h.closed, ['/app/schedules'])
+})
+
+test('a new schedule sends the pin the form holds, and false when the form says nothing', async () => {
+  const h = createHarness()
+  const form = h.form()
+  await form.props.onSubmit({ ...teamValues, timePinned: true }, null)
+  await form.props.onSubmit({ ...teamValues, timePinned: false }, null)
+  await form.props.onSubmit(teamValues, null)
+  assert.deepEqual(h.created.map((payload) => payload.timePinned), [true, false, false])
+})
+
+// The pin follows the start-time input: a direct change turns it on in the same call, nothing else does.
+const loadFormHook = () => {
+  const source = readFileSync(new URL('../src/features/schedules/hooks/useScheduleForm.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  })
+  const module = { exports: {} }
+  const runtime = hookRuntime()
+  vm.runInNewContext(outputText, {
+    module,
+    exports: module.exports,
+    require: requireFrom({
+      react: runtime.react,
+      '@shared/utils/datetime': { getTodayWithOffset: () => ({ minute: () => ({ second: () => ({ toDate: () => new Date('2026-11-26T09:00:00Z') }) }) }) },
+      '@shared/utils/isoDuration': { parseDurationInput: () => ({ kind: 'empty' }) },
+      '@contexts/TimePreferencesContext': { useTimePreferences: () => ({ offsetMinutes: 540 }) },
+    }),
+  })
+  return (options) => runtime.render(() => module.exports.default(options))
+}
+
+test('only a direct change of the start time turns the pin on; prefill and other fields leave it', () => {
+  const render = loadFormHook()
+  let form = render({ initialValues: { title: 'a', timePinned: false } })
+  assert.equal(form.values.timePinned, false, 'a fresh form is not pinned')
+  form.onChange('title', 'b')
+  form.onChange('plannedDurationMinutes', '45')
+  form = render({})
+  assert.equal(form.values.timePinned, false, 'other fields never pin')
+  form.onChange('date', new Date('2026-11-26T10:00:00Z'))
+  form = render({})
+  assert.equal(form.values.timePinned, true, 'the date change pins in the same call')
+  form.onChange('timePinned', false)
+  form = render({})
+  assert.equal(form.values.timePinned, false, 'the user can turn it off before saving')
+  form.reset({ title: 'x', timePinned: true })
+  assert.equal(render({}).values.timePinned, true, 'a prefilled pin is kept as given')
+})
+
+test('the form shows a 시각 고정 toggle that mirrors the value and flips it', () => {
+  const runtime = hookRuntime()
+  const values = { value: { title: '', description: '', date: new Date('2026-11-26T09:00:00Z'), scheduleType: 'DEEP_WORK', timePinned: true } }
+  const changes = []
+  const source = readFileSync(new URL('../src/features/schedules/components/ScheduleForm.tsx', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  })
+  const module = { exports: {} }
+  const element = (type, props) => ({ type, props })
+  const stubs = {
+    react: { ...runtime.react, useId: () => 'f' },
+    'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'fragment' },
+    dayjs: { default: () => ({ utc: () => ({ utcOffset: () => ({ format: () => '2026-11-26T18:00' }) }) }) },
+    '@shared/routing/RouteSurface': { useRouteSurfaceNavigation: () => ({ close() {} }), RouteSurfaceActions: () => null },
+    '@shared/components/common/WorkspaceIcon': { default: () => null },
+    '../hooks/useScheduleForm': {
+      default: () => ({
+        values: values.value,
+        errors: {},
+        isSubmitting: false,
+        onChange: (key, value) => changes.push([key, value]),
+        validate: () => true,
+        setSubmitting() {},
+        reset() {},
+      }),
+    },
+    '@contexts/TimePreferencesContext': { useTimePreferences: () => ({ offsetMinutes: 540 }) },
+    '@features/recurrence/components/RecurrenceRuleFields': { default: () => null },
+    '@features/recurrence/utils/recurrenceRules': { defaultRuleDraft: {}, validateRuleDraft: () => ({}) },
+    '@shared/utils/datetime': { getTodayWithOffset: () => ({ format: () => '' }), toDateKey: () => '' },
+  }
+  vm.runInNewContext(outputText, {
+    module,
+    exports: module.exports,
+    require: (name) => {
+      if (name.endsWith('.css')) return {}
+      assert.ok(name in stubs, name)
+      return stubs[name]
+    },
+  })
+  const find = (node, match) => {
+    if (!node || typeof node !== 'object') return null
+    if (Array.isArray(node)) return node.map((child) => find(child, match)).find(Boolean) ?? null
+    if (match(node)) return node
+    return find(node.props?.children, match)
+  }
+  const toggle = () => find(runtime.render(module.exports.default, {}), (node) => node.props?.id === 'f-timePinned')
+  const node = toggle()
+  assert.ok(node, 'the toggle is there')
+  assert.equal(node.props['aria-pressed'], true)
+  node.props.onClick()
+  assert.deepEqual(changes, [['timePinned', false]])
+  values.value = { ...values.value, timePinned: false }
+  assert.equal(toggle().props['aria-pressed'], false)
 })

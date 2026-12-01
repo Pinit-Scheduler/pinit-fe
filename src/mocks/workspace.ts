@@ -729,6 +729,7 @@ const scheduleTask = async (actor: number, task: Task, request: Request) => {
       title?: string
       description?: string
       plannedDuration?: string
+      timePinned?: boolean
     }
   }>(request)
   const placement = placementOf('task', task.id)
@@ -754,6 +755,7 @@ const scheduleTask = async (actor: number, task: Task, request: Request) => {
     duration: 'PT0S',
     plannedDuration:
       body.schedule.plannedDuration ?? formatIsoMinutes(effectiveExpectedMinutes(task)),
+    timePinned: body.schedule.timePinned === true,
   }
   mockSchedules.push(schedule)
   // 일정은 올린 사람의 것이고, 올리는 순간 작업의 담당자가 올린 사람이 된다. 작업 버전도 오른다(`claimTask`).
@@ -834,6 +836,7 @@ type ScheduleBody = Partial<{
   scheduleType: ScheduleResponse['scheduleType']
   plannedDuration: string
   taskId: number
+  timePinned: boolean
 }>
 
 const listSchedules = (actor: number, searchParams: URLSearchParams) => {
@@ -877,6 +880,8 @@ const createSchedule = async (actor: number, request: Request) => {
     taskId: undefined,
     duration: 'PT0S',
     plannedDuration: input.plannedDuration ?? 'PT30M',
+    // 서버는 보낸 값만 저장하고 스스로 켜지 않는다. 빠뜨리면 false.
+    timePinned: input.timePinned === true,
   }
   mockSchedules.push(schedule)
   setPlacement('schedule', schedule.id, personalPlacement(actor))
@@ -905,6 +910,8 @@ const updateSchedule = (actor: number, schedule: ScheduleResponse, body: Schedul
     if (fields.date !== undefined) schedule.date = fields.date
     if (fields.scheduleType !== undefined) schedule.scheduleType = fields.scheduleType
     if (fields.plannedDuration !== undefined) schedule.plannedDuration = fields.plannedDuration
+    // 빠뜨리면 그대로다.
+    if (fields.timePinned !== undefined) schedule.timePinned = fields.timePinned
   }
   ;(schedule as { updatedAt?: string }).updatedAt = nowIso()
   placement.version += 1
