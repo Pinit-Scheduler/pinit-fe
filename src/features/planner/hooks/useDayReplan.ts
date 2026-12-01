@@ -194,7 +194,7 @@ const useDayReplan = (
     } catch (err) {
       if (!currentRequest(sequence, subject, revision)) return false
       if (denied(err)) { clearPreview(); setAccessDenied(true) }
-      setError(getRequestFailureMessage(err, '재배치 제안을 불러오지 못했어요.'))
+      setError(getRequestFailureMessage(err, '미리보기를 불러오지 못했어요'))
     } finally {
       if (alive.current && sequence === request.current) {
         busy.current = false
@@ -253,7 +253,7 @@ const useDayReplan = (
         ? ['적용 결과를 확인하지 못했어요. 일정을 확인하고 새 미리보기를 받아 주세요.', serverMessage].filter(Boolean).join(' ')
         : err instanceof ApiError && err.status === 409
           ? conflictMessage(serverMessage, preview, selectedIds)
-          : getRequestFailureMessage(err, '변경을 적용하지 못했어요.'))
+          : getRequestFailureMessage(err, '적용하지 못했어요'))
     } finally {
       if (alive.current && sequence === request.current) {
         busy.current = false
@@ -298,7 +298,7 @@ const useDayReplan = (
         setPinning(null)
         if (subject === actor()) {
           setError(getRequestFailureMessage(err, '시각 고정을 바꾸지 못했어요. 새 미리보기를 받아 주세요.'))
-          setPinStatus('시각 고정을 바꾸지 못했어요.')
+          setPinStatus('시각 고정을 바꾸지 못했어요')
           setRestoreFocus(scheduleId)
         }
       }
@@ -315,7 +315,7 @@ const useDayReplan = (
     work.current = 'idle'
     showPhase('idle')
     // The eviction above cleared the screen state; announce after it.
-    setPinStatus(timePinned ? '시각 고정을 켰어요.' : '시각 고정을 껐어요.')
+    setPinStatus(timePinned ? '시각 고정을 켰어요' : '시각 고정을 껐어요')
     if (await fetchPreview(true)) setRestoreFocus(scheduleId)
   }
 

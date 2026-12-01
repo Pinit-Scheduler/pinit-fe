@@ -352,3 +352,14 @@ test('in the real form, a start-time change with a repeat rule does not pin it b
   h.repeat().props.onChange({ target: { checked: false } })
   assert.equal(h.toggle().props['aria-pressed'], false)
 })
+
+test('the form labels 시각 고정 with the pin icon and a short hint', () => {
+  const { find, render } = loadScheduleForm()
+  const tree = render()
+  const label = find(tree, (node) => node.props?.id === 'f-timePinned-label')
+  const hint = find(tree, (node) => node.props?.id === 'f-timePinned-hint')
+  const [icon, text] = label.props.children
+  assert.equal(icon.props.name, 'pin')
+  assert.equal(text, '시각 고정')
+  assert.equal(hint.props.children, '자동 배치가 옮기지 않아요. 시작 시각을 바꾸면 저절로 켜져요')
+})

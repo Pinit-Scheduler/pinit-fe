@@ -192,7 +192,10 @@ const ScheduleForm = ({
       {/* 자동 배치는 반복 일정을 늘 그대로 둔다. 반복을 켜거나 반복 회차를 고칠 때는 고정이 하는 일이 없어 숨긴다. */}
       {!recurring && rule === null && (
         <div className="schedule-form__field schedule-form__pin">
-          <span id={`${formId}-timePinned-label`}>시각 고정</span>
+          <span id={`${formId}-timePinned-label`} className="schedule-form__pin-label">
+            <WorkspaceIcon name="pin" />
+            시각 고정
+          </span>
           <button
             type="button"
             id={`${formId}-timePinned`}
@@ -205,7 +208,7 @@ const ScheduleForm = ({
             {form.values.timePinned ? '켜짐' : '꺼짐'}
           </button>
           <small id={`${formId}-timePinned-hint`}>
-            켜 두면 자동 배치가 이 일정을 옮기지 않아요. 시작 시각을 직접 바꾸면 저절로 켜져요.
+            자동 배치가 옮기지 않아요. 시작 시각을 바꾸면 저절로 켜져요
           </small>
         </div>
       )}

@@ -2,31 +2,30 @@ import type { DayReplanApplyRequest, DayReplanPreview } from '../types/replan'
 
 const BUFFER_MS = 10 * 60_000
 
+/** 유지·못 옮김 이유의 짧은 꼬리표. 문장이 아니라 마침표가 없다. */
 const REASON_LABELS: Record<string, string> = {
-  TIME_PINNED: '시각 고정이 켜진 일정은 그대로 둬요.',
-  RECURRING_SCHEDULE: '반복 일정은 이번 재배치에서 유지해요.',
-  IN_PROGRESS: '진행 중인 일정은 유지해요.',
-  SUSPENDED: '일시정지한 일정은 유지해요.',
-  COMPLETED: '완료한 일정은 유지해요.',
-  TASK_UNAVAILABLE: '연결된 작업을 배치할 수 없어 유지해요.',
-  OUTSIDE_TODAY: '오늘 밖에서 시작한 일정은 유지해요.',
-  NOT_ASSIGNED_TO_YOU: '나에게 배정되지 않은 작업의 일정은 유지해요.',
-  OUTSIDE_PROJECT: '선택한 프로젝트 밖 작업의 일정은 유지해요.',
-  OUTSIDE_SPACE: '선택한 스페이스 밖 작업의 일정은 유지해요.',
-  DEADLINE_PASSED: '마감 안에 끝낼 수 없어 배치하지 못했어요.',
-  PREDECESSOR_NOT_PLACED: '선행 작업을 먼저 끝낼 수 없어 배치하지 못했어요.',
-  NO_FITTING_SLOT: '오늘 남은 시간과 마감·생활 시간·다른 일정을 고려하면 충분한 시간이 없어요.',
+  TIME_PINNED: '고정',
+  RECURRING_SCHEDULE: '반복 일정',
+  IN_PROGRESS: '진행 중',
+  SUSPENDED: '일시정지',
+  COMPLETED: '완료',
+  TASK_UNAVAILABLE: '작업을 볼 수 없음',
+  OUTSIDE_TODAY: '오늘 밖',
+  NOT_ASSIGNED_TO_YOU: '다른 담당자',
+  OUTSIDE_PROJECT: '프로젝트 밖',
+  OUTSIDE_SPACE: '스페이스 밖',
+  DEADLINE_PASSED: '마감 안에 못 끝냄',
+  PREDECESSOR_NOT_PLACED: '선행 작업이 먼저 놓이지 않음',
+  NO_FITTING_SLOT: '남은 시간 부족',
 }
 
-export const replanReasonLabel = (reason: string) =>
-  REASON_LABELS[reason] ?? '현재 조건에서 이동할 수 없어요. 기존 일정을 유지해요.'
+export const replanReasonLabel = (reason: string) => REASON_LABELS[reason] ?? '옮길 수 없음'
 
+const DELAY_ERROR = '시작까지 여유를 0~240분의 정수로 입력해 주세요'
 export const validateReplanDelay = (value: string): string | null => {
-  if (!/^\d+$/.test(value)) return '시작까지 여유를 0~240분의 정수로 입력해 주세요.'
+  if (!/^\d+$/.test(value)) return DELAY_ERROR
   const minutes = Number(value)
-  return minutes >= 0 && minutes <= 240
-    ? null
-    : '시작까지 여유를 0~240분의 정수로 입력해 주세요.'
+  return minutes >= 0 && minutes <= 240 ? null : DELAY_ERROR
 }
 
 /** Preserve server proposal order, discard IDs outside this snapshot, never send new times. */

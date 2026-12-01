@@ -318,15 +318,18 @@ test('403/404/410 preview or apply denial removes sensitive proposals and preven
 })
 
 test('TIME_PINNED has its own label and INDEPENDENT_APPOINTMENT is gone', () => {
-  assert.equal(utils.replanReasonLabel('TIME_PINNED'), '시각 고정이 켜진 일정은 그대로 둬요.')
-  assert.equal(utils.replanReasonLabel('INDEPENDENT_APPOINTMENT'), '현재 조건에서 이동할 수 없어요. 기존 일정을 유지해요.')
+  assert.equal(utils.replanReasonLabel('TIME_PINNED'), '고정')
+  assert.equal(utils.replanReasonLabel('INDEPENDENT_APPOINTMENT'), '옮길 수 없음')
 })
 
-test('replan reason labels cover OUTSIDE_SPACE and keep the fallback for unknown codes', () => {
-  assert.equal(utils.replanReasonLabel('OUTSIDE_SPACE'), '선택한 스페이스 밖 작업의 일정은 유지해요.')
-  assert.equal(utils.replanReasonLabel('OUTSIDE_PROJECT'), '선택한 프로젝트 밖 작업의 일정은 유지해요.')
-  assert.equal(utils.replanReasonLabel('NOT_ASSIGNED_TO_YOU'), '나에게 배정되지 않은 작업의 일정은 유지해요.')
-  assert.equal(utils.replanReasonLabel('SOMETHING_NEW'), '현재 조건에서 이동할 수 없어요. 기존 일정을 유지해요.')
+test('reasons are short tags without a period, with a fallback for unknown codes', () => {
+  const expected = {
+    TIME_PINNED: '고정', RECURRING_SCHEDULE: '반복 일정', IN_PROGRESS: '진행 중', SUSPENDED: '일시정지', COMPLETED: '완료',
+    TASK_UNAVAILABLE: '작업을 볼 수 없음', OUTSIDE_TODAY: '오늘 밖', NOT_ASSIGNED_TO_YOU: '다른 담당자', OUTSIDE_PROJECT: '프로젝트 밖',
+    OUTSIDE_SPACE: '스페이스 밖', DEADLINE_PASSED: '마감 안에 못 끝냄', PREDECESSOR_NOT_PLACED: '선행 작업이 먼저 놓이지 않음',
+    NO_FITTING_SLOT: '남은 시간 부족', SOMETHING_NEW: '옮길 수 없음',
+  }
+  for (const [reason, label] of Object.entries(expected)) assert.equal(utils.replanReasonLabel(reason), label, reason)
 })
 
 // ADR-0037 §10: my schedule linked to a task in another space stays where it is.
@@ -343,6 +346,7 @@ const loadPanel = (hook) => {
     react: React, 'react/jsx-runtime': require('react/jsx-runtime'), dayjs,
     '../hooks/useDayReplan': hook,
     '../utils/replanning': utils, './DayReplanningPanel.css': {},
+    '@shared/components/common/WorkspaceIcon': () => React.createElement('svg', { 'data-icon': 'pin' }),
     '@shared/motion/usePresence': { usePresence: (value) => ({ mounted: Boolean(value), closing: false, value: value || undefined }) },
   }).default
 }
@@ -351,27 +355,45 @@ const renderPanel = (replan, date = '2026-11-09') => renderToStaticMarkup(React.
   { date, zoneId: 'Asia/Seoul', onApplied() {} },
 ))
 
-test('rendered preview exposes before/after, protected reasons and original-slot policy in requested timezone', () => {
+test('rendered preview shows the original and new time once each, short reasons and the unplaced group, in the requested timezone', () => {
   const html = renderPanel({ preview: withOutsideSpace() })
-  assert.match(html, /변경 전/)
-  assert.match(html, /10:00–10:30/)
-  assert.match(html, /10:30–11:00/)
-  assert.match(html, /시각 고정이 켜진 일정은 그대로 둬요\./)
-  assert.match(html, /마감 안에 끝낼 수 없어/)
-  assert.match(html, /원래 시간에 남아요/)
-  assert.match(html, /전체 적용이 거절될 수 있어요/)
-  assert.match(html, /시간 보정 설정 반영/)
-  assert.match(html, /체크한 일정만/)
-  assert.match(html, /스페이스 밖 작업의 일정은 유지/)
-  assert.doesNotMatch(html, /현재 조건에서 이동할 수 없어요/)
-  assert.doesNotMatch(html, /스페이스 다시 불러오기|전체의 작업 일정만/)
+  // 일정 1(고름): 왼쪽 칸에 새 시각, 줄 안에는 흐린 원래 시각만.
+  assert.match(html, /dateTime="2026-11-09T01:30:00Z">10:30–11:00<\/time>/)
+  assert.match(html, /<span>원래 <time dateTime="2026-11-09T01:00:00Z">10:00–10:30<\/time><\/span>/)
+  assert.match(html, /<span>보정됨<\/span>/)
+  assert.match(html, /<span>마감 안에 못 끝냄<\/span>/)
+  assert.match(html, /<h3>못 옮기는 일정 1<\/h3><span>원래 시간에 남아요<\/span>/)
+  assert.match(html, /<p class="day-replan__hint">체크한 일정만 옮겨요<\/p>/)
+  assert.match(html, /<h3 id="day-replan-result" tabindex="-1">미리보기<\/h3><span>2개 옮김<\/span>/)
+  assert.match(html, /<span>스페이스 밖<\/span>/)
+  for (const gone of ['변경 전', '변경 후', '바뀜', '시간 보정 설정 반영', '전체 적용이 거절될 수 있어요', '오늘 남은 일정 다시 짜기', '아직 시작하지 않은 일정을', '일정 사이에는 10분', '옮길 수 없음', '스페이스 다시 불러오기'])
+    assert.ok(!html.includes(gone), gone)
+  assert.doesNotMatch(html, /유지해요\.|[가-힣]\.<\/span>/, 'tags carry no period')
 })
 
-test('the delay input is named "시작까지 여유(분)"', () => {
+test('the apply button names how many it moves; the empty preview says there is nothing to move', () => {
+  const html = renderPanel({ preview: preview(), selectedIds: [101, 102] })
+  assert.match(html, /<button type="button" class="day-replan__primary"[^>]*>2개 적용<\/button>/)
+  assert.doesNotMatch(html, /개 선택|선택한 변경 적용/)
+  assert.match(renderPanel({ preview: preview(), selectedIds: [] }), />적용<\/button>/)
+  assert.match(renderPanel({ preview: preview(), phase: 'apply' }), />적용 중…<\/button>/)
+  assert.match(renderPanel({ preview: preview(), phase: 'pin' }), />고정 저장 중…<\/button>/)
+  const empty = { ...preview(), changes: [] }
+  assert.match(renderPanel({ preview: empty }), /<p class="day-replan__empty">옮길 일정이 없어요<\/p>/)
+  assert.match(renderPanel({ phase: 'preview' }), />불러오는 중…<\/button>/)
+  assert.match(renderPanel({ preview: preview() }), /role="status">미리보기가 만료됐어요\. 다시 받아 주세요<\/p>/)
+  assert.match(renderPanel({ appliedCount: 3 }), /role="status">3개 일정을 옮겼어요<\/p>/)
+})
+
+test('the delay input is named "시작까지 여유" with its unit after it, and the date sits quietly in the same row', () => {
   const html = renderPanel({})
-  assert.match(html, /<label for="day-replan-delay">시작까지 여유\(분\)<\/label>/)
-  assert.match(html, /<input id="day-replan-delay"[^>]*value="0"/)
-  assert.doesNotMatch(html, /늦어진 시간/)
+  assert.match(html, /<label for="day-replan-delay">시작까지 여유<\/label>/)
+  assert.match(html, /<input id="day-replan-delay"[^>]*aria-describedby="day-replan-delay-unit"[^>]*value="0"\/><span id="day-replan-delay-unit">분<\/span>/)
+  // 오래 열어 둔 화면(다른 날짜)과 접근할 수 없는 화면의 짧은 안내.
+  assert.match(html, /<p class="day-replan__error" role="status">날짜가 바뀌었어요\. 화면을 다시 열어 주세요<\/p>/)
+  assert.match(renderPanel({ accessDenied: true }), /이 화면을 쓸 수 없어요\. 새로고침해 주세요<\/p>/)
+  assert.match(html, /<button id="day-replan-submit"[^>]*>미리보기<\/button><span class="day-replan__date">11월 9일<\/span>/)
+  assert.doesNotMatch(html, /늦어진 시간|\(분\)|<h2/)
 })
 
 test('a linked change shows its task title and predecessors; a schedule without a task shows no task line', () => {
@@ -556,13 +578,12 @@ test('the preview reads as a timetable: kept and unchosen schedules at their own
   assert.match(rows[0], /<time class="day-replan__slot" dateTime="2026-11-09T01:30:00Z">10:30–11:00<\/time>/)
   assert.match(rows[0], /일정 1/)
   assert.match(rows[0], /data-moved="true"/)
-  assert.match(rows[0], /바뀜/)
   assert.match(rows[1], /<time class="day-replan__slot" dateTime="2026-11-09T02:00:00Z">11:00–11:30<\/time>/)
   assert.match(rows[1], /일정 2/)
-  assert.doesNotMatch(rows[1], /data-moved|바뀜/)
+  assert.doesNotMatch(rows[1], /data-moved/)
   assert.match(rows[2], /12:00–13:00/)
   assert.match(rows[2], /점심 약속/)
-  assert.doesNotMatch(rows[2], /data-moved|바뀜/)
+  assert.doesNotMatch(rows[2], /data-moved/)
   // 고르면 새 시각으로 옮겨 그린다.
   const both = renderPanel({ preview: plan, selectedIds: [101, 102] })
   assert.match(both, /dateTime="2026-11-09T02:30:00Z">11:30–12:00<\/time>/)
@@ -583,8 +604,11 @@ test('the "시각 고정" toggle shows only where the preview tells its state: o
   // 다른 이유로 유지한 일정은 고정과 상관없이 그대로라 토글이 없다.
   assert.equal(toggleFor('진행 중 회의'), undefined)
   assert.equal(toggleFor('다른 스페이스 일정'), undefined)
-  assert.match(html, /진행 중인 일정은 유지해요\./)
-  assert.match(html, />시각 고정</)
+  assert.match(html, /<span>진행 중<\/span>/)
+  assert.match(html, /<svg data-icon="pin"><\/svg><span>시각 고정<\/span>/, 'the switch carries the pin icon')
+  // 고정 때문에 남는 줄은 켜진 토글(핀)이 이유를 말한다. 같은 말을 꼬리표로 한 번 더 하지 않는다.
+  const pinnedRow = html.match(/<li class="day-replan__row" id="day-replan-row-103"[\s\S]*?<\/li>/)[0]
+  assert.doesNotMatch(pinnedRow, /day-replan__meta/)
   // 저장하는 동안에는 누른 값으로 보이고, 모든 입력과 적용이 꺼진다.
   const saving = renderPanel({ preview: plan, selectedIds: [101, 102], phase: 'pin', requiresPreview: true, pinning: { scheduleId: 101, timePinned: true } })
   assert.match(saving.match(/<input type="checkbox" role="switch"[^>]*aria-label="일정 1 시각 고정"[^>]*>/)[0], /checked=""[^>]*disabled=""|disabled=""[^>]*checked=""/)
@@ -609,7 +633,7 @@ test('a linked schedule without a readable title or relations draws no empty tas
   const html = renderPanel({ preview: hidden })
   const row = html.match(/<li class="day-replan__row"[^>]*>(?:(?!<\/li>)[\s\S])*점심 약속[\s\S]*?<\/li>/)[0]
   assert.doesNotMatch(row, /day-replan__task/)
-  const unplaced = html.match(/<li><strong>마감 일정<\/strong>[\s\S]*?<\/li>/)[0]
+  const unplaced = html.match(/<li><span class="day-replan__title">마감 일정<\/span>[\s\S]*?<\/li>/)[0]
   assert.doesNotMatch(unplaced, /day-replan__task/)
 })
 
@@ -647,14 +671,14 @@ test('a pin round trip announces the result and asks to put focus back on the sa
   await pinning
   assert.equal(host.render().phase, 'idle')
   assert.equal(host.render().preview.snapshotToken, 'server-snapshot')
-  assert.equal(host.render().pinStatus, '시각 고정을 켰어요.')
+  assert.equal(host.render().pinStatus, '시각 고정을 켰어요')
   assert.equal(host.render().restoreFocus, 101)
   host.render().focusRestored()
   assert.equal(host.render().restoreFocus, null)
-  assert.equal(host.render().pinStatus, '시각 고정을 켰어요.', 'the announcement stays after focus is back')
+  assert.equal(host.render().pinStatus, '시각 고정을 켰어요', 'the announcement stays after focus is back')
 
   await host.render().setPinned(103, false)
-  assert.equal(host.render().pinStatus, '시각 고정을 껐어요.')
+  assert.equal(host.render().pinStatus, '시각 고정을 껐어요')
   assert.equal(host.render().restoreFocus, 103)
   // 사용자가 새 미리보기를 직접 받으면 지난 알림은 지운다.
   await host.render().loadPreview()
@@ -665,7 +689,7 @@ test('a failed pin announces the failure and still puts focus back on the switch
   const host = harness({ pinApi: async () => { throw new ApiError('일정을 찾을 수 없어요.', 404) } })
   await host.render().loadPreview()
   await host.render().setPinned(103, false)
-  assert.equal(host.render().pinStatus, '시각 고정을 바꾸지 못했어요.')
+  assert.equal(host.render().pinStatus, '시각 고정을 바꾸지 못했어요')
   assert.equal(host.render().error, '일정을 찾을 수 없어요.')
   assert.equal(host.render().restoreFocus, 103)
 })
@@ -697,13 +721,13 @@ test('pinFocusTarget picks the same schedule\'s switch, else its row, else the r
   for (const id of [101, 102, 103, 104])
     assert.match(html, new RegExp(`<input type="checkbox" role="switch"[^>]*id="day-replan-pin-${id}"`), String(id))
   assert.match(html, /<li class="day-replan__row" id="day-replan-row-105" tabindex="-1"/)
-  assert.match(html, /<h3 id="day-replan-result" tabindex="-1">미리보기 결과<\/h3>/)
+  assert.match(html, /<h3 id="day-replan-result" tabindex="-1">미리보기<\/h3>/)
   assert.match(renderPanel({}), /<button id="day-replan-submit"/)
 })
 
 test('the panel shows the pin result as a polite status line', () => {
-  const html = renderPanel({ preview: preview(), pinStatus: '시각 고정을 켰어요.' })
-  assert.match(html, /<p class="day-replan__success" role="status">시각 고정을 켰어요\.<\/p>/)
+  const html = renderPanel({ preview: preview(), pinStatus: '시각 고정을 켰어요' })
+  assert.match(html, /<p class="day-replan__success" role="status">시각 고정을 켰어요<\/p>/)
   assert.doesNotMatch(renderPanel({ preview: preview() }), /시각 고정을 (켰|껐)어요/)
 })
 

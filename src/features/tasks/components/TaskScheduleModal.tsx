@@ -166,7 +166,10 @@ const TaskScheduleModal = ({
         </div>
 
         <div className="task-sched-modal__field">
-          <span id={`${pinId}-label`}>시각 고정</span>
+          <span id={`${pinId}-label`} className="task-sched-modal__pin-label">
+            <WorkspaceIcon name="pin" />
+            시각 고정
+          </span>
           <button
             type="button"
             id={pinId}
@@ -179,7 +182,7 @@ const TaskScheduleModal = ({
             {timePinned ? '켜짐' : '꺼짐'}
           </button>
           <small id={`${pinId}-hint`}>
-            켜 두면 자동 배치가 이 일정을 옮기지 않아요. 시작 시각을 직접 바꾸면 저절로 켜져요.
+            자동 배치가 옮기지 않아요. 시작 시각을 바꾸면 저절로 켜져요
           </small>
         </div>
 

@@ -79,6 +79,7 @@ test('a replaced replanning preview stays for its exit, inert and hidden from as
       '../hooks/useDayReplan': () => ({ delay: '0', preview: closing ? null : preview, phase: 'idle', selectedIds: closing ? [] : [101],
         appliedCount: null, pinning: null, requiresPreview: false, accessDenied: false, error: null }),
       '../utils/replanning': utils, './DayReplanningPanel.css': {},
+      '@shared/components/common/WorkspaceIcon': () => null,
     }).default
     return renderToStaticMarkup(React.createElement(panel, { date: dayjs().tz('UTC').format('YYYY-MM-DD'), zoneId: 'UTC', onApplied() {} }))
   }

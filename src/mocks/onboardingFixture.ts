@@ -128,7 +128,7 @@ export const onboardingFixture: FixtureResponse = {
       guide: {
         behavior: items(
           '오늘 시작하지 않은 일정을 지금부터 빈 시간으로 앞당기는 안을 미리 보여 줘요.',
-          '"시작까지 여유(분)"를 넣으면 그만큼 뒤부터 놓아요.',
+          '"시작까지 여유"에 분을 넣으면 그만큼 뒤부터 놓아요.',
           '미리보기에서 옮길 일정을 고른 뒤 적용해요.',
         ),
         principle: [
@@ -150,7 +150,7 @@ export const onboardingFixture: FixtureResponse = {
         ],
         usage: items(
           '일정 화면에서 오늘을 보며 "자동 배치"를 눌러요.',
-          '필요하면 "시작까지 여유(분)"를 정하고 미리보기를 받아요.',
+          '필요하면 "시작까지 여유"를 정하고 미리보기를 받아요.',
           '옮길 일정을 고르고 적용해요.',
         ),
       },

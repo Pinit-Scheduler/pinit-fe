@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import dayjs from 'dayjs'
+import WorkspaceIcon from '@shared/components/common/WorkspaceIcon'
 import { usePresence } from '@shared/motion/usePresence'
 import useDayReplan, { type ReplanChangeReason } from '../hooks/useDayReplan'
 import { isReplanExpired, pinFocusTarget, relationTitles, replanReasonLabel, validateReplanDelay } from '../utils/replanning'
@@ -96,54 +97,50 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
         checked={replan.pinning?.scheduleId === scheduleId ? replan.pinning.timePinned : pinned}
         onChange={(event) => void replan.setPinned(scheduleId, event.target.checked)}
         disabled={inputsOff || !isToday || replan.accessDenied} />
+      <WorkspaceIcon name="pin" />
       <span>시각 고정</span>
     </label>
   )
   const format = (instant: string) => dayjs(instant).tz(preview?.zoneId ?? zoneId).format('HH:mm')
   const range = (start: string, end: string) => `${format(start)}–${format(end)}`
+  const delayDescribedBy = ['day-replan-delay-unit', delayError ? 'day-replan-delay-error' : null].filter(Boolean).join(' ')
 
   return (
-    <section className="day-replan" aria-labelledby="day-replan-title" aria-busy={busy}>
-      <div className="day-replan__heading">
-        <div>
-          <h2 id="day-replan-title">오늘 남은 일정 다시 짜기</h2>
-          <p>아직 시작하지 않은 일정을 지금부터 빈 시간에 다시 배치해요.</p>
-        </div>
-        <span className="day-replan__date">{dayjs(`${date}T12:00`).format('M월 D일')}</span>
-      </div>
-
+    <section className="day-replan" aria-busy={busy}>
       <form className="day-replan__controls" onSubmit={(event) => { event.preventDefault(); void replan.loadPreview() }}>
-        <label htmlFor="day-replan-delay">시작까지 여유(분)</label>
+        <label htmlFor="day-replan-delay">시작까지 여유</label>
         <div className="day-replan__delay">
           <input id="day-replan-delay" type="number" min="0" max="240" step="1" inputMode="numeric"
             value={replan.delay} onChange={(event) => replan.changeDelay(event.target.value)}
             disabled={replan.phase === 'apply' || replan.phase === 'pin' || disabled || !isToday || replan.accessDenied}
-            aria-invalid={Boolean(delayError)} aria-describedby={delayError ? 'day-replan-delay-error' : undefined} />
+            aria-invalid={Boolean(delayError)} aria-describedby={delayDescribedBy} />
+          <span id="day-replan-delay-unit">분</span>
         </div>
         <button id="day-replan-submit" className="day-replan__primary" type="submit" disabled={busy || disabled || Boolean(delayError) || !isToday || replan.accessDenied}>
-          {replan.phase === 'preview' ? '다시 배치하는 중…' : '변경 미리보기'}
+          {replan.phase === 'preview' ? '불러오는 중…' : '미리보기'}
         </button>
+        <span className="day-replan__date">{dayjs(`${date}T12:00`).format('M월 D일')}</span>
         {delayError && <p id="day-replan-delay-error" className="day-replan__error">{delayError}</p>}
       </form>
 
-      <p className="day-replan__policy">시각 고정·반복·진행 중·일시정지·완료 일정은 그대로 두고, 생활 시간과 마감·선행 작업을 지켜 배치해요. 그대로 두는 일정과도 겹치지 않게 하고, 일정 사이에는 10분을 비워요.</p>
-      {!isToday && <p className="day-replan__error" role="status">날짜가 바뀌었어요. 오늘 계획을 다시 열어 주세요.</p>}
+      {!isToday && <p className="day-replan__error" role="status">날짜가 바뀌었어요. 화면을 다시 열어 주세요</p>}
       {replan.error && <p className="day-replan__error" role="alert">{replan.error}</p>}
-      {replan.accessDenied && <p className="day-replan__error" role="status">이 계획을 이용할 수 없어요. 화면을 새로고침한 뒤 다시 시도해 주세요.</p>}
+      {replan.accessDenied && <p className="day-replan__error" role="status">이 화면을 쓸 수 없어요. 새로고침해 주세요</p>}
       {replan.pinStatus && <p className="day-replan__success" role="status">{replan.pinStatus}</p>}
-      {replan.appliedCount !== null && <p className="day-replan__success" role="status">{replan.appliedCount}개 일정의 시간을 변경했어요. 일정 목록에서 확인할 수 있어요.</p>}
+      {replan.appliedCount !== null && <p className="day-replan__success" role="status">{replan.appliedCount}개 일정을 옮겼어요</p>}
 
       {previewPresence.mounted && preview && (
         <div className="day-replan__preview" data-state={leaving ? 'closing' : undefined}
           inert={leaving || undefined} aria-hidden={leaving || undefined}>
           <div className="day-replan__summary">
-            <h3 id="day-replan-result" tabIndex={-1}>미리보기 결과</h3>
-            <span>{preview.changes.length}개 이동 제안</span>
+            <h3 id="day-replan-result" tabIndex={-1}>미리보기</h3>
+            <span>{preview.changes.length}개 옮김</span>
           </div>
-          <p className="day-replan__hint">체크한 일정만 옮겨요. 선택하지 않은 일정은 원래 시간에 남아서 충돌하거나 선행 순서가 맞지 않으면 전체 적용이 거절될 수 있어요. 시각 고정을 바꾸면 새 미리보기를 받아요.</p>
-          {preview.changes.length === 0 && <p className="day-replan__empty">지금 옮길 수 있는 일정이 없어요. 아래 유지·배치 불가 사유를 확인해 주세요.</p>}
+          {preview.changes.length > 0
+            ? <p className="day-replan__hint">체크한 일정만 옮겨요</p>
+            : <p className="day-replan__empty">옮길 일정이 없어요</p>}
           {rows.length > 0 && (
-            <ol className="day-replan__changes" aria-label="미리보기 결과 시간표">
+            <ol className="day-replan__changes" aria-label="미리보기 시간표">
               {rows.map((row, index) => (
                 <li key={row.item.scheduleId} className="day-replan__row" id={`day-replan-row-${row.item.scheduleId}`} tabIndex={-1} data-moved={row.moved || undefined}
                   style={{ '--replan-stagger': Math.min(index, 6) } as CSSProperties}>
@@ -154,21 +151,17 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
                         <input type="checkbox" checked={shownSelectedIds.includes(row.item.scheduleId)}
                           onChange={(event) => replan.toggle(row.item.scheduleId, event.target.checked)} disabled={inputsOff} />
                         <span className="day-replan__title">{row.item.title}</span>
-                        {row.moved && <span className="day-replan__badge">바뀜</span>}
                       </label>
                     ) : <span className="day-replan__title">{row.item.title}</span>}
                     <TaskLines preview={preview} item={row.item} />
                     {row.kind === 'change' ? (
-                      <>
-                        <div className="day-replan__times">
-                          <span><small>변경 전</small><time dateTime={row.item.beforeStart}>{range(row.item.beforeStart, row.item.beforeEnd)}</time></span>
-                          <span aria-hidden="true">→</span>
-                          <span><small>변경 후</small><time dateTime={row.item.afterStart}>{range(row.item.afterStart, row.item.afterEnd)}</time></span>
-                        </div>
-                        {!row.moved && <span className="day-replan__reason">원래 시각에 남아요</span>}
-                        {row.item.calibrationApplied && <small className="day-replan__hint">시간 보정 설정 반영</small>}
-                      </>
-                    ) : <span className="day-replan__reason">{replanReasonLabel(row.item.reason)}</span>}
+                      <p className="day-replan__meta">
+                        {row.moved
+                          ? <span>원래 <time dateTime={row.item.beforeStart}>{range(row.item.beforeStart, row.item.beforeEnd)}</time></span>
+                          : <span>원래 시각에 남아요</span>}
+                        {row.moved && row.item.calibrationApplied && <span>보정됨</span>}
+                      </p>
+                    ) : row.item.reason !== 'TIME_PINNED' && <p className="day-replan__meta"><span>{replanReasonLabel(row.item.reason)}</span></p>}
                     {row.kind === 'change'
                       ? pinToggle(row.item.scheduleId, row.item.title, false)
                       : row.item.reason === 'TIME_PINNED' && pinToggle(row.item.scheduleId, row.item.title, true)}
@@ -179,18 +172,28 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
           )}
           {preview.unplaced.length > 0 && (
             <div className="day-replan__reasons">
-              <h3>배치하지 못한 일정 · {preview.unplaced.length}개</h3>
-              <p className="day-replan__hint">적용해도 이 일정은 원래 시간에 남아요.</p>
-              <ul>{preview.unplaced.map((item) => <li key={item.scheduleId}><strong>{item.title}</strong><TaskLines preview={preview} item={item} /><span>{replanReasonLabel(item.reason)}</span>{pinToggle(item.scheduleId, item.title, false)}</li>)}</ul>
+              <div className="day-replan__summary">
+                <h3>못 옮기는 일정 {preview.unplaced.length}</h3>
+                <span>원래 시간에 남아요</span>
+              </div>
+              <ul>{preview.unplaced.map((item) => (
+                <li key={item.scheduleId}>
+                  <span className="day-replan__title">{item.title}</span>
+                  <TaskLines preview={preview} item={item} />
+                  <p className="day-replan__meta"><span>{replanReasonLabel(item.reason)}</span></p>
+                  {pinToggle(item.scheduleId, item.title, false)}
+                </li>
+              ))}</ul>
             </div>
           )}
-          {expired && !leaving && <p className="day-replan__error" role="status">미리보기가 15분 지나 만료됐어요. 새 미리보기를 받아 주세요.</p>}
+          {expired && !leaving && <p className="day-replan__error" role="status">미리보기가 만료됐어요. 다시 받아 주세요</p>}
           {preview.changes.length > 0 && (
             <div className="day-replan__apply">
-              <span aria-live="polite">{selectedCount}개 선택</span>
               <button type="button" className="day-replan__primary"
                 disabled={selectedCount === 0 || busy || disabled || expired || !isToday || replan.requiresPreview || replan.accessDenied}
-                onClick={() => void replan.applySelection()}>{replan.phase === 'apply' ? '변경 적용 중…' : replan.phase === 'pin' ? '시각 고정 저장 중…' : '선택한 변경 적용'}</button>
+                onClick={() => void replan.applySelection()}>
+                {replan.phase === 'apply' ? '적용 중…' : replan.phase === 'pin' ? '고정 저장 중…' : selectedCount > 0 ? `${selectedCount}개 적용` : '적용'}
+              </button>
             </div>
           )}
         </div>

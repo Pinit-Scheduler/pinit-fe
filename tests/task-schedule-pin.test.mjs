@@ -75,6 +75,8 @@ test('the toggle is named by its label and described by its hint, with ids from 
   assert.equal(hintId, 'id-timePinned-hint')
   const label = findElement(tree, (node) => node.props?.id === labelId)
   const hint = findElement(tree, (node) => node.props?.id === hintId)
-  assert.equal(label.props.children, '시각 고정')
-  assert.match(String(hint.props.children), /자동 배치가 이 일정을 옮기지 않아요/)
+  const [icon, text] = label.props.children
+  assert.equal(icon.props.name, 'pin', 'the label starts with the pin icon')
+  assert.equal(text, '시각 고정')
+  assert.equal(hint.props.children, '자동 배치가 옮기지 않아요. 시작 시각을 바꾸면 저절로 켜져요')
 })

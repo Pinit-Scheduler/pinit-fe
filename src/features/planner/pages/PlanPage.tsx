@@ -108,7 +108,7 @@ const PlanPage = () => {
           setCalibrationError(
             getRequestFailureMessage(
               err,
-              '보정 설정을 불러오지 못했어요.',
+              '보정 설정을 불러오지 못했어요',
             ),
           )
         }
@@ -135,17 +135,12 @@ const PlanPage = () => {
       hasCalibration.current = Boolean(saved)
       setCalibration(saved)
       setCalibrationRevision((value) => value + 1)
-      addToast(
-        enabled
-          ? '기록 기반 보정을 켰어요. 새 미리보기를 받아 주세요.'
-          : '기록 기반 보정을 껐어요. 새 미리보기를 받아 주세요.',
-        'success',
-      )
+      addToast(enabled ? '보정을 켰어요' : '보정을 껐어요', 'success')
     } catch (err) {
       setCalibrationError(
         getRequestFailureMessage(
           err,
-          '보정 설정을 저장하지 못했어요.',
+          '보정 설정을 저장하지 못했어요',
         ),
       )
       setCalibrationRetryValue(enabled)
@@ -169,17 +164,16 @@ const PlanPage = () => {
   return (
     <section className="plan-page">
       <header className="plan-page__header">
-        <p className="plan-page__eyebrow">하루 계획</p>
         <h1 className="plan-page__title">오늘 일정 자동 배치</h1>
         <p className="plan-page__description">
-          오늘 시작 전 일정을 지금부터 빈 시간으로 앞당겨 다시 놓아요. 시각
-          고정이 켜진 일정은 그대로예요.
+          시작 전 일정을 지금부터 빈 시간으로 앞당겨요
         </p>
         <Link
+          className="plan-page__forecast"
           to="/app/deadline-risk"
           onClick={tabLinkClick('/app/deadline-risk')}
         >
-          마감 전에 시간이 충분한지 예보 보기
+          마감 위험 예보 보기 <span aria-hidden="true">→</span>
         </Link>
       </header>
 
@@ -233,25 +227,22 @@ const PlanPage = () => {
                 : calibration
                   ? calibration.enabled
                     ? '켜짐'
-                    : '꺼짐 · 기본값'
+                    : '꺼짐'
                   : '설정 확인 필요'}
           </span>
         </div>
         <p id="plan-calibration-description">
-          최근 {calibration?.windowDays ?? 90}일의 유효한 실행 기록이{' '}
-          {calibration?.minSamples ?? 5}개 이상 쌓이면 다시 놓는 일정의 길이를
-          보정합니다. 작업에 입력한 예상 시간 자체는 바꾸지 않습니다.
+          최근 {calibration?.windowDays ?? 90}일 실행 기록이{' '}
+          {calibration?.minSamples ?? 5}개 이상이면 작업 일정 길이를 기록에
+          맞춰요. 예상 시간은 바꾸지 않아요.
         </p>
         {calibration?.enabled &&
           !hasUsableFactor(calibration) &&
           !isLoadingCalibration && (
             <p className="plan-page__hint">
-              아직 기록이 부족해 현재는 기본 예상 시간을 사용해요.
+              아직 기록이 부족해 예상 시간 그대로 써요
             </p>
           )}
-        <p className="plan-page__hint">
-          설정을 바꾸면 화면의 미리보기를 지워요. 새 미리보기를 받아 주세요.
-        </p>
         {calibrationError && (
           <div className="plan-page__calibration-error" role="alert">
             <span>{calibrationError}</span>
@@ -282,19 +273,19 @@ const PlanPage = () => {
               inert={calibrationNudge.closing || undefined}
             >
               <p>
-                <WorkspaceIcon name="clock" /> 지난 기록으로 보면 예상과 실제
-                걸린 시간이 달라요. 보정하면 다시 놓는 일정의 길이를 기록에
-                맞춰요.
+                <WorkspaceIcon name="clock" /> 지난 기록에서 예상과 실제 걸린
+                시간이 달라요
               </p>
               <div className="plan-page__nudge-actions">
                 <button
                   type="button"
+                  className="plan-page__nudge-action"
                   onClick={() => void changeCalibration(true)}
                   disabled={
                     isUpdatingCalibration || isLoadingCalibration || replanBusy
                   }
                 >
-                  {isUpdatingCalibration ? '저장 중...' : '보정 적용하기'}
+                  {isUpdatingCalibration ? '저장 중…' : '보정 켜기'}
                 </button>
                 <Link
                   to="/app/statistics"
@@ -304,6 +295,7 @@ const PlanPage = () => {
                 </Link>
                 <button
                   type="button"
+                  className="plan-page__nudge-close"
                   aria-label="보정 안내 닫기"
                   onClick={() =>
                     dismiss(
@@ -330,7 +322,7 @@ const PlanPage = () => {
                   <WorkspaceIcon name="meal" />
                   <WorkspaceIcon name="moon" />{' '}
                 </span>
-                식사·수면 시간을 알려 주시면 그 시간은 비워 두고 배치해요.
+                식사·수면 시간을 넣으면 그 시간은 비워 두고 놓아요
               </p>
               <div className="plan-page__nudge-actions">
                 <Link
@@ -341,6 +333,7 @@ const PlanPage = () => {
                 </Link>
                 <button
                   type="button"
+                  className="plan-page__nudge-close"
                   aria-label="생활 시간 안내 닫기"
                   onClick={() =>
                     dismiss('routinesCard', NUDGE_KEYS.planRoutinesCardDismissed)

@@ -78,9 +78,10 @@ test('the plan page is today’s automatic arrangement with its calibration card
   panels.length = 0
   links.length = 0
   const html = render()
-  assert.match(html, /<p class="plan-page__eyebrow">하루 계획<\/p>/)
+  assert.doesNotMatch(html, /plan-page__eyebrow|하루 계획/, 'the top bar already names the tab')
   assert.match(html, /<h1 class="plan-page__title">오늘 일정 자동 배치<\/h1>/)
-  assert.match(html, /오늘 시작 전 일정을 지금부터 빈 시간으로 앞당겨 다시 놓아요\. 시각 고정이 켜진 일정은 그대로예요\./)
+  assert.match(html, /<p class="plan-page__description">시작 전 일정을 지금부터 빈 시간으로 앞당겨요<\/p>/)
+  assert.match(html, /<a href="\/app\/deadline-risk">마감 위험 예보 보기 <span aria-hidden="true">→<\/span><\/a>/)
   for (const gone of ['다시 제안받기', '마감 범위', '제안 블록', '하루 목표', '배치하지 못한 작업', '계획일', '선택한 블록으로 일정 만들기', '하루 열기에서 고른'])
     assert.ok(!html.includes(gone), gone)
   assert.match(html, /data-onboarding-anchor="plan.controls"/)
@@ -100,10 +101,10 @@ test('calibration option remains visible with no usable history and never opts i
   assert.match(html, /설정 확인 중/)
   assert.match(html, /type="checkbox" disabled=""/)
   assert.doesNotMatch(html, /type="checkbox"[^>]*checked=""/)
-  assert.match(html, /최근 90일의 유효한 실행 기록이 5개 이상/)
-  assert.match(html, /입력한 예상 시간 자체는 바꾸지 않습니다/)
+  assert.match(html, /최근 90일 실행 기록이 5개 이상이면 작업 일정 길이를 기록에 맞춰요\. 예상 시간은 바꾸지 않아요\./)
   assert.match(html, /plan-calibration-description/)
-  assert.match(html, /설정을 바꾸면 화면의 미리보기를 지워요\. 새 미리보기를 받아 주세요\./)
+  for (const gone of ['설정을 바꾸면 화면의 미리보기를 지워요', '바꾸지 않습니다', '보정합니다', '기본값'])
+    assert.ok(!html.includes(gone), gone)
 })
 
 const srcDir = fileURLToPath(new URL('../src/', import.meta.url))

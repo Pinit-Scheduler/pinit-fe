@@ -267,3 +267,14 @@
   font-weight: 600;
   border-width: 2px;
 }
+
+.schedule-form__pin-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.schedule-form__pin-label .workspace-icon {
+  width: 16px;
+  height: 16px;
+}

@@ -16,12 +16,6 @@
   gap: 4px;
 }
 
-.plan-page__eyebrow {
-  color: var(--c-slate-500);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-}
-
 .plan-page__title {
   font-size: 20px;
   margin: 0;
@@ -34,6 +28,18 @@
   margin: 0;
 }
 
+/* 마감 위험 예보로 가는 조용한 텍스트 링크(오늘 화면의 "달력 보기 →"와 같은 모양). */
+.plan-page__forecast {
+  align-self: flex-start;
+  font-size: 13px;
+  color: var(--c-slate-500);
+  text-decoration: none;
+  transition: color var(--motion-fast) var(--motion-ease);
+}
+.plan-page__forecast:hover {
+  color: var(--c-blue-600);
+}
+
 /* 온보딩 기준점(plan.controls). 자동 배치 패널을 감싼다. */
 .plan-page__controls {
   display: flex;
@@ -41,7 +47,7 @@
 }
 
 .plan-page__calibration-option {
-  padding: 14px 16px;
+  padding: 16px;
   border: 1px solid var(--c-slate-200);
   border-radius: 10px;
   background: var(--c-surface);
@@ -59,8 +65,8 @@
 .plan-page__calibration-option-head label {
   display: flex;
   align-items: center;
-  gap: 9px;
-  min-height: 34px;
+  gap: 8px;
+  min-height: 36px;
   color: var(--c-slate-800);
   font-size: 14px;
   font-weight: 600;
@@ -85,21 +91,21 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 9px 11px;
+  padding: 8px 12px;
   background: var(--c-red-50);
-  border-radius: 7px;
+  border-radius: 8px;
   color: var(--c-red-700);
   font-size: 13px;
   line-height: 1.6;
 }
 .plan-page__calibration-error button {
   flex-shrink: 0;
-  min-height: 38px;
+  min-height: 40px;
   border: 1px solid var(--c-slate-200);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--c-surface);
   color: var(--c-slate-700);
-  padding: 7px 10px;
+  padding: 8px 12px;
 }
 @media (max-width: 760px) {
   .plan-page__calibration-option-head label {
@@ -121,7 +127,7 @@
   animation: motion-fade-in var(--motion-base) var(--motion-ease) both;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   padding: 12px;
   border-radius: 12px;
   background: var(--c-blue-50);
@@ -138,18 +144,33 @@
 .plan-page__nudge-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
 }
 
-.plan-page__nudge-actions a {
+.plan-page__nudge-actions a,
+.plan-page__nudge-action {
   color: var(--c-blue-700);
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
 }
 
-.plan-page__nudge-actions button {
+.plan-page__nudge-action {
+  border: none;
+  background: none;
+  padding: 0;
+}
+
+.plan-page__nudge-action:disabled {
+  opacity: 0.55;
+}
+
+.plan-page__nudge-close {
+  margin-left: auto;
   border: none;
   background: none;
   color: var(--c-slate-400);
   font-size: 12px;
-  padding: 2px 6px;
+  padding: 4px 8px;
 }
