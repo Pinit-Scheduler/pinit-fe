@@ -743,7 +743,7 @@ const validateSelection = (snapshot: Snapshot, changes: Map<number, Change>, sel
   }
 }
 
-/** `validateRequest`: 회원 시간대가 아니라 요청 시간대의 오늘만, 늦어진 시간은 0~240분. */
+/** `validateRequest`: 회원 시간대가 아니라 요청 시간대의 오늘만, 시작까지 여유는 0~240분. */
 const validateRequest = (request: ReplanRequest, now: number, path: string) => {
   if (request.date !== localDate(now, request.zoneId)) throw badRequest(REPLAN_MESSAGES.TODAY_ONLY, path)
   if (request.delayMinutes < 0 || request.delayMinutes > 240) throw badRequest(REPLAN_MESSAGES.DELAY_RANGE, path)

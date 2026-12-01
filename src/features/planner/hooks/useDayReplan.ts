@@ -3,7 +3,7 @@ import { ApiError } from '@shared/api/httpClient'
 import { getRequestFailureMessage, readFailureMessage } from '@shared/api/errorMessage'
 import { getAccessToken, getTokenSubject } from '@shared/api/authTokens'
 import { evictWorkspaceResource, getResourceRevision } from '@features/spaces/metadata'
-import { applyDayReplan, previewDayReplan } from '../api/replanning'
+import { applyDayReplan, previewDayReplan, setScheduleTimePinned } from '../api/replanning'
 import { buildReplanApplyRequest, companionsFor, validateReplanDelay } from '../utils/replanning'
 import type { DayReplanPreview } from '../types/replan'
 
@@ -22,22 +22,26 @@ const conflictMessage = (serverMessage: string | null | undefined, preview: DayR
 }
 const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404, 410].includes(error.status)
 
+type Phase = 'idle' | 'preview' | 'apply' | 'pin'
+
 /**
  * 오늘 일정 자동 배치는 내 하루 전체라서 스페이스·프로젝트를 보내지 않고, 스페이스 선택이 바뀌어도 미리보기를 지우지 않는다.
- * 각 훅은 한 회원에 속한다.
+ * 각 훅은 한 회원에 속한다. `onApplied`는 서버에서 바뀐 일정 id를 받는다(적용한 일정, 시각 고정을 바꾼 일정).
  */
 const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) => void) => {
   const [delay, setDelay] = useState('0')
   const [preview, setPreview] = useState<DayReplanPreview | null>(null)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
-  const [phase, setPhase] = useState<'idle' | 'preview' | 'apply'>('idle')
+  const [phase, setPhase] = useState<Phase>('idle')
+  /** 저장 중인 시각 고정. 새 미리보기가 올 때까지 그 행의 토글은 누른 값으로 보인다. */
+  const [pinning, setPinning] = useState<{ scheduleId: number; timePinned: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [requiresPreview, setRequiresPreview] = useState(false)
   const [accessDenied, setAccessDenied] = useState(false)
   const [appliedCount, setAppliedCount] = useState<number | null>(null)
   const request = useRef(0)
   const busy = useRef(false)
-  const work = useRef<'idle' | 'preview' | 'apply'>('idle')
+  const work = useRef<Phase>('idle')
   const alive = useRef(true)
   const controller = useRef<AbortController | null>(null)
   const previewRef = useRef<DayReplanPreview | null>(null)
@@ -57,6 +61,7 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
       setPhase('idle')
       setPreview(null)
       setSelectedIds([])
+      setPinning(null)
       setError(null)
       setAppliedCount(null)
       setRequiresPreview(true)
@@ -97,6 +102,7 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
     previewRef.current = null
     setPreview(null)
     setSelectedIds([])
+    setPinning(null)
     setRequiresPreview(true)
   }
   const changeDelay = (value: string) => {
@@ -206,7 +212,48 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
     }
   }
 
-  return { delay, changeDelay, preview, selectedIds, toggle, loadPreview, applySelection, phase, error, requiresPreview, accessDenied, appliedCount }
+  /**
+   * 미리보기의 한 일정의 시각 고정을 바꾼다. 누른 때부터 옛 미리보기는 적용할 수 없고, 저장되면 곧바로 새 미리보기를 받는다.
+   * 저장하지 못했으면(결과를 모르는 경우 포함) 새 미리보기를 받아야 적용할 수 있다.
+   */
+  const setPinned = async (scheduleId: number, timePinned: boolean) => {
+    if (busy.current || accessDenied || !previewRef.current) return
+    busy.current = true
+    work.current = 'pin'
+    const sequence = ++request.current
+    const subject = actor()
+    controller.current?.abort()
+    setPhase('pin')
+    setPinning({ scheduleId, timePinned })
+    setRequiresPreview(true)
+    setError(null)
+    setAppliedCount(null)
+    try {
+      await setScheduleTimePinned(scheduleId, timePinned)
+    } catch (err) {
+      if (alive.current && sequence === request.current) {
+        busy.current = false
+        work.current = 'idle'
+        setPhase('idle')
+        setPinning(null)
+        if (subject === actor()) setError(getRequestFailureMessage(err, '시각 고정을 바꾸지 못했어요. 새 미리보기를 받아 주세요.'))
+      }
+      return
+    }
+    if (subject !== actor()) return
+    const current = alive.current && sequence === request.current
+    // The pin is saved: drop the schedule's old version as apply does. That also drops this preview.
+    evictWorkspaceResource('schedule', scheduleId, true)
+    if (!alive.current) return
+    try { void Promise.resolve(onApplied([scheduleId])).catch(() => {}) } catch { /* only a cache refresh */ }
+    if (!current) return
+    busy.current = false
+    work.current = 'idle'
+    setPhase('idle')
+    await loadPreview()
+  }
+
+  return { delay, changeDelay, preview, selectedIds, toggle, loadPreview, applySelection, setPinned, pinning, phase, error, requiresPreview, accessDenied, appliedCount }
 }
 
 export default useDayReplan

@@ -31,9 +31,17 @@
 .day-replan__changes > li { animation: motion-rise-in var(--motion-enter) var(--motion-ease) both; animation-delay: calc(60ms + var(--replan-stagger, 0) * var(--motion-stagger)); }
 .day-replan__changes, .day-replan__reasons ul { list-style: none; padding: 0; margin: 0; }
 .day-replan__changes > li + li { border-top: 1px solid var(--c-slate-200); }
-.day-replan__change { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0; cursor: pointer; }
+/* The timetable: the slot on the left is where the schedule sits once applied as chosen. */
+.day-replan__row { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; padding: 12px 0; }
+.day-replan__slot { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--c-slate-600); padding-top: 2px; }
+.day-replan__row[data-moved] .day-replan__slot { color: var(--c-blue-600); font-weight: 600; }
+.day-replan__change { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .day-replan__change > input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--c-blue-600); }
 .day-replan__change-content { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.day-replan__badge { flex-shrink: 0; padding: 1px 7px; border-radius: 999px; background: var(--c-blue-50); color: var(--c-blue-700); font-size: 11px; font-weight: 600; }
+.day-replan__reason { color: var(--c-slate-600); font-size: 12px; line-height: 1.65; }
+.day-replan__pin { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 32px; font-size: 12px; color: var(--c-slate-700); cursor: pointer; }
+.day-replan__pin > input { width: 16px; height: 16px; accent-color: var(--c-blue-600); }
 .day-replan__title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .day-replan__times { display: flex; align-items: center; gap: 16px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .day-replan__times > span { display: flex; flex-direction: column; gap: 3px; }
@@ -53,6 +61,8 @@
   .day-replan { padding: 12px; }
   .day-replan__primary, .day-replan__delay input { min-height: 44px; }
   .day-replan__times { gap: 10px; font-size: 13px; }
+  .day-replan__row { grid-template-columns: 1fr; gap: 6px; }
+  .day-replan__pin { min-height: 44px; }
   .day-replan__heading { align-items: flex-start; }
 }
 

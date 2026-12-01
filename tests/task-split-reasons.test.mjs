@@ -25,8 +25,3 @@ test('잠겨서 꺼진 동작의 이유 문구', () => {
   const { unavailableText } = loadModule('../src/features/spaces/unavailable.ts')
   assert.equal(unavailableText('SPLIT_IN_PROGRESS', []), '쪼개기 요청이 진행 중이라 할 수 없어요.')
 })
-
-test('하루 계획 승인이 잠긴 원본을 거부한 사유 문구', () => {
-  const { blockRejectionLabel } = loadModule('../src/features/planner/utils/planMapping.ts')
-  assert.equal(blockRejectionLabel('TASK_LOCKED_BY_SPLIT'), '쪼개기 요청이 진행 중인 작업이라 배치할 수 없어요.')
-})

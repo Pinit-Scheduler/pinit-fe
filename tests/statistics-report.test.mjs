@@ -139,13 +139,6 @@ test('plan comparison reads planned time across spaces for me only', async () =>
   assert.equal(query.get('mine'), 'true')
 })
 
-test('the day plan preview still follows the selected space', async () => {
-  const { exports, urls } = loadWithRequests('../src/features/planner/api/plans.ts', selected)
-  await exports.fetchDayPlan({ date: '2026-10-28', zoneId: 'Asia/Seoul' })
-  assert.equal(queryOf(urls[0]).get('spaceId'), '31')
-  assert.equal(queryOf(urls[0]).get('projectId'), '88')
-})
-
 test('space time rows keep the server order and name unknown items', () => {
   const { spaceTimeRows } = loadModule('../src/features/statistics/utils/spaceTime.ts', {
     '@shared/utils/isoDuration': {

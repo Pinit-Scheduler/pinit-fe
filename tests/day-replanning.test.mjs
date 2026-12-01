@@ -49,7 +49,7 @@ const deferred = () => {
 class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status }
 }
-const harness = ({ previewApi = async () => preview(), applyApi = async () => ({ appliedScheduleIds: [101] }), onApplied = () => {} } = {}) => {
+const harness = ({ previewApi = async () => preview(), applyApi = async () => ({ appliedScheduleIds: [101] }), pinApi = async () => ({}), onApplied = () => {} } = {}) => {
   const state = []
   let cursor = 0
   let effectSetup = false
@@ -86,7 +86,7 @@ const harness = ({ previewApi = async () => preview(), applyApi = async () => ({
         emit('workspace:resources-evicted', { scheduleIds: [id], taskIds: [] })
       },
     },
-    '../api/replanning': { previewDayReplan: previewApi, applyDayReplan: applyApi },
+    '../api/replanning': { previewDayReplan: previewApi, applyDayReplan: applyApi, setScheduleTimePinned: pinApi },
     '../utils/replanning': utils,
   }, { window: events }).default
   return {
@@ -346,9 +346,9 @@ const loadPanel = (hook) => {
     '@shared/motion/usePresence': { usePresence: (value) => ({ mounted: Boolean(value), closing: false, value: value || undefined }) },
   }).default
 }
-const renderPanel = (replan) => renderToStaticMarkup(React.createElement(
-  loadPanel(() => ({ delay: '0', phase: 'idle', selectedIds: [101], appliedCount: null, preview: null, ...replan })),
-  { date: '2026-11-09', zoneId: 'Asia/Seoul', onApplied() {} },
+const renderPanel = (replan, date = '2026-11-09') => renderToStaticMarkup(React.createElement(
+  loadPanel(() => ({ delay: '0', phase: 'idle', selectedIds: [101], appliedCount: null, preview: null, pinning: null, ...replan })),
+  { date, zoneId: 'Asia/Seoul', onApplied() {} },
 ))
 
 test('rendered preview exposes before/after, protected reasons and original-slot policy in requested timezone', () => {
@@ -478,4 +478,130 @@ test('central cache invalidation removes changed IDs and preserves protected act
   assert.equal(after.schedulesById[105].state, 'IN_PROGRESS')
   assert.equal(after.activeSchedule.id, 105)
   assert.equal(before[101].state, 'NOT_STARTED')
+})
+
+/* ---------------------------------------------------------------- */
+/* 미리보기 결과 시간표와 시각 고정 토글.                              */
+/* ---------------------------------------------------------------- */
+
+test('the pin API saves timePinned on my own schedule through the personal route, without a version', async () => {
+  const calls = []
+  const api = load('../src/features/planner/api/replanning.ts', {
+    '@shared/api/config': { buildApiUrl: (path, version) => `/${version}${path}` },
+    '@shared/api/httpClient': { httpClient: async (url, options) => { calls.push({ url, options }); return { id: 103, timePinned: false } } },
+  })
+  await api.setScheduleTimePinned(103, false)
+  await api.setScheduleTimePinned(101, true)
+  assert.equal(calls[0].url, '/v2/schedules/103')
+  assert.equal(calls[0].options.method, 'PATCH')
+  assert.deepEqual(plain(calls[0].options.json), { timePinned: false })
+  assert.deepEqual(plain(calls[1].options.json), { timePinned: true })
+})
+
+test('a pin toggle keeps apply off from the click until a new preview arrives, then asks for one', async () => {
+  const pin = deferred(), pins = [], changed = []
+  let previews = 0, applies = 0
+  const host = harness({
+    previewApi: async () => { ++previews; return preview() },
+    applyApi: async () => { ++applies; return { appliedScheduleIds: [101] } },
+    pinApi: (id, value) => { pins.push([id, value]); return pin.promise },
+    onApplied: (ids) => changed.push(plain(ids)),
+  })
+  await host.render().loadPreview()
+  assert.equal(host.render().requiresPreview, false)
+  const pinning = host.render().setPinned(101, true)
+  assert.deepEqual(pins, [[101, true]])
+  assert.equal(host.render().requiresPreview, true, 'the old preview can no longer be applied')
+  assert.equal(host.render().phase, 'pin')
+  assert.deepEqual(plain(host.render().pinning), { scheduleId: 101, timePinned: true })
+  await host.render().applySelection()
+  await host.render().setPinned(102, true)
+  assert.equal(applies, 0, 'no apply while the pin is saving')
+  assert.equal(pins.length, 1, 'one pin at a time')
+  pin.resolve({ id: 101, timePinned: true })
+  await pinning
+  assert.equal(previews, 2, 'a new preview is requested right after the pin is saved')
+  assert.deepEqual(host.evicted, [101], 'the stale version of the pinned schedule is dropped')
+  assert.deepEqual(changed, [[101]], 'the page refreshes the pinned schedule')
+  assert.equal(host.render().requiresPreview, false)
+  assert.equal(host.render().pinning, null)
+  assert.equal(host.render().phase, 'idle')
+  await host.render().applySelection()
+  assert.equal(applies, 1)
+})
+
+test('a failed pin shows the server message and still requires a new preview', async () => {
+  let previews = 0
+  const host = harness({
+    previewApi: async () => { ++previews; return preview() },
+    pinApi: async () => { throw new ApiError('일정을 찾을 수 없어요.', 404) },
+  })
+  await host.render().loadPreview()
+  await host.render().setPinned(103, false)
+  assert.equal(host.render().error, '일정을 찾을 수 없어요.')
+  assert.equal(host.render().requiresPreview, true)
+  assert.equal(host.render().pinning, null)
+  assert.equal(host.render().phase, 'idle')
+  assert.equal(host.render().accessDenied, false, 'a pin failure does not lock the panel')
+  assert.equal(previews, 1)
+  assert.deepEqual(host.evicted, [])
+})
+
+test('the preview reads as a timetable: kept and unchosen schedules at their own time, chosen moves at the new time', () => {
+  const plan = preview()
+  // 일정 1(101): 01:00→01:30 고름. 일정 2(102): 02:00→02:30 고르지 않음. 점심 약속(103): 03:00 유지.
+  const html = renderPanel({ preview: plan, selectedIds: [101] })
+  const rows = [...html.matchAll(/<li class="day-replan__row"[^>]*>[\s\S]*?<\/li>/g)].map(([row]) => row)
+  assert.equal(rows.length, 3, 'changes and kept schedules; unplaced ones have no time')
+  assert.match(rows[0], /<time class="day-replan__slot" dateTime="2026-11-09T01:30:00Z">10:30–11:00<\/time>/)
+  assert.match(rows[0], /일정 1/)
+  assert.match(rows[0], /data-moved="true"/)
+  assert.match(rows[0], /바뀜/)
+  assert.match(rows[1], /<time class="day-replan__slot" dateTime="2026-11-09T02:00:00Z">11:00–11:30<\/time>/)
+  assert.match(rows[1], /일정 2/)
+  assert.doesNotMatch(rows[1], /data-moved|바뀜/)
+  assert.match(rows[2], /12:00–13:00/)
+  assert.match(rows[2], /점심 약속/)
+  assert.doesNotMatch(rows[2], /data-moved|바뀜/)
+  // 고르면 새 시각으로 옮겨 그린다.
+  const both = renderPanel({ preview: plan, selectedIds: [101, 102] })
+  assert.match(both, /dateTime="2026-11-09T02:30:00Z">11:30–12:00<\/time>/)
+})
+
+test('every moved and kept row has a "시각 고정" toggle, on only for TIME_PINNED; unplaced rows have none', () => {
+  const plan = withOutsideSpace()
+  const html = renderPanel({ preview: plan, selectedIds: [101, 102] })
+  const toggles = [...html.matchAll(/<input type="checkbox" role="switch"[^>]*>/g)].map(([input]) => input)
+  assert.equal(toggles.length, 4, 'two moves and two kept schedules')
+  const toggleFor = (title) => toggles.find((input) => input.includes(`aria-label="${title} 시각 고정"`))
+  assert.match(toggleFor('점심 약속'), /checked=""/)
+  for (const title of ['일정 1', '일정 2', '다른 스페이스 일정']) assert.doesNotMatch(toggleFor(title), /checked/, title)
+  assert.doesNotMatch(html, /aria-label="마감 일정 시각 고정"/)
+  assert.match(html, />시각 고정</)
+  // 저장하는 동안에는 누른 값으로 보이고, 모든 입력과 적용이 꺼진다.
+  const saving = renderPanel({ preview: plan, selectedIds: [101, 102], phase: 'pin', requiresPreview: true, pinning: { scheduleId: 101, timePinned: true } })
+  assert.match(saving.match(/<input type="checkbox" role="switch"[^>]*aria-label="일정 1 시각 고정"[^>]*>/)[0], /checked=""[^>]*disabled=""|disabled=""[^>]*checked=""/)
+  assert.match(saving.match(/<button type="button" class="day-replan__primary"[^>]*>/)[0], /disabled=""/)
+})
+
+test('apply stays off while a new preview is required after a pin', () => {
+  const html = renderPanel({ preview: preview(), selectedIds: [101], requiresPreview: true })
+  assert.match(html.match(/<button type="button" class="day-replan__primary"[^>]*>/)[0], /disabled=""/)
+  const dayjs = require('dayjs')
+  const today = dayjs().tz('Asia/Seoul').format('YYYY-MM-DD')
+  const fresh = { ...preview(), date: today, plannedAt: new Date().toISOString() }
+  const ready = renderPanel({ preview: fresh, selectedIds: [101], requiresPreview: false }, today)
+  assert.match(renderPanel({ preview: fresh, selectedIds: [101], requiresPreview: true }, today).match(/<button type="button" class="day-replan__primary"[^>]*>/)[0], /disabled=""/)
+  assert.doesNotMatch(ready.match(/<button type="button" class="day-replan__primary"[^>]*>/)[0], /disabled/)
+})
+
+test('a linked schedule without a readable title or relations draws no empty task line', () => {
+  const hidden = preview()
+  hidden.protectedSchedules[0] = { ...hidden.protectedSchedules[0], ...relations(77, null) }
+  hidden.unplaced[0] = { ...hidden.unplaced[0], ...relations(78, null) }
+  const html = renderPanel({ preview: hidden })
+  const row = html.match(/<li class="day-replan__row"[^>]*>(?:(?!<\/li>)[\s\S])*점심 약속[\s\S]*?<\/li>/)[0]
+  assert.doesNotMatch(row, /day-replan__task/)
+  const unplaced = html.match(/<li><strong>마감 일정<\/strong>[\s\S]*?<\/li>/)[0]
+  assert.doesNotMatch(unplaced, /day-replan__task/)
 })
