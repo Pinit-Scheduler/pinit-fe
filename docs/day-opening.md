@@ -2,7 +2,7 @@
 
 2026-11-28 기능 변경 문서다. 회원이 아침에 오늘 할 것을 고르고, 각각 "하면 뭐가 좋아지나"와 "다 했다고 말하려면 무엇이 끝나야 하나"를 적고, 할 일이면 분과 시각을 정한 뒤 시작하는 흐름(`/app/day-opening`)과 그 둘레(오늘 카드, 자동 열기, 완료 확인 시트, 통계 다짐 회고)를 설명한다. 화면은 ui-design에서 만들었고 이 저장소로 옮겼다.
 
-2026-11-30부터 흐름은 **일정 기준**이다(pinit-monolith ADR-0039 "하루 열기를 일정 기준으로", 설계 [하루 열기: 일정 기준으로 고르고 배정하기](https://github.com/Pinit-Scheduler/pinit-docs/blob/claude/pinit-schedule-animation-638equ/docs/superpowers/specs/2026-11-29-day-opening-schedule-based-design.md)). 후보는 오늘 내 일정(할 일이 붙은 것과 할 일 없는 회의·약속)과 아직 일정이 없는 내 할 일이다. 할 일은 왜·어디까지·얼마나·**언제**를, 일정은 왜·어디까지만 묻는다. 흐름 중 저장(R2)은 달력을 바꾸지 않고, **마무리(R4)가 한 트랜잭션으로 정한 시각에 일정을 만들거나 옮긴다**. 마무리 뒤 하루 계획으로 넘기는 단추와 `?taskIds=&minutes=` 링크는 없앴다(하루 계획 화면의 그 파라미터 처리는 남긴다). ADR-0039는 ADR-0038의 §2·§4·§5·§7·§9를 대신한다.
+2026-11-30부터 흐름은 **일정 기준**이다(pinit-monolith ADR-0039 "하루 열기를 일정 기준으로", 설계 [하루 열기: 일정 기준으로 고르고 배정하기](https://github.com/Pinit-Scheduler/pinit-docs/blob/claude/pinit-schedule-animation-638equ/docs/superpowers/specs/2026-11-29-day-opening-schedule-based-design.md)). 후보는 오늘 내 일정(할 일이 붙은 것과 할 일 없는 회의·약속)과 아직 일정이 없는 내 할 일이다. 할 일은 왜·어디까지·얼마나·**언제**를, 일정은 왜·어디까지만 묻는다. 흐름 중 저장(R2)은 달력을 바꾸지 않고, **마무리(R4)가 한 트랜잭션으로 정한 시각에 일정을 만들거나 옮긴다**. 마무리 뒤 하루 계획으로 넘기는 단추와 `?taskIds=&minutes=` 링크는 없앴다. 2026-12-02 A2 변경으로 하루 계획 화면의 그 파라미터 처리(`planFocus`, `PLAN_PATH`)와 `GET /v2/plans`·`POST /v2/plans/apply` 호출도 FE에서 없어졌다([day-arrangement.md](day-arrangement.md)). 하루 계획(`/app/plan`)은 오늘 일정 자동 배치만 한다. ADR-0039는 ADR-0038의 §2·§4·§5·§7·§9를 대신한다.
 
 **병합 조건(ADR-0039, E3 → E4).** `master`에 병합하면 Vercel이 바로 배포한다. 새 FE는 새 BE만 읽는다(R1의 `kind`·`scheduleCandidates`·`freeIntervals`, R2의 `scheduleId`·`plannedStart`, R4의 `taskVersions`와 일정을 만드는 마무리). 그래서 차례는 다음과 같고, FE 병합은 맨 끝이다.
 
@@ -76,7 +76,7 @@
 
 ## 계약 대조(ADR-0038, D4)
 
-TS 타입(`src/features/day-opening/api/dayOpeningApi.ts`), mock(`src/mocks/dayOpening.ts`, 하루 계획은 `src/mocks/planner.ts`)을 실제 백엔드(`pinit-monolith` head `782920d`, 읽기 전용)와 견줬다. 이 절의 BE 경로는 `modules/task/src/main/java/me/gg/pinit/pinittask/` 아래다.
+TS 타입(`src/features/day-opening/api/dayOpeningApi.ts`), mock(`src/mocks/dayOpening.ts`)을 실제 백엔드(`pinit-monolith` head `782920d`, 읽기 전용)와 견줬다. 이 절의 BE 경로는 `modules/task/src/main/java/me/gg/pinit/pinittask/` 아래다.
 
 - 기준: BE는 D3 리뷰(`7df8964`) 이후 하루 열기·하루 계획 소스가 바뀌지 않았다(`git log 7df8964..HEAD -- interfaces/dayopening application/dayopening domain/dayopening interfaces/planning application/planning`가 비어 있다. `782920d`는 ADR 글만 고쳤다).
 - 결과: D3 리뷰의 C1~C20이 모두 반영돼 있고, 새로 찾은 계약 차이는 없다. 그래서 ui-design도 FE의 `src`도 고치지 않았고 다시 옮길 것이 없다.
@@ -146,7 +146,9 @@ TS `classifySaveError`는 400의 `errors[i].field`·`rejectedValue`·`reason`을
 
 `domain/dayopening/exception/DayOpeningErrorMessages.java:6-28`의 19개 상수를 한 개씩 `src/mocks/dayOpening.ts`에서 찾았다(문자열 포함 검사, 각각 정확히 1회): `NO_ITEMS`, `TOO_MANY_ITEMS`, `DUPLICATE_TASK`, `TEXT_EMPTY`, `TEXT_TOO_LONG`, `SOURCE_WITHOUT_TEXT`, `MINUTES_OUT_OF_RANGE`, `MINUTES_NOT_STEP`, `FIRST_TASK_NOT_PICKED`, `TASK_NOT_PICKABLE`, `CONCURRENT_CHANGE`, `DAY_CHANGED`, `DAY_FINISHED`, `WITHDRAWN`, `ITEM_NOT_FOUND`, `RANGE_TOO_LONG`, `OUTCOME_NONE`, `RANGE_INVALID`, `CONSENT_OUTDATED`. 모두 바이트가 같다. 공통 `RequestErrorMessages`의 `INVALID_REQUEST`(`입력한 내용을 다시 확인해 주세요.`), `UNREADABLE_BODY`, `UNEXPECTED`도 mock에 같은 글로 있다. FE `src`(mock과 시험 제외)에는 서버 문구를 옮겨 적은 곳이 없다.
 
-### 하루 계획(고른 일)
+### 하루 계획(고른 일) — 없어짐
+
+2026-12-02 A2 변경으로 FE에서 고른 일을 하루 계획으로 넘기는 길(`GET /v2/plans`의 `taskIds`·`minutes`, `POST /v2/plans/apply`)과 이를 흉내 내던 mock `src/mocks/planner.ts`의 `/v2/plans` 처리기가 모두 없어졌다. 아래 표는 그 시점(BE `782920d`)의 대조 기록이며 현재 코드의 근거로 쓰지 않는다. `mock 하루 계획 응답`에 관한 "남긴 차이" 5번도 같은 이유로 더는 해당하지 않는다.
 
 | 항목 | BE | mock `planner.ts` | 판정 |
 |---|---|---|---|
@@ -233,7 +235,7 @@ D3 계획의 "이 계획이 정한 것" 표를 따르고, D3 실행에서 바뀐
 
 - 투어 중에는 자동 열기를 미룬다.
 - R3(제안)는 8초 뒤 끊기만 하고, 흐름을 닫을 때 끊지 않는다.
-- 하루 계획에는 첫 순서를 앞에 두어 보내지 않는다(서버가 `taskIds`의 순서를 보지 않는다). 화면도 "먼저 배치된다"고 말하지 않는다.
+- (2026-12-02 이후 해당 없음: 하루 계획으로 고른 일을 보내지 않는다.) 하루 계획에는 첫 순서를 앞에 두어 보내지 않는다(서버가 `taskIds`의 순서를 보지 않는다). 화면도 "먼저 배치된다"고 말하지 않는다.
 - 400 뒤에는 그 위반이 가리키는 단계로 돌아간다.
 - 자동 열기의 기기 기억은 계정마다다.
 
@@ -362,12 +364,12 @@ done
 
 `src/features/day-opening/` 아래:
 
-- `model/`: 순수 규칙(`flow`, `answers`, `today`, `format`, `labels`, `keys`, `streak`, `warmup`, `consent`, `saveQueue`, `planFocus`, 오늘 계획 판 `planPanel`, 마무리 시간표·핀 자리 `finale`, 뒤로 키의 막아 주는 기록 판단 `backGuard`).
+- `model/`: 순수 규칙(`flow`, `answers`, `today`, `format`, `labels`, `keys`, `streak`, `warmup`, `consent`, `saveQueue`, 오늘 계획 판 `planPanel`, 마무리 시간표·핀 자리 `finale`, 뒤로 키의 막아 주는 기록 판단 `backGuard`).
 - `api/`: `dayOpeningApi.ts`(R1~R6·동의, 저장 오류 분류 `classifySaveError`), `dayOpeningQuery.ts`.
 - `hooks/`: `useDayOpeningFlow`(흐름·저장·다시 정하기·판), `dayOpeningSaver`, `useDayOpeningToday`, `useSuggestions`, `useFinale`(마무리 단계 `pin` → `burst` → `done`), `usePlanOpen`(폰의 판 펼침), `useStepBackGuard`(막아 주는 기록을 쌓고 `POP`을 이전 단계·떠나기로 바꾸며 떠나는 길 `exit`를 준다).
 - `components/`: 흐름 단계(`steps/`), 오늘 카드, 설정 카드, 완료 확인(`CompletionCheckHost`), `CommitmentReviewSection`, `Celebration`, `FlowTopBar`, `FeedbackFooter`, 오늘 계획 판 `PlanPanel`, 안내 줄 `NoteLine`, 연속 알약 `StreakPill`.
 - `pages/DayOpeningPage.tsx`, `completionCheckStore.ts`, `paths.ts`, 스타일.
-- mock 둘: `src/mocks/dayOpening.ts`(와 `dayOpeningRecords.ts`), 하루 계획의 고른 일은 `src/mocks/planner.ts`.
+- mock 둘: `src/mocks/dayOpening.ts`(와 `dayOpeningRecords.ts`), 하루 계획의 `/v2/plans` 처리기는 A2에서 없어졌고 `src/mocks/planner.ts`는 생활 시간(`/v2/routines`)만 처리한다.
 - 시험: `tests/day-opening-*.test.mjs`(answers, api, back-guard, flow, flow-hook, format, layout, mocks, page, panel, parts, plan-mocks, review-section, save, saver, small, store, suggestions, today)와 `tests/native-shell.test.mjs`.
 - 브라우저 확인: `qa/day-opening/`(mock), `qa/day-opening-real/`(실제 BE, FE에만).
 
