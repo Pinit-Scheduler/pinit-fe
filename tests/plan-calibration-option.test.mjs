@@ -103,7 +103,7 @@ test('calibration option remains visible with no usable history and never opts i
   assert.match(html, /최근 90일의 유효한 실행 기록이 5개 이상/)
   assert.match(html, /입력한 예상 시간 자체는 바꾸지 않습니다/)
   assert.match(html, /plan-calibration-description/)
-  assert.match(html, /다음 미리보기부터 반영돼요/)
+  assert.match(html, /설정을 바꾸면 화면의 미리보기를 지워요\. 새 미리보기를 받아 주세요\./)
 })
 
 const srcDir = fileURLToPath(new URL('../src/', import.meta.url))
@@ -124,4 +124,111 @@ test('the FE no longer asks for a day plan or applies one (GET /v2/plans, POST /
     assert.doesNotMatch(text, /buildApiUrl\(\s*[`'"]\/plans[`'"?]/, path)
     assert.doesNotMatch(text, /[?&]horizonDays=|searchParams\.set\(\s*['"]horizonDays/, path)
   }
+})
+
+/* A small stateful React for one component: state, refs, memos and effects, no DOM. */
+const statefulPage = (overrides) => {
+  const slots = []
+  const pending = []
+  let cursor = 0
+  const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]))
+  const react = {
+    useState: (initial) => {
+      const i = cursor++
+      if (!(i in slots)) slots[i] = { value: typeof initial === 'function' ? initial() : initial }
+      const slot = slots[i]
+      return [slot.value, (next) => { slot.value = typeof next === 'function' ? next(slot.value) : next }]
+    },
+    useRef: (initial) => {
+      const i = cursor++
+      if (!(i in slots)) slots[i] = { current: initial }
+      return slots[i]
+    },
+    useMemo: (fn, deps) => {
+      const i = cursor++
+      if (!slots[i] || !same(slots[i].deps, deps)) slots[i] = { deps, value: fn() }
+      return slots[i].value
+    },
+    useEffect: (fn, deps) => {
+      const i = cursor++
+      const old = slots[i]
+      if (old && deps && same(old.deps, deps)) return
+      slots[i] = { deps }
+      pending.push(() => { old?.cleanup?.(); slots[i].cleanup = fn() })
+    },
+  }
+  const jsx = (type, props, key) => ({ type, props, key })
+  const Panel = () => null
+  const page = { exports: {} }
+  vm.runInNewContext(outputText, {
+    module: page,
+    exports: page.exports,
+    console,
+    require: requireFrom({
+      ...dependencies,
+      react,
+      'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'fragment' },
+      '../components/DayReplanningPanel': Panel,
+      ...overrides,
+    }),
+  })
+  const find = (node, match) => {
+    if (!node || typeof node !== 'object') return null
+    if (Array.isArray(node)) {
+      for (const child of node) { const hit = find(child, match); if (hit) return hit }
+      return null
+    }
+    if (match(node)) return node
+    return find(node.props?.children, match)
+  }
+  let tree
+  const render = () => {
+    cursor = 0
+    tree = page.exports.default()
+    while (pending.length) pending.shift()()
+    return tree
+  }
+  return {
+    render,
+    panel: () => find(render(), (node) => node.type === Panel),
+    checkbox: () => find(render(), (node) => node.props?.id === 'plan-calibration-enabled'),
+  }
+}
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve()
+}
+const calibrationOf = (enabled) => ({ enabled, windowDays: 90, minSamples: 5, factors: [] })
+
+test('a saved calibration change drops the preview on screen so it cannot be applied with the old setting', async () => {
+  let saved = calibrationOf(false)
+  let fail = false
+  const host = statefulPage({
+    '@features/calibration/api/calibration': {
+      fetchTimeCalibration: async () => calibrationOf(true),
+      updateTimeCalibration: async (enabled) => {
+        if (fail) throw new Error('저장 실패')
+        return (saved = calibrationOf(enabled))
+      },
+    },
+  })
+  const first = host.panel().key
+  await settle()
+  assert.equal(host.checkbox().props.checked, true)
+  assert.equal(host.panel().key, first, 'loading the setting keeps the panel and its preview')
+
+  // A failed save changes nothing on screen.
+  fail = true
+  host.checkbox().props.onChange({ target: { checked: false } })
+  await settle()
+  assert.equal(host.panel().key, first)
+
+  // A saved change remounts the panel: its preview (made with the old setting) is gone.
+  fail = false
+  host.checkbox().props.onChange({ target: { checked: false } })
+  await settle()
+  assert.equal(saved.enabled, false)
+  assert.equal(host.checkbox().props.checked, false)
+  const second = host.panel().key
+  assert.notEqual(second, first)
+  assert.equal(host.panel().props.date, '2026-11-03')
 })

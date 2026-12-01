@@ -45,6 +45,11 @@ const PlanPage = () => {
     boolean | null
   >(null)
   const [calibrationRefresh, setCalibrationRefresh] = useState(0)
+  /**
+   * 저장한 보정 변경 횟수. 미리보기는 보정 설정까지 담아 만들어져서 설정이 바뀌면 그대로 적용할 수 없다(서버가 거절한다).
+   * 패널 key에 넣어, 저장되면 화면의 미리보기를 지우고 새 미리보기를 받게 한다.
+   */
+  const [calibrationRevision, setCalibrationRevision] = useState(0)
   const calibrationRequest = useRef(0)
   const calibrationMutation = useRef(false)
   /** 설정을 한 번 받았으면, 다시 확인하는 동안에도 그 값을 보여 주고 조작할 수 있게 둔다 */
@@ -125,10 +130,11 @@ const PlanPage = () => {
       const saved = await updateTimeCalibration(enabled)
       hasCalibration.current = Boolean(saved)
       setCalibration(saved)
+      setCalibrationRevision((value) => value + 1)
       addToast(
         enabled
-          ? '기록 기반 보정을 켰어요. 다음 미리보기부터 반영돼요.'
-          : '기록 기반 보정을 껐어요. 다음 미리보기부터 기본 예상 시간을 써요.',
+          ? '기록 기반 보정을 켰어요. 새 미리보기를 받아 주세요.'
+          : '기록 기반 보정을 껐어요. 새 미리보기를 받아 주세요.',
         'success',
       )
     } catch (err) {
@@ -178,7 +184,7 @@ const PlanPage = () => {
         data-onboarding-anchor="plan.controls"
       >
         <DayReplanningPanel
-          key={`${today}@${zoneId}`}
+          key={`${today}@${zoneId}#${calibrationRevision}`}
           date={today}
           zoneId={zoneId}
           disabled={isUpdatingCalibration}
@@ -234,7 +240,7 @@ const PlanPage = () => {
             </p>
           )}
         <p className="plan-page__hint">
-          설정을 바꾸면 다음 미리보기부터 반영돼요.
+          설정을 바꾸면 화면의 미리보기를 지워요. 새 미리보기를 받아 주세요.
         </p>
         {calibrationError && (
           <div className="plan-page__calibration-error" role="alert">

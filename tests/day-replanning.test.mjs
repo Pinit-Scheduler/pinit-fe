@@ -612,3 +612,19 @@ test('a linked schedule without a readable title or relations draws no empty tas
   const unplaced = html.match(/<li><strong>마감 일정<\/strong>[\s\S]*?<\/li>/)[0]
   assert.doesNotMatch(unplaced, /day-replan__task/)
 })
+
+test('unchecking a move keeps every row in place; only its shown time goes back to the original', () => {
+  const plan = preview()
+  // 일정 1(101)은 01:00→04:30으로, 일정 2(102)는 02:00→01:30으로 옮겨진다. 점심 약속(103)은 03:00 유지.
+  plan.changes[0] = { ...plan.changes[0], afterStart: '2026-11-09T04:30:00Z', afterEnd: '2026-11-09T05:00:00Z' }
+  plan.changes[1] = { ...plan.changes[1], afterStart: '2026-11-09T01:30:00Z', afterEnd: '2026-11-09T02:00:00Z' }
+  const order = (selectedIds) => [...renderPanel({ preview: plan, selectedIds }).matchAll(/<li class="day-replan__row"[^>]*>[\s\S]*?<\/li>/g)]
+    .map(([row]) => [row.match(/day-replan__title">([^<]+)</)[1], row.match(/day-replan__slot"[^>]*>([^<]+)</)[1]])
+  const all = order([101, 102])
+  assert.deepEqual(all.map(([title]) => title), ['일정 2', '점심 약속', '일정 1'])
+  for (const selectedIds of [[101], [102], []])
+    assert.deepEqual(order(selectedIds).map(([title]) => title), ['일정 2', '점심 약속', '일정 1'], JSON.stringify(selectedIds))
+  // 체크를 빼면 그 줄은 제자리에서 원래 시각을 보인다.
+  assert.deepEqual(order([102])[2], ['일정 1', '10:00–10:30'])
+  assert.deepEqual(all[2], ['일정 1', '13:30–14:00'])
+})

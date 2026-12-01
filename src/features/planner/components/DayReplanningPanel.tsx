@@ -24,7 +24,8 @@ const TaskLines = ({ preview, item }: { preview: DayReplanPreview; item: ReplanR
 }
 
 /**
- * 미리보기 결과 시간표의 한 줄. 그대로인 일정(유지·고르지 않은 이동)은 원래 시각에, 고른 이동은 새 시각에 놓는다.
+ * 미리보기 결과 시간표의 한 줄. 그대로인 일정(유지·고르지 않은 이동)은 원래 시각을, 고른 이동은 새 시각을 보인다.
+ * 줄 차례는 고름과 상관없이 정한다(이동은 새 시각, 유지는 제 시각). 체크를 바꿔도 줄이 옮겨 가지 않아 포커스와 자리를 잃지 않는다.
  * 못 놓은 일정은 시각이 없어 시간표에 넣지 않는다.
  */
 type Row =
@@ -39,7 +40,8 @@ const timetable = (preview: DayReplanPreview, selectedIds: number[]): Row[] => {
       : { kind: 'change', item, start: item.beforeStart, end: item.beforeEnd, moved: false }),
     ...preview.protectedSchedules.map((item): Row => ({ kind: 'kept', item, start: item.start, end: item.end, moved: false })),
   ]
-  return rows.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || a.item.scheduleId - b.item.scheduleId)
+  const order = (row: Row) => Date.parse(row.kind === 'change' ? row.item.afterStart : row.item.start)
+  return rows.sort((a, b) => order(a) - order(b) || a.item.scheduleId - b.item.scheduleId)
 }
 
 const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false }: Props) => {
