@@ -26,6 +26,8 @@ dayjs.extend(timezone)
  * 서버 `DayReplanningService`·`DayReplanner`·`DayReplanningControllerV2`(pinit-monolith 11a5837a, ADR-0037)를
  * 읽고 옮겼다. 보호 사유와 그 순서, 장애물(완료하지 않은 내 일정 전부), 10분 간격, 5분 단위 시작, 마감·선행·후속,
  * 적용 재검증과 409 문구는 서버와 같다. 미리보기는 늘 내 하루 전체를 보고 스페이스·프로젝트는 옮길 대상만 줄인다.
+ * 자동 배치(ADR-0040, A1): 작업 없는 일정도 시각 고정이 꺼져 있으면 옮기고, 시각 고정이 켜진 일정은 `TIME_PINNED`로 둔다.
+ * `delayMinutes`는 "시작까지 여유"라서 지금 + 여유부터 빈칸에 채우며 원래 시작보다 앞당길 수 있다.
  * 줄인 것은 파일 끝 주석과 docs/purpose-spaces.md에 적었다.
  */
 
@@ -54,7 +56,7 @@ export const REPLAN_MESSAGES = {
   ZONE_MISMATCH: '회원 설정의 시간대와 지금 시간대가 달라요. 회원 설정의 시간대로 다시 시도해 주세요.',
   TOO_MANY_CANDIDATES: '오늘 다시 짤 일정이 100개를 넘어요. 스페이스나 프로젝트를 골라 범위를 줄여 주세요.',
   TODAY_ONLY: '오늘 일정만 다시 짤 수 있어요. 오늘 날짜로 다시 시도해 주세요.',
-  DELAY_RANGE: '늦어진 시간은 0~240분으로 입력해 주세요.',
+  DELAY_RANGE: '시작까지 여유는 0~240분으로 입력해 주세요.',
 } as const
 
 /** 서버 `RequestErrorMessages`와 `WorkspaceException.unavailable()`의 문구. */
@@ -258,10 +260,11 @@ const scale = (base: number, factor: number) => {
 
 type Candidate = {
   scheduleId: number
-  taskId: number
+  /** 작업이 연결되지 않은 일정은 null이고 마감·관계가 없다. */
+  taskId: number | null
   original: Span
   duration: number
-  deadline: number
+  deadline: number | null
   importance: number
   difficulty: number
   predecessors: number[]
@@ -289,27 +292,29 @@ const pass = (
   fixed: Span[],
   earliest: number,
   windowEnd: number,
-  delay: number,
   previouslyRejected: Set<number>,
 ) => {
+  // 마감 이른 순(마감 없음은 맨 뒤) → 중요도 → 난이도 → 원래 시작 → scheduleId
   const pending = [...candidates].sort(
     (a, b) =>
-      a.deadline - b.deadline || b.importance - a.importance || b.difficulty - a.difficulty || a.scheduleId - b.scheduleId,
+      (a.deadline ?? Infinity) - (b.deadline ?? Infinity) || b.importance - a.importance || b.difficulty - a.difficulty ||
+      a.original.start - b.original.start || a.scheduleId - b.scheduleId,
   )
-  const candidateIds = new Set(candidates.map((candidate) => candidate.taskId))
+  const taskIdsOf = (list: Candidate[]) => new Set(list.flatMap((candidate) => (candidate.taskId === null ? [] : [candidate.taskId])))
+  const candidateIds = taskIdsOf(candidates)
   const placedEnds = new Map<number, number>()
   const occupied = [...fixed]
   const placements: Placement[] = []
   const unplaced: Rejection[] = []
   while (pending.length) {
-    const pendingIds = new Set(pending.map((candidate) => candidate.taskId))
+    const pendingIds = taskIdsOf(pending)
     const next = pending.find((candidate) => candidate.predecessors.every((id) => !pendingIds.has(id)))
     if (!next) {
       pending.forEach((candidate) => unplaced.push({ candidate, reason: 'PREDECESSOR_NOT_PLACED' }))
       break
     }
     pending.splice(pending.indexOf(next), 1)
-    let start = Math.max(earliest, next.original.start + delay)
+    let start = earliest
     let blocked = false
     for (const predecessor of next.predecessors) {
       const fact = facts.get(predecessor)
@@ -329,11 +334,11 @@ const pass = (
       unplaced.push({ candidate: next, reason: 'PREDECESSOR_NOT_PLACED' })
       continue
     }
-    if (!(next.deadline > start)) {
+    if (next.deadline !== null && !(next.deadline > start)) {
       unplaced.push({ candidate: next, reason: 'DEADLINE_PASSED' })
       continue
     }
-    let limit = Math.min(next.deadline, windowEnd)
+    let limit = next.deadline === null ? windowEnd : Math.min(next.deadline, windowEnd)
     for (const successor of next.successors) {
       const fact = facts.get(successor)
       if (!candidateIds.has(successor) && fact && fact.scheduledStart !== null)
@@ -346,7 +351,7 @@ const pass = (
     }
     placements.push({ candidate: next, span: slot })
     occupied.push(slot)
-    placedEnds.set(next.taskId, slot.end)
+    if (next.taskId !== null) placedEnds.set(next.taskId, slot.end)
   }
   placements.sort((a, b) => a.span.start - b.span.start)
   return { placements, unplaced }
@@ -359,26 +364,27 @@ const plan = (
   fixed: Span[],
   earliest: number,
   windowEnd: number,
-  delay: number,
 ) => {
   let active = [...candidates]
   const retained = [...fixed]
   const rejected = new Map<number, string>()
+  const rejectedTaskIds = new Set<number>()
   let result: ReturnType<typeof pass>
   do {
-    result = pass(active, facts, retained, earliest, windowEnd, delay, new Set(rejected.keys()))
+    result = pass(active, facts, retained, earliest, windowEnd, rejectedTaskIds)
     if (!result.unplaced.length) break
     for (const rejection of result.unplaced) {
-      rejected.set(rejection.candidate.taskId, rejection.reason)
+      rejected.set(rejection.candidate.scheduleId, rejection.reason)
+      if (rejection.candidate.taskId !== null) rejectedTaskIds.add(rejection.candidate.taskId)
       retained.push(rejection.candidate.original)
     }
-    active = active.filter((candidate) => !rejected.has(candidate.taskId))
+    active = active.filter((candidate) => !rejected.has(candidate.scheduleId))
   } while (active.length)
   return {
     placements: active.length ? result.placements : [],
     unplaced: candidates
-      .filter((candidate) => rejected.has(candidate.taskId))
-      .map((candidate) => ({ candidate, reason: rejected.get(candidate.taskId)! })),
+      .filter((candidate) => rejected.has(candidate.scheduleId))
+      .map((candidate) => ({ candidate, reason: rejected.get(candidate.scheduleId)! })),
   }
 }
 
@@ -387,9 +393,10 @@ const plan = (
 // ---------------------------------------------------------------------------
 
 type Place = { spaceId: number; projectId: number | null; task: Task | undefined }
-type Change = {
+/** 응답 항목마다 붙는 작업 관계. 관계는 같은 응답에 나오는 작업으로만 거른다. */
+type Relations = { taskId: number | null; taskTitle: string | null; predecessorTaskIds: number[]; successorTaskIds: number[] }
+type Change = Relations & {
   scheduleId: number
-  taskId: number
   title: string
   expectedVersion: number
   beforeStart: number
@@ -403,8 +410,8 @@ type Snapshot = {
   windowStart: number
   windowEnd: number
   changes: Change[]
-  protectedSchedules: { scheduleId: number; title: string; start: number; end: number; reason: string }[]
-  unplaced: { scheduleId: number; taskId: number; title: string; reason: string }[]
+  protectedSchedules: (Relations & { scheduleId: number; title: string; start: number; end: number; reason: string })[]
+  unplaced: (Relations & { scheduleId: number; title: string; reason: string })[]
   scheduleById: Map<number, ScheduleResponse>
   taskById: Map<number, Task>
   predecessors: Map<number, number[]>
@@ -419,6 +426,9 @@ const placeOf = (reader: number, schedule: ScheduleResponse): Place => {
   return { spaceId: placement.spaceId, projectId: placement.projectId, task }
 }
 
+/** A1 이후 일정의 시각 고정. 일정 타입에 필드가 생기기 전에도 목업 데이터가 켤 수 있다. */
+const isTimePinned = (schedule: ScheduleResponse) => (schedule as { timePinned?: boolean }).timePinned === true
+
 /** 보호 사유. 순서는 서버 `protectedReason`과 같다. 스페이스·프로젝트가 비어 있으면 거르지 않는다. */
 const protectedReason = (
   schedule: ScheduleResponse,
@@ -431,7 +441,9 @@ const protectedReason = (
 ) => {
   const task = place.task
   if (localDate(startOf(schedule), zoneId) !== date) return 'OUTSIDE_TODAY'
-  if (schedule.taskId == null) return 'INDEPENDENT_APPOINTMENT'
+  // 작업 없는 일정은 자리가 없어서(ADR-0037) 어떤 범위를 보내도 제자리에 둔다.
+  if (schedule.taskId == null && spaceId !== null) return 'OUTSIDE_SPACE'
+  if (schedule.taskId == null && projectId !== null) return 'OUTSIDE_PROJECT'
   if (spaceId !== null && place.spaceId !== spaceId) return 'OUTSIDE_SPACE'
   if (projectId !== null && projectId !== place.projectId) return 'OUTSIDE_PROJECT'
   // 일정에 저장된 담당자가 아니라 연결 작업의 담당자만 본다.
@@ -440,7 +452,8 @@ const protectedReason = (
   if (schedule.state === 'IN_PROGRESS') return 'IN_PROGRESS'
   if (schedule.state === 'SUSPENDED') return 'SUSPENDED'
   if (schedule.state === 'COMPLETED') return 'COMPLETED'
-  if (!task || isDone(task) || (task.availableFrom && task.availableFrom > date)) return 'TASK_UNAVAILABLE'
+  if (isTimePinned(schedule)) return 'TIME_PINNED'
+  if (schedule.taskId != null && (!task || isDone(task) || (task.availableFrom && task.availableFrom > date))) return 'TASK_UNAVAILABLE'
   return null
 }
 
@@ -538,8 +551,8 @@ const assemble = (
 
   const fixed: Span[] = [...routineSpans]
   const candidates: Candidate[] = []
-  const protectedSchedules: Snapshot['protectedSchedules'] = []
-  const unavailable: Snapshot['unplaced'] = []
+  const protectedSchedules: { scheduleId: number; title: string; start: number; end: number; reason: string }[] = []
+  const unavailable: { scheduleId: number; taskId: number; title: string; reason: string }[] = []
   // 블록 길이는 스페이스와 상관없이 내 완료 기록으로 보정한다(ADR-0037 §10). mock 계수는 고정값이다.
   const calibrationEnabled = isMockCalibrationEnabled()
   for (const schedule of existing) {
@@ -554,24 +567,32 @@ const assemble = (
         protectedSchedules.push({ scheduleId: schedule.id, title: schedule.title, start: original.start, end: original.end, reason })
       continue
     }
-    if (invalidDependencies.has(task!.id)) {
+    if (!task) {
+      // 작업 없는 일정도 옮긴다(ADR-0040). 마감·보정·관계가 없다.
+      candidates.push({
+        scheduleId: schedule.id, taskId: null, original, duration: durationOf(schedule, undefined), deadline: null,
+        importance: 0, difficulty: 0, predecessors: [], successors: [],
+      })
+      continue
+    }
+    if (invalidDependencies.has(task.id)) {
       fixed.push(original)
-      unavailable.push({ scheduleId: schedule.id, taskId: task!.id, title: schedule.title, reason: 'PREDECESSOR_NOT_PLACED' })
+      unavailable.push({ scheduleId: schedule.id, taskId: task.id, title: schedule.title, reason: 'PREDECESSOR_NOT_PLACED' })
       continue
     }
     let duration = durationOf(schedule, task)
-    const factor = mockCalibrationFactor(task!.difficulty)
-    if (factor !== null) duration = Math.max(duration, scale(effectiveExpectedMinutes(task!) * MINUTE, factor))
+    const factor = mockCalibrationFactor(task.difficulty)
+    if (factor !== null) duration = Math.max(duration, scale(effectiveExpectedMinutes(task) * MINUTE, factor))
     candidates.push({
       scheduleId: schedule.id,
-      taskId: task!.id,
+      taskId: task.id,
       original,
       duration,
-      deadline: startOfDay(nextDay(task!.dueDate.date), task!.dueDate.zoneId || zoneId),
-      importance: task!.importance,
-      difficulty: task!.difficulty,
-      predecessors: predecessors.get(task!.id) ?? [],
-      successors: successors.get(task!.id) ?? [],
+      deadline: startOfDay(nextDay(task.dueDate.date), task.dueDate.zoneId || zoneId),
+      importance: task.importance,
+      difficulty: task.difficulty,
+      predecessors: predecessors.get(task.id) ?? [],
+      successors: successors.get(task.id) ?? [],
     })
   }
   if (candidates.length > MAX_CANDIDATES) throw badRequest(REPLAN_MESSAGES.TOO_MANY_CANDIDATES, path)
@@ -592,32 +613,58 @@ const assemble = (
     })
   }
 
-  const result = plan(candidates, facts, fixed, earliest, end, delayMinutes * MINUTE)
-  const changes: Change[] = result.placements
-    .filter((placement) => !sameSpan(placement.span, placement.candidate.original))
+  const result = plan(candidates, facts, fixed, earliest, end)
+  const moved = result.placements.filter((placement) => !sameSpan(placement.span, placement.candidate.original))
+  // 관계는 같은 응답의 바뀜·보호·못 놓음에 나오는 읽을 수 있는 작업으로만 거른다(ADR-0040).
+  const shown = new Set<number>()
+  protectedSchedules.forEach((item) => {
+    const place = places.get(item.scheduleId)!
+    if (place.task) shown.add(place.task.id)
+  })
+  unavailable.forEach((item) => shown.add(item.taskId))
+  moved.forEach(({ candidate }) => candidate.taskId !== null && shown.add(candidate.taskId))
+  result.unplaced.forEach(({ candidate }) => candidate.taskId !== null && shown.add(candidate.taskId))
+  const relate = (taskId: number | null): Relations => {
+    const task = taskId === null ? undefined : taskById.get(taskId)
+    const among = (map: Map<number, number[]>) =>
+      taskId === null ? [] : [...new Set(map.get(taskId) ?? [])].filter((id) => shown.has(id))
+    return {
+      taskId,
+      taskTitle: task ? task.title : null,
+      predecessorTaskIds: among(predecessors),
+      successorTaskIds: among(successors),
+    }
+  }
+  const changes: Change[] = moved
     .map(({ candidate, span }) => {
       const schedule = scheduleById.get(candidate.scheduleId)!
       return {
         scheduleId: schedule.id,
-        taskId: candidate.taskId,
+        ...relate(candidate.taskId),
         title: schedule.title,
         expectedVersion: placementOf('schedule', schedule.id).version,
         beforeStart: candidate.original.start,
         beforeEnd: candidate.original.end,
         afterStart: span.start,
         afterEnd: span.end,
-        calibrationApplied: calibrationEnabled,
+        calibrationApplied: calibrationEnabled && candidate.taskId !== null,
       }
     })
-  const unplaced = [
-    ...unavailable,
+  const unplaced: Snapshot['unplaced'] = [
+    ...unavailable.map(({ scheduleId, taskId, title, reason }) => ({ scheduleId, ...relate(taskId), title, reason })),
     ...result.unplaced.map(({ candidate, reason }) => ({
       scheduleId: candidate.scheduleId,
-      taskId: candidate.taskId,
+      ...relate(candidate.taskId),
       title: scheduleById.get(candidate.scheduleId)!.title,
       reason,
     })),
   ]
+  const protectedWithRelations: Snapshot['protectedSchedules'] = protectedSchedules.map((item) => {
+    const schedule = scheduleById.get(item.scheduleId)!
+    const task = places.get(item.scheduleId)!.task
+    // 읽을 수 없는 작업에 연결된 일정은 taskId만 보이고 제목과 관계는 숨긴다.
+    return { ...item, ...(task ? relate(task.id) : { taskId: schedule.taskId ?? null, taskTitle: null, predecessorTaskIds: [], successorTaskIds: [] }) }
+  })
 
   // 미리보기와 적용이 같은 상태를 봤는지 가리는 지문. 서버처럼 요청, 설정, 생활 시간, 권한, 작업, 일정, 관계, 결과를 담는다.
   const token = fingerprint([
@@ -631,7 +678,7 @@ const assemble = (
     }),
     existing.map((schedule) => [schedule.id, placementOf('schedule', schedule.id).version, schedule.taskId ?? null,
       schedule.state, schedule.title, startOf(schedule), schedule.plannedDuration, schedule.recurrence?.seriesId ?? null,
-      schedule.duration, places.get(schedule.id)!.spaceId, places.get(schedule.id)!.projectId]),
+      schedule.duration, places.get(schedule.id)!.spaceId, places.get(schedule.id)!.projectId, isTimePinned(schedule)]),
     edges, changes, unplaced,
   ])
   return {
@@ -639,7 +686,7 @@ const assemble = (
     windowStart: earliest,
     windowEnd: end,
     changes,
-    protectedSchedules,
+    protectedSchedules: protectedWithRelations,
     unplaced,
     scheduleById,
     taskById,

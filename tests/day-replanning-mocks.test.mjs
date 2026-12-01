@@ -5,7 +5,7 @@ import { setup } from './support/mocks.mjs'
 // 개발용 목업의 오늘 남은 일정 재배치가 서버 계약(pinit-monolith 11a5837a `DayReplanningService`, ADR-0037)을
 // 따르는지 본다. 문구는 서버 `PlanningErrorMessages`의 재배치 문구와 같아야 한다.
 const ZONE = 'Asia/Seoul'
-const DELAY_RANGE = '늦어진 시간은 0~240분으로 입력해 주세요.'
+const DELAY_RANGE = '시작까지 여유는 0~240분으로 입력해 주세요.'
 const SNAPSHOT_CHANGED = '미리보기 뒤에 일정이나 계획 조건이 바뀌었어요. 변경 미리보기를 다시 받아 주세요.'
 const PREVIEW_EXPIRED = '미리보기가 만료됐어요. 변경 미리보기를 다시 받아 주세요.'
 const SELECTION_RANGE = '옮길 일정을 1~100개 골라 주세요. 같은 일정은 한 번만 고를 수 있어요.'
@@ -27,6 +27,9 @@ const context = () => {
   const ctx = setup()
   const db = ctx.load('src/mocks/db.ts')
   const replanning = ctx.load('src/mocks/replanning.ts')
+  // 반복 시리즈가 오늘 요일에 깔아 두는 일정·작업은 요일마다 달라지므로 치운다. 이 시험이 쓰는 반복은 직접 심는다.
+  for (const list of [db.mockSchedules, db.mockTasks])
+    for (let index = list.length - 1; index >= 0; index--) if (list[index].recurrence) list.splice(index, 1)
   let now = at('08:00')
   replanning.setMockReplanClock(() => now)
   const schedule = (title) => db.mockSchedules.find((item) => item.title === title)
@@ -56,7 +59,7 @@ const context = () => {
 }
 
 test('a preview without a scope covers my whole day: my non-completed schedules block, 10-minute gaps, 5-minute starts', async () => {
-  const { preview, reasons, moved, schedule } = context()
+  const { preview, reasons, moved, schedule, task } = context()
   const response = await preview()
   assert.equal(response.status, 200)
   const body = response.body
@@ -67,13 +70,16 @@ test('a preview without a scope covers my whole day: my non-completed schedules 
   assert.equal(body.windowStart, iso('08:30'))
   assert.equal(body.windowEnd, iso('23:00'))
   assert.match(body.snapshotToken, /^[0-9a-f]{64}$/)
-  // 마감 → 중요도 → 난이도 순으로 놓고, 지킬 일정·이미 놓은 블록과 10분을 띄운다.
+  // 지금 + 여유(08:30)부터 마감 → 중요도 → 난이도 순으로 빈칸에 채우고 마감 없는 일정은 맨 뒤다. 원래 시작보다 앞당긴다.
   assert.deepEqual(moved(body), {
-    '릴리즈 노트 초안 쓰기': [iso('11:00'), iso('12:00')],
-    '온보딩 문구 초안': [iso('14:00'), iso('14:40')],
-    // 14:30에서 시작하려다 온보딩 블록(14:40까지), QA 싱크(15:00~15:30), 노트 정리(16:30~17:00)를 차례로 피한다.
-    '알림 점검': [iso('17:10'), iso('17:55')],
-    '저녁 걷기': [iso('20:00'), iso('20:30')],
+    '온보딩 문구 초안': [iso('08:30'), iso('09:10')],
+    '저녁 걷기': [iso('09:20'), iso('09:50')],
+    '릴리즈 노트 초안 쓰기': [iso('10:00'), iso('11:00')],
+    // 선행(UI 리서치의 진행 중 블록)이 08:15에 끝나 10분 뒤부터 가능하지만 앞 블록들 뒤에 놓인다.
+    '알림 점검': [iso('11:10'), iso('11:55')],
+    // 작업 없는 일정은 마감이 없어 뒤에 원래 시작 순으로 놓인다.
+    'QA 싱크': [iso('12:05'), iso('12:35')],
+    '릴리즈 노트 정리': [iso('12:45'), iso('13:15')],
   })
   assert.deepEqual(body.changes.map((item) => item.afterStart), [...body.changes.map((item) => item.afterStart)].sort())
   const notes = body.changes.find((item) => item.title === '릴리즈 노트 초안 쓰기')
@@ -82,12 +88,18 @@ test('a preview without a scope covers my whole day: my non-completed schedules 
   assert.equal(notes.expectedVersion, 1)
   assert.equal(notes.taskId, schedule('릴리즈 노트 초안 쓰기').taskId)
   assert.equal(notes.calibrationApplied, false)
+  // 응답의 작업 관계: 작업 제목, 같은 응답에 나오는 선행·후속만.
+  assert.equal(notes.taskTitle, '릴리즈 노트 초안 쓰기')
+  assert.deepEqual([notes.predecessorTaskIds, notes.successorTaskIds], [[], []])
+  const alarm = body.changes.find((item) => item.title === '알림 점검')
+  assert.deepEqual([alarm.taskTitle, alarm.predecessorTaskIds, alarm.successorTaskIds], ['푸시 알림 세팅', [task('UI 리서치 정리').id], []])
+  // 작업 없는 일정: 작업·관계 없음, 보정 표시 없음.
+  const sync = body.changes.find((item) => item.title === 'QA 싱크')
+  assert.deepEqual([sync.taskId, sync.taskTitle, sync.predecessorTaskIds, sync.successorTaskIds, sync.calibrationApplied], [null, null, [], [], false])
   // 진행 중 일정은 지금부터 남은 시간(최소 15분)을 차지한다. 내일 시작하는 일정은 오늘과 겹치지 않아 목록에 없다.
-  assert.deepEqual(reasons(body), {
-    'Deep Work 블록': 'IN_PROGRESS',
-    '릴리즈 노트 정리': 'INDEPENDENT_APPOINTMENT',
-    'QA 싱크': 'INDEPENDENT_APPOINTMENT',
-  })
+  assert.deepEqual(reasons(body), { 'Deep Work 블록': 'IN_PROGRESS' })
+  const running0 = body.protectedSchedules.find((item) => item.title === 'Deep Work 블록')
+  assert.deepEqual([running0.taskId, running0.taskTitle, running0.successorTaskIds], [task('UI 리서치 정리').id, 'UI 리서치 정리', [task('푸시 알림 세팅').id]])
   const running = body.protectedSchedules.find((item) => item.title === 'Deep Work 블록')
   assert.deepEqual([running.start, running.end], [iso('08:00'), iso('08:15')])
   assert.deepEqual(body.unplaced, [])
@@ -96,24 +108,23 @@ test('a preview without a scope covers my whole day: my non-completed schedules 
   assert.ok(![...body.changes, ...body.protectedSchedules, ...body.unplaced].some((item) => item.scheduleId === theirs))
 })
 
-test('a space narrows what may move: my schedules on tasks outside it are OUTSIDE_SPACE and still take their time', async () => {
+test('a space narrows what may move: my schedules outside it, and every schedule without a task, stay put and still take their time', async () => {
   const { preview, reasons, moved, moveTo } = context()
-  moveTo('저녁 걷기', '11:00') // 개인 스페이스 작업의 일정을 노트 블록이 갈 자리에 둔다.
+  moveTo('저녁 걷기', '09:30') // 개인 스페이스 작업의 일정을 노트 블록이 갈 자리에 둔다.
   const team = (await preview({ spaceId: 2, projectId: null })).body
   assert.equal(team.spaceId, 2)
   assert.equal(team.projectId, null)
   assert.deepEqual(moved(team), {
-    // 11:00에서 시작하려다 걷기(11:00~11:30)를 피한다.
-    '릴리즈 노트 초안 쓰기': [iso('11:40'), iso('12:40')],
-    // 14:00에서 시작하려다 스페이스 밖이라 지키는 알림 점검(14:00~14:45), QA 싱크(15:00~15:30)를 피한다.
-    '온보딩 문구 초안': [iso('15:40'), iso('16:20')],
+    '온보딩 문구 초안': [iso('08:30'), iso('09:10')],
+    // 09:20에서 시작하려다 스페이스 밖이라 지키는 걷기(09:30~10:00)를 피해 그 뒤 10분을 비운다.
+    '릴리즈 노트 초안 쓰기': [iso('10:10'), iso('11:10')],
   })
-  // OUTSIDE_SPACE는 진행 중보다 먼저 본다.
+  // 어떤 스페이스를 보내도 작업 없는 일정은 제자리에 두고, OUTSIDE_SPACE는 진행 중보다 먼저 본다.
   assert.deepEqual(reasons(team), {
     'Deep Work 블록': 'OUTSIDE_SPACE',
     '알림 점검': 'OUTSIDE_SPACE',
-    '릴리즈 노트 정리': 'INDEPENDENT_APPOINTMENT',
-    'QA 싱크': 'INDEPENDENT_APPOINTMENT',
+    '릴리즈 노트 정리': 'OUTSIDE_SPACE',
+    'QA 싱크': 'OUTSIDE_SPACE',
     '저녁 걷기': 'OUTSIDE_SPACE',
   })
 
@@ -122,20 +133,23 @@ test('a space narrows what may move: my schedules on tasks outside it are OUTSID
   assert.deepEqual(Object.keys(moved(project)), ['릴리즈 노트 초안 쓰기'])
   assert.equal(reasons(project)['온보딩 문구 초안'], 'OUTSIDE_PROJECT')
   assert.equal(reasons(project)['저녁 걷기'], 'OUTSIDE_SPACE')
+  assert.equal(reasons(project)['QA 싱크'], 'OUTSIDE_SPACE')
 
-  // 화면이 개인 스페이스를 고르면 팀 작업의 일정이 OUTSIDE_SPACE다.
+  // 개인 스페이스를 보내도 작업 없는 일정은 옮기지 않는다. 그래서 내 하루 전체는 스페이스를 보내지 않는다.
   const personal = (await preview({ spaceId: -1, projectId: null })).body
   assert.equal(personal.spaceId, -1)
   assert.equal(reasons(personal)['릴리즈 노트 초안 쓰기'], 'OUTSIDE_SPACE')
   assert.equal(reasons(personal)['온보딩 문구 초안'], 'OUTSIDE_SPACE')
+  assert.equal(reasons(personal)['QA 싱크'], 'OUTSIDE_SPACE')
   assert.deepEqual(Object.keys(moved(personal)).sort(), ['알림 점검', '저녁 걷기'])
 
-  // 프로젝트만 보내면 개인 스페이스의 프로젝트로 확인하고, 스페이스로는 거르지 않는다.
+  // 프로젝트만 보내면 개인 스페이스의 프로젝트로 확인하고, 스페이스로는 거르지 않는다. 작업 없는 일정은 OUTSIDE_PROJECT다.
   const health = (await preview({ projectId: 12 })).body
   assert.equal(health.spaceId, null)
   assert.equal(health.projectId, 12)
   assert.deepEqual(Object.keys(moved(health)), ['저녁 걷기'])
   assert.equal(reasons(health)['릴리즈 노트 초안 쓰기'], 'OUTSIDE_PROJECT')
+  assert.equal(reasons(health)['QA 싱크'], 'OUTSIDE_PROJECT')
 })
 
 test('protection reasons follow the server order and completed schedules stay listed without blocking', async () => {
@@ -160,18 +174,27 @@ test('protection reasons follow the server order and completed schedules stay li
   const done = schedule('Deep Work 블록')
   moveTo('Deep Work 블록', '11:00')
   done.state = 'COMPLETED'
+  // 시각 고정이 켜진 일정은 TIME_PINNED다. 완료·일시정지처럼 먼저 보는 사유가 있으면 그 사유가 앞선다.
+  schedule('QA 싱크').timePinned = true
+  done.timePinned = true
+  schedule('알림 점검').timePinned = true
 
   const body = (await preview()).body
   assert.deepEqual(reasons(body), {
     'Deep Work 블록': 'COMPLETED',
     '알림 점검': 'SUSPENDED',
     '회고 준비': 'OUTSIDE_TODAY',
-    '릴리즈 노트 정리': 'INDEPENDENT_APPOINTMENT',
-    'QA 싱크': 'INDEPENDENT_APPOINTMENT',
+    'QA 싱크': 'TIME_PINNED',
     '온보딩 문구 초안': 'TASK_UNAVAILABLE',
     '저녁 걷기': 'RECURRING_SCHEDULE',
   })
-  assert.deepEqual(moved(body), { '릴리즈 노트 초안 쓰기': [iso('11:00'), iso('12:00')] })
+  // 시각 고정이 꺼진 작업 없는 일정(릴리즈 노트 정리)은 옮긴다. 시각 고정 일정(QA 싱크 15:00~15:30)은 장애물이다.
+  const timePinned = body.protectedSchedules.find((item) => item.title === 'QA 싱크')
+  assert.deepEqual([timePinned.taskId, timePinned.taskTitle, timePinned.predecessorTaskIds, timePinned.successorTaskIds], [null, null, [], []])
+  assert.deepEqual(moved(body), {
+    '릴리즈 노트 초안 쓰기': [iso('08:30'), iso('09:30')],
+    '릴리즈 노트 정리': [iso('09:40'), iso('10:10')],
+  })
   const overnight = body.protectedSchedules.find((item) => item.title === '회고 준비')
   assert.deepEqual([overnight.start, overnight.end], [iso('23:40', yesterday), iso('00:20')])
 
@@ -188,20 +211,25 @@ test('blocks that cannot move are unplaced with the server reasons and keep thei
   // 마감이 이미 지난 작업.
   const copy = task('온보딩 첫 화면 문구 다듬기')
   copy.dueDate = { ...copy.dueDate, date: yesterday }
+  // 12시간짜리 일정은 12:00(여유 240분)부터 23:00 시간창 끝까지 11시간이라 들어가지 않는다.
+  schedule('저녁 걷기').plannedDuration = 'PT12H'
   const body = (await preview({ delayMinutes: 240 })).body
   const unplaced = Object.fromEntries(body.unplaced.map((item) => [item.title, item.reason]))
   assert.deepEqual(unplaced, {
     '알림 점검': 'PREDECESSOR_NOT_PLACED',
     '온보딩 문구 초안': 'DEADLINE_PASSED',
-    // 19:30 + 4시간은 23:00 시간창 끝을 넘는다.
     '저녁 걷기': 'NO_FITTING_SLOT',
   })
   const walk = body.unplaced.find((item) => item.title === '저녁 걷기')
   assert.equal(walk.taskId, schedule('저녁 걷기').taskId)
-  assert.deepEqual(body.changes.map((item) => item.title), ['릴리즈 노트 초안 쓰기'])
-  // 늦어진 시간 0분이면 원래 자리가 이미 맞는 블록은 변경 목록에 없다.
-  const none = (await preview({ delayMinutes: 0 })).body
-  assert.ok(!none.changes.some((item) => item.title === '릴리즈 노트 초안 쓰기'))
+  assert.deepEqual(body.changes.map((item) => item.title), ['릴리즈 노트 초안 쓰기', 'QA 싱크', '릴리즈 노트 정리'])
+  // 못 놓은 일정이 아닌 작업 없는 일정은 응답에서도 작업이 없다.
+  assert.ok(body.changes.filter((item) => item.taskId === null).length === 2)
+  // 시작까지 여유가 0분이면 지금부터 채워 원래 시작보다 앞당긴다.
+  const fresh = context()
+  const early = (await fresh.preview({ delayMinutes: 0 })).body
+  const notes = early.changes.find((item) => item.title === '릴리즈 노트 초안 쓰기')
+  assert.ok(Date.parse(notes.afterStart) < Date.parse(notes.beforeStart))
 })
 
 test('routines and time calibration shape the proposal', async () => {
@@ -219,13 +247,15 @@ test('routines and time calibration shape the proposal', async () => {
   const calibrated = (await preview()).body
   // 예상 1시간 × 난이도 3 계수 1.3 = 78분 → 5분 단위로 올려 80분.
   assert.deepEqual(moved(calibrated)['릴리즈 노트 초안 쓰기'], [iso('12:10'), iso('13:30')])
-  assert.ok(calibrated.changes.every((item) => item.calibrationApplied === true))
+  // 보정은 작업에 연결된 블록에만 적용된다.
+  assert.ok(calibrated.changes.every((item) => item.calibrationApplied === (item.taskId !== null)))
 
   // 50분 × 난이도 1 계수 1.1 = 정확히 55분이다. 서버처럼 그대로 두고 60분으로 올리지 않는다.
   task('릴리즈 노트 초안 쓰기').difficulty = 1
   task('릴리즈 노트 초안 쓰기').expectedDuration = 'PT50M'
   schedule('릴리즈 노트 초안 쓰기').plannedDuration = 'PT50M'
-  assert.deepEqual(moved((await preview()).body)['릴리즈 노트 초안 쓰기'], [iso('12:10'), iso('13:05')])
+  const exact = moved((await preview()).body)['릴리즈 노트 초안 쓰기']
+  assert.equal(Date.parse(exact[1]) - Date.parse(exact[0]), 55 * 60000)
 })
 
 test('a preview rejects bad input like the server: 400 for delay, date, zone, and 404 for a space I cannot use', async () => {
@@ -273,7 +303,7 @@ test('applying moves only the selected schedules, bumps their versions and recor
   assert.equal(applied.status, 200)
   assert.deepEqual(applied.body, { appliedScheduleIds: [notes, copy].sort((a, b) => a - b) })
   const view = (await api(`/v2/workspace/schedules/${notes}`)).body
-  assert.deepEqual(view.schedule.date, { dateTime: `${today}T11:00:00`, zoneId: ZONE })
+  assert.deepEqual(view.schedule.date, { dateTime: `${today}T09:20:00`, zoneId: ZONE })
   assert.equal(view.schedule.plannedDuration, 'PT1H')
   assert.equal(view.version, before + 1)
   const events = state.changesAfter(1, null, cursor)
@@ -320,7 +350,7 @@ test('apply checks expiry, the selection, start times, overlaps and dependency o
   assert.equal(empty.body.message, SELECTION_RANGE)
   assert.equal((await apply(body, [notes, notes])).body.message, SELECTION_RANGE)
   assert.equal((await apply(body, Array.from({ length: 101 }, (_, index) => index + 1))).body.message, SELECTION_RANGE)
-  const protectedOne = await apply(body, [schedule('QA 싱크').id])
+  const protectedOne = await apply(body, [schedule('Deep Work 블록').id])
   assert.equal(protectedOne.status, 409)
   assert.equal(protectedOne.body.message, NOT_IN_PREVIEW)
   assert.equal((await apply(body, [notes], { snapshotToken: '0'.repeat(64) })).body.message, SNAPSHOT_CHANGED)
@@ -330,9 +360,9 @@ test('apply checks expiry, the selection, start times, overlaps and dependency o
   assert.equal(expired.status, 409)
   assert.equal(expired.body.message, PREVIEW_EXPIRED)
 
-  // 고르지 않은 걷기(원래 11:40~12:10)가 노트의 새 자리(11:00~12:00)와 10분 안에 있다.
+  // 고르지 않은 걷기(원래 10:40~11:10)가 노트의 새 자리(10:00~11:00)와 10분 안에 있다.
   setNow(at('08:00'))
-  moveTo('저녁 걷기', '11:40')
+  moveTo('저녁 걷기', '10:40')
   body = (await preview()).body
   assert.equal((await apply(body, [notes])).body.message, OVERLAP)
 
@@ -340,6 +370,8 @@ test('apply checks expiry, the selection, start times, overlaps and dependency o
   moveTo('저녁 걷기', '19:30')
   const resume = add('이력서 블록', task('이력서 경력 기술 업데이트').id, '08:10', 30)
   const portfolio = add('포트폴리오 블록', task('포트폴리오에 사례 하나 추가').id, '08:50', 30)
+  // 다른 일정은 시각 고정으로 두어 선후 순서만 본다.
+  for (const other of ctx.db.mockSchedules) if (other.id !== resume && other.id !== portfolio) other.timePinned = true
   body = (await preview({ delayMinutes: 240 })).body
   const order = await apply(body, [resume])
   assert.equal(order.status, 409)
@@ -351,6 +383,7 @@ test('apply checks expiry, the selection, start times, overlaps and dependency o
   const fresh = context()
   fresh.schedule('Deep Work 블록').state = 'COMPLETED'
   fresh.moveTo('릴리즈 노트 초안 쓰기', '10:00')
+  for (const other of fresh.db.mockSchedules) if (other.title !== '릴리즈 노트 초안 쓰기') other.timePinned = true
   fresh.setNow(at('10:05'))
   const late = (await fresh.preview({ delayMinutes: 0 })).body
   const id = fresh.schedule('릴리즈 노트 초안 쓰기').id
@@ -359,4 +392,29 @@ test('apply checks expiry, the selection, start times, overlaps and dependency o
   const passed = await fresh.apply(late, [id])
   assert.equal(passed.status, 409)
   assert.equal(passed.body.message, STATE_CHANGED)
+})
+
+test('an arrangement without a scope moves unlinked schedules earlier, keeps pinned ones, and names only related tasks that appear', async () => {
+  const { preview, schedule, task, db } = context()
+  schedule('QA 싱크').timePinned = true
+  const body = (await preview()).body
+  assert.equal(body.spaceId, null)
+  assert.equal(body.projectId, null)
+  const unlinked = body.changes.find((item) => item.title === '릴리즈 노트 정리')
+  assert.ok(Date.parse(unlinked.afterStart) < Date.parse(unlinked.beforeStart))
+  assert.deepEqual([unlinked.taskId, unlinked.taskTitle], [null, null])
+  const pinned = body.protectedSchedules.find((item) => item.title === 'QA 싱크')
+  assert.equal(pinned.reason, 'TIME_PINNED')
+  assert.ok(!body.changes.some((item) => item.title === 'QA 싱크'))
+  assert.ok(!JSON.stringify(body).includes('INDEPENDENT_APPOINTMENT'))
+  const alarm = body.changes.find((item) => item.title === '알림 점검')
+  assert.deepEqual(alarm.predecessorTaskIds, [task('UI 리서치 정리').id])
+
+  // 선행 작업의 일정이 응답에 없으면 그 관계는 목록에서 빠진다.
+  db.mockSchedules.splice(db.mockSchedules.indexOf(schedule('Deep Work 블록')), 1)
+  const alone = (await preview()).body
+  // 일정 없는 선행은 끝나는 때를 몰라 후속을 놓지 못한다. 이때도 응답에 없는 작업 id는 싣지 않는다.
+  const blocked = alone.unplaced.find((item) => item.title === '알림 점검')
+  assert.equal(blocked.reason, 'PREDECESSOR_NOT_PLACED')
+  assert.deepEqual(blocked.predecessorTaskIds, [])
 })

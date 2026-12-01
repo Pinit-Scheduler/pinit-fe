@@ -1,7 +1,9 @@
 import type { DayReplanApplyRequest, DayReplanPreview } from '../types/replan'
 
+const BUFFER_MS = 10 * 60_000
+
 const REASON_LABELS: Record<string, string> = {
-  INDEPENDENT_APPOINTMENT: '작업에 연결되지 않은 약속은 유지해요.',
+  TIME_PINNED: '시각 고정이 켜진 일정은 그대로 둬요.',
   RECURRING_SCHEDULE: '반복 일정은 이번 재배치에서 유지해요.',
   IN_PROGRESS: '진행 중인 일정은 유지해요.',
   SUSPENDED: '일시정지한 일정은 유지해요.',
@@ -20,11 +22,11 @@ export const replanReasonLabel = (reason: string) =>
   REASON_LABELS[reason] ?? '현재 조건에서 이동할 수 없어요. 기존 일정을 유지해요.'
 
 export const validateReplanDelay = (value: string): string | null => {
-  if (!/^\d+$/.test(value)) return '늦어진 시간을 0~240분의 정수로 입력해 주세요.'
+  if (!/^\d+$/.test(value)) return '시작까지 여유를 0~240분의 정수로 입력해 주세요.'
   const minutes = Number(value)
   return minutes >= 0 && minutes <= 240
     ? null
-    : '늦어진 시간을 0~240분의 정수로 입력해 주세요.'
+    : '시작까지 여유를 0~240분의 정수로 입력해 주세요.'
 }
 
 /** Preserve server proposal order, discard IDs outside this snapshot, never send new times. */
@@ -34,8 +36,6 @@ export const buildReplanApplyRequest = (
 ): DayReplanApplyRequest => {
   const selected = new Set(selectedIds)
   return {
-    spaceId: preview.spaceId,
-    projectId: preview.projectId,
     date: preview.date,
     zoneId: preview.zoneId,
     delayMinutes: preview.delayMinutes,
@@ -50,4 +50,28 @@ export const buildReplanApplyRequest = (
 export const isReplanExpired = (plannedAt: string, now: number) => {
   const generated = Date.parse(plannedAt)
   return !Number.isFinite(generated) || now - generated >= 15 * 60_000
+}
+
+/** 응답 안의 `taskId → taskTitle`로 제목을 찾는다. 응답에 없거나 제목을 모르는 id는 뺀다. */
+export const relationTitles = (preview: DayReplanPreview, ids: number[] | undefined): string[] => {
+  const titles = new Map<number, string>()
+  for (const item of [...preview.changes, ...preview.protectedSchedules, ...preview.unplaced])
+    if (item.taskId != null && item.taskTitle) titles.set(item.taskId, item.taskTitle)
+  return (ids ?? []).flatMap((id) => { const title = titles.get(id); return title ? [title] : [] })
+}
+
+/**
+ * 고른 바뀜의 새 구간과 10분 여유 안에서 겹치는, 고르지 않은 바뀜의 scheduleId(오름차순).
+ * 서버는 고르지 않은 일정을 원래 자리에 둔 채 검사하므로 이 일정을 함께 골라야 적용된다.
+ */
+export const companionsFor = (preview: DayReplanPreview, selected: number[]): number[] => {
+  const picked = new Set(selected)
+  const chosen = preview.changes.filter((change) => picked.has(change.scheduleId))
+  return preview.changes
+    .filter((change) => !picked.has(change.scheduleId))
+    .filter((other) => chosen.some((change) =>
+      Date.parse(change.afterEnd) + BUFFER_MS > Date.parse(other.beforeStart) &&
+      Date.parse(other.beforeEnd) + BUFFER_MS > Date.parse(change.afterStart)))
+    .map((change) => change.scheduleId)
+    .sort((a, b) => a - b)
 }

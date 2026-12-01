@@ -23,19 +23,22 @@ const load = (file, dependencies = {}, globals = {}) => {
   return module.exports
 }
 const utils = load('../src/features/planner/utils/replanning.ts')
+const relations = (taskId, taskTitle, predecessorTaskIds = [], successorTaskIds = []) =>
+  ({ taskId, taskTitle, predecessorTaskIds, successorTaskIds })
 const preview = () => ({
-  spaceId: 10, projectId: null,
-  date: '2026-11-09', zoneId: 'Asia/Seoul', delayMinutes: 30,
+  spaceId: null, projectId: null,
+  date: '2026-11-09', zoneId: 'Asia/Seoul', delayMinutes: 0,
   plannedAt: '2026-11-09T00:00:00Z', snapshotToken: 'server-snapshot',
-  windowStart: '2026-11-09T00:30:00Z', windowEnd: '2026-11-09T14:00:00Z',
+  windowStart: '2026-11-09T00:00:00Z', windowEnd: '2026-11-09T14:00:00Z',
   changes: [101, 102].map((scheduleId, index) => ({
-    scheduleId, taskId: index + 1, title: `작업 ${index + 1}`, expectedVersion: 7,
+    scheduleId, ...(index === 0 ? relations(1, '기획서', [], [2]) : relations(2, '검토', [1], [])),
+    title: `일정 ${index + 1}`, expectedVersion: 7,
     beforeStart: `2026-11-09T0${index + 1}:00:00Z`, beforeEnd: `2026-11-09T0${index + 1}:30:00Z`,
     afterStart: `2026-11-09T0${index + 1}:30:00Z`, afterEnd: `2026-11-09T0${index + 2}:00:00Z`,
     calibrationApplied: index === 0,
   })),
-  protectedSchedules: [{ scheduleId: 103, title: '점심 약속', start: '2026-11-09T03:00:00Z', end: '2026-11-09T04:00:00Z', reason: 'INDEPENDENT_APPOINTMENT' }],
-  unplaced: [{ scheduleId: 104, taskId: 4, title: '마감 작업', reason: 'DEADLINE_PASSED' }],
+  protectedSchedules: [{ scheduleId: 103, ...relations(null, null), title: '점심 약속', start: '2026-11-09T03:00:00Z', end: '2026-11-09T04:00:00Z', reason: 'TIME_PINNED' }],
+  unplaced: [{ scheduleId: 104, ...relations(4, '마감 작업'), title: '마감 일정', reason: 'DEADLINE_PASSED' }],
 })
 const plain = (value) => JSON.parse(JSON.stringify(value))
 const deferred = () => {
@@ -53,7 +56,6 @@ const harness = ({ previewApi = async () => preview(), applyApi = async () => ({
   let cleanup
   let subject = 'member-A'
   const events = new EventTarget()
-  let selectedScope = { spaceId: 10, projectId: null }
   let resourceRevision = 0
   const evicted = []
   const emit = (name, detail) => events.dispatchEvent(new CustomEvent(name, { detail }))
@@ -76,7 +78,6 @@ const harness = ({ previewApi = async () => preview(), applyApi = async () => ({
     react,
     '@shared/api/httpClient': { ApiError },
     '@shared/api/authTokens': { getAccessToken: () => subject, getTokenSubject: (token) => token },
-    '@features/spaces/store': { getSelectedScope: () => selectedScope },
     '@features/spaces/metadata': {
       getResourceRevision: () => resourceRevision,
       evictWorkspaceResource: (_kind, id) => {
@@ -89,11 +90,15 @@ const harness = ({ previewApi = async () => preview(), applyApi = async () => ({
     '../utils/replanning': utils,
   }, { window: events }).default
   return {
-    render() { cursor = 0; return hook('2026-11-09', 'Asia/Seoul', onApplied, { spaceId: 10, projectId: null }) },
+    render() { cursor = 0; return hook('2026-11-09', 'Asia/Seoul', onApplied) },
     unmount() { cleanup?.() },
     switchActor(value) { subject = value; events.dispatchEvent(new Event('auth:changed')) },
-    switchScope(next) { selectedScope = next; emit('schedule:changed', { reason: 'space-scope' }) },
-    revokeSpace() { emit('workspace:access-changed', { spaceIds: [10] }) },
+    // 공간 선택·권한이 바뀌었다는 이벤트. 자동 배치는 공간과 상관없어서 미리보기를 지우지 않는다.
+    changeSpaces() {
+      emit('task:changed', { reason: 'space-scope' })
+      emit('schedule:changed', { reason: 'space-scope' })
+      emit('workspace:access-changed', { spaceIds: [10] })
+    },
     evictSchedule(id) { ++resourceRevision; emit('workspace:resources-evicted', { scheduleIds: [id], taskIds: [] }) },
     advanceRevision() { ++resourceRevision },
     evicted,
@@ -115,8 +120,7 @@ test('delay input validates bounded integers before contacting the API', async (
 test('selected apply retains existing IDs and the exact server snapshot; no edited times or foreign IDs', () => {
   const payload = plain(utils.buildReplanApplyRequest(preview(), [999, 102, 102, 101]))
   assert.deepEqual(payload, {
-    spaceId: 10, projectId: null,
-    date: '2026-11-09', zoneId: 'Asia/Seoul', delayMinutes: 30,
+    date: '2026-11-09', zoneId: 'Asia/Seoul', delayMinutes: 0,
     plannedAt: '2026-11-09T00:00:00Z', snapshotToken: 'server-snapshot', selectedScheduleIds: [101, 102],
   })
 })
@@ -183,7 +187,8 @@ test('409 selection conflict retains preview and checkbox selection for correcti
   await host.render().applySelection()
   assert.equal(host.render().preview.snapshotToken, 'server-snapshot')
   assert.deepEqual(plain(host.render().selectedIds), [101])
-  assert.equal(host.render().error, '원래 일정과 겹칩니다.')
+  // 고르지 않은 일정(일정 2)의 원래 구간이 고른 일정의 새 구간과 10분 안이라 함께 골라야 한다고 알려 준다.
+  assert.equal(host.render().error, '원래 일정과 겹칩니다. 함께 골라야 하는 일정: 일정 2')
   assert.equal(host.render().requiresPreview, false)
 })
 
@@ -239,7 +244,7 @@ test('API contract uses authenticated v2 POST routes and returns server response
     '@shared/api/httpClient': { httpClient: async (url, options) => { calls.push({ url, options }); return preview() } },
   })
   const signal = new AbortController().signal
-  const body = { spaceId: 10, projectId: 7, date: '2026-11-09', zoneId: 'Asia/Seoul', delayMinutes: 30 }
+  const body = { date: '2026-11-09', zoneId: 'Asia/Seoul', delayMinutes: 0 }
   assert.equal((await api.previewDayReplan(body, signal)).snapshotToken, 'server-snapshot')
   await api.applyDayReplan(utils.buildReplanApplyRequest(preview(), [102]))
   assert.equal(calls[0].url, '/v2/plans/replan')
@@ -248,58 +253,31 @@ test('API contract uses authenticated v2 POST routes and returns server response
   assert.deepEqual(calls[0].options.json, body)
   assert.equal(calls[1].url, '/v2/plans/replan/apply')
   assert.deepEqual(plain(calls[1].options.json.selectedScheduleIds), [102])
-  assert.equal(calls[1].options.json.spaceId, 10)
-  assert.equal(calls[1].options.json.projectId, null)
+  assert.ok(!('spaceId' in calls[1].options.json) && !('projectId' in calls[1].options.json))
 })
 
-test('space and project switches immediately discard loaded proposals and block old-scope apply', async () => {
-  for (const next of [{ spaceId: 20, projectId: null }, { spaceId: 10, projectId: 7 }]) {
-    let applies = 0
-    const host = harness({ applyApi: async () => { ++applies; return { appliedScheduleIds: [101] } } })
-    await host.render().loadPreview()
-    host.switchScope(next)
-    assert.equal(host.render().preview, null)
-    assert.deepEqual(plain(host.render().selectedIds), [])
-    await host.render().applySelection()
-    assert.equal(applies, 0)
-  }
-})
-
-test('old-space preview arriving after selection changes cannot expose its titles', async () => {
-  const pending = deferred()
-  const host = harness({ previewApi: () => pending.promise })
-  const loading = host.render().loadPreview()
-  host.switchScope({ spaceId: 20, projectId: null })
-  pending.resolve(preview())
-  await loading
-  assert.equal(host.render().preview, null)
-  assert.equal(host.render().phase, 'idle')
-})
-
-test('late committed apply after space switch evicts only known IDs without publishing old-scope success', async () => {
-  const pending = deferred(), published = []
-  const host = harness({ applyApi: () => pending.promise, onApplied: (ids) => published.push(ids) })
+test('the request carries no space or project, the default delay is 0, and space events leave the preview alone', async () => {
+  const sent = []
+  const host = harness({ previewApi: async (body) => { sent.push(plain(body)); return preview() } })
+  assert.equal(host.render().delay, '0')
   await host.render().loadPreview()
-  const applying = host.render().applySelection()
-  host.switchScope({ spaceId: 20, projectId: null })
-  pending.resolve({ appliedScheduleIds: [101] })
-  await applying
-  assert.equal(host.render().preview, null)
-  assert.equal(host.render().appliedCount, null)
-  assert.deepEqual(published, [])
-  assert.deepEqual(host.evicted, [101])
+  assert.deepEqual(sent, [{ date: '2026-11-09', zoneId: 'Asia/Seoul', delayMinutes: 0 }])
+  assert.ok(!('spaceId' in sent[0]) && !('projectId' in sent[0]))
+  host.changeSpaces()
+  assert.equal(host.render().preview.snapshotToken, 'server-snapshot')
+  assert.deepEqual(plain(host.render().selectedIds), [101, 102])
+  assert.equal(host.render().requiresPreview, false)
+  assert.equal(host.render().accessDenied, false)
 })
 
-test('resource eviction and membership loss erase independent preview copies immediately', async () => {
-  for (const event of ['evictSchedule', 'revokeSpace']) {
-    const host = harness()
-    await host.render().loadPreview()
-    host[event](101)
-    assert.equal(host.render().preview, null)
-    assert.deepEqual(plain(host.render().selectedIds), [])
-    assert.equal(host.render().requiresPreview, true)
-    assert.equal(host.render().accessDenied, event === 'revokeSpace')
-  }
+test('resource eviction erases independent preview copies immediately', async () => {
+  const host = harness()
+  await host.render().loadPreview()
+  host.evictSchedule(101)
+  assert.equal(host.render().preview, null)
+  assert.deepEqual(plain(host.render().selectedIds), [])
+  assert.equal(host.render().requiresPreview, true)
+  assert.equal(host.render().accessDenied, false)
 })
 
 test('metadata revision prevents stale preview and apply responses even when no event was delivered', async () => {
@@ -339,11 +317,9 @@ test('403/404/410 preview or apply denial removes sensitive proposals and preven
   }
 })
 
-test('mismatched response scope is rejected before any preview titles are stored', async () => {
-  const host = harness({ previewApi: async () => ({ ...preview(), spaceId: 20 }) })
-  await host.render().loadPreview()
-  assert.equal(host.render().preview, null)
-  assert.match(host.render().error, /선택한 스페이스·프로젝트의 제안이 아니에요/)
+test('TIME_PINNED has its own label and INDEPENDENT_APPOINTMENT is gone', () => {
+  assert.equal(utils.replanReasonLabel('TIME_PINNED'), '시각 고정이 켜진 일정은 그대로 둬요.')
+  assert.equal(utils.replanReasonLabel('INDEPENDENT_APPOINTMENT'), '현재 조건에서 이동할 수 없어요. 기존 일정을 유지해요.')
 })
 
 test('replan reason labels cover OUTSIDE_SPACE and keep the fallback for unknown codes', () => {
@@ -357,37 +333,115 @@ test('replan reason labels cover OUTSIDE_SPACE and keep the fallback for unknown
 const withOutsideSpace = () => {
   const base = preview()
   return { ...base, protectedSchedules: [...base.protectedSchedules,
-    { scheduleId: 105, title: '다른 스페이스 작업', start: '2026-11-09T05:00:00Z', end: '2026-11-09T05:30:00Z', reason: 'OUTSIDE_SPACE' }] }
+    { scheduleId: 105, ...relations(5, '다른 스페이스 작업'), title: '다른 스페이스 일정', start: '2026-11-09T05:00:00Z', end: '2026-11-09T05:30:00Z', reason: 'OUTSIDE_SPACE' }] }
 }
-
-test('rendered preview exposes before/after, protected reasons and original-slot policy in requested timezone', () => {
+const loadPanel = (hook) => {
   const dayjs = require('dayjs')
   dayjs.extend(require('dayjs/plugin/utc'))
   dayjs.extend(require('dayjs/plugin/timezone'))
-  const panel = load('../src/features/planner/components/DayReplanningPanel.tsx', {
+  return load('../src/features/planner/components/DayReplanningPanel.tsx', {
     react: React, 'react/jsx-runtime': require('react/jsx-runtime'), dayjs,
-    '@features/spaces/store': { useSpaces: () => ({ loading: false, error: null, memberId: 1, selectedProjectId: null,
-      selectedSpace: { id: 10, name: '공유 공간', version: 1, members: [{ memberId: 1, role: 'MEMBER' }], allowedActions: { edit: false } }, selectedProject: null }) },
-    '../hooks/useDayReplan': () => ({ delay: '30', preview: withOutsideSpace(), phase: 'idle', selectedIds: [101], appliedCount: null }),
+    '../hooks/useDayReplan': hook,
     '../utils/replanning': utils, './DayReplanningPanel.css': {},
     '@shared/motion/usePresence': { usePresence: (value) => ({ mounted: Boolean(value), closing: false, value: value || undefined }) },
   }).default
-  const html = renderToStaticMarkup(React.createElement(panel, { date: '2026-11-09', zoneId: 'Asia/Seoul', onApplied() {} }))
+}
+const renderPanel = (replan) => renderToStaticMarkup(React.createElement(
+  loadPanel(() => ({ delay: '0', phase: 'idle', selectedIds: [101], appliedCount: null, preview: null, ...replan })),
+  { date: '2026-11-09', zoneId: 'Asia/Seoul', onApplied() {} },
+))
+
+test('rendered preview exposes before/after, protected reasons and original-slot policy in requested timezone', () => {
+  const html = renderPanel({ preview: withOutsideSpace() })
   assert.match(html, /변경 전/)
   assert.match(html, /10:00–10:30/)
   assert.match(html, /10:30–11:00/)
-  assert.match(html, /약속은 유지/)
+  assert.match(html, /시각 고정이 켜진 일정은 그대로 둬요\./)
   assert.match(html, /마감 안에 끝낼 수 없어/)
   assert.match(html, /원래 시간에 남아요/)
   assert.match(html, /전체 적용이 거절될 수 있어요/)
   assert.match(html, /시간 보정 설정 반영/)
   assert.match(html, /체크한 일정만/)
-  assert.match(html, /공유 공간 전체/)
-  assert.match(html, /공유 공간 전체의 작업 일정만 옮겨요/)
-  assert.match(html, /선택한 범위 밖 작업의 일정은 그대로/)
-  assert.doesNotMatch(html, /다른 사람의 일정/)
   assert.match(html, /스페이스 밖 작업의 일정은 유지/)
   assert.doesNotMatch(html, /현재 조건에서 이동할 수 없어요/)
+  assert.doesNotMatch(html, /스페이스 다시 불러오기|전체의 작업 일정만/)
+})
+
+test('the delay input is named "시작까지 여유(분)"', () => {
+  const html = renderPanel({})
+  assert.match(html, /<label for="day-replan-delay">시작까지 여유\(분\)<\/label>/)
+  assert.match(html, /<input id="day-replan-delay"[^>]*value="0"/)
+  assert.doesNotMatch(html, /늦어진 시간/)
+})
+
+test('a linked change shows its task title and predecessors; a schedule without a task shows no task line', () => {
+  const linked = renderPanel({ preview: preview() })
+  assert.match(linked, /<small>작업<\/small> 기획서/)
+  assert.match(linked, /<small>작업<\/small> 검토/)
+  assert.match(linked, /먼저: 기획서/)
+  assert.match(linked, /다음: 검토/)
+  // 응답에 없는 작업 id(99)는 제목을 찾지 못해 줄에서 빠진다.
+  const stray = preview()
+  stray.changes[1].predecessorTaskIds = [1, 99]
+  assert.match(renderPanel({ preview: stray }), /먼저: 기획서<\/span>/)
+
+  const solo = preview()
+  solo.changes[0] = { ...solo.changes[0], ...relations(null, null) }
+  solo.changes[1] = { ...solo.changes[1], ...relations(null, null) }
+  solo.unplaced[0] = { ...solo.unplaced[0], ...relations(null, null) }
+  const html = renderPanel({ preview: solo })
+  assert.doesNotMatch(html, /<small>작업<\/small>|먼저:|다음:/)
+  assert.match(html, /일정 1/)
+  assert.match(html, /점심 약속/)
+  assert.match(html, /마감 일정/)
+})
+
+test('an unreadable task shows nothing but a task-less line when its title is unknown', () => {
+  const hidden = preview()
+  hidden.protectedSchedules[0] = { ...hidden.protectedSchedules[0], ...relations(77, null) }
+  const html = renderPanel({ preview: hidden })
+  assert.doesNotMatch(html, /<small>작업<\/small> null/)
+  assert.match(html, /점심 약속/)
+})
+
+test('after a 409 the hook error lists the schedules that must be chosen together', async () => {
+  const host = harness({ applyApi: async () => { throw new ApiError('고른 변경이 겹쳐요.', 409) } })
+  await host.render().loadPreview()
+  host.render().toggle(102, false)
+  await host.render().applySelection()
+  const html = renderPanel({ preview: host.render().preview, error: host.render().error })
+  assert.match(html, /함께 골라야 하는 일정: 일정 2/)
+})
+
+test('relationTitles finds titles from the response and drops ids it cannot name', () => {
+  assert.deepEqual(plain(utils.relationTitles(preview(), [1, 99])), ['기획서'])
+  assert.deepEqual(plain(utils.relationTitles(preview(), [2, 1])), ['검토', '기획서'])
+  assert.deepEqual(plain(utils.relationTitles(preview(), [])), [])
+})
+
+test('companionsFor lists unselected changes whose original span is within 10 minutes of a chosen new span', () => {
+  const plan = preview()
+  plan.changes = [
+    { ...plan.changes[0], scheduleId: 201, beforeStart: '2026-11-09T08:00:00Z', beforeEnd: '2026-11-09T08:30:00Z', afterStart: '2026-11-09T00:30:00Z', afterEnd: '2026-11-09T01:30:00Z' },
+    { ...plan.changes[1], scheduleId: 200, beforeStart: '2026-11-09T01:00:00Z', beforeEnd: '2026-11-09T01:30:00Z', afterStart: '2026-11-09T09:00:00Z', afterEnd: '2026-11-09T09:30:00Z' },
+    { ...plan.changes[1], scheduleId: 202, beforeStart: '2026-11-09T01:35:00Z', beforeEnd: '2026-11-09T02:00:00Z', afterStart: '2026-11-09T05:00:00Z', afterEnd: '2026-11-09T05:25:00Z' },
+    { ...plan.changes[1], scheduleId: 203, beforeStart: '2026-11-09T01:41:00Z', beforeEnd: '2026-11-09T02:00:00Z', afterStart: '2026-11-09T06:00:00Z', afterEnd: '2026-11-09T06:19:00Z' },
+  ]
+  // 201의 새 구간 00:30–01:30: 200(원래 01:00–01:30)과 202(01:35 시작, 10분 안)는 함께, 203(01:41 시작)은 멀다.
+  assert.deepEqual(plain(utils.companionsFor(plan, [201])), [200, 202])
+  assert.deepEqual(plain(utils.companionsFor(plan, [201, 200, 202])), [])
+  assert.deepEqual(plain(utils.companionsFor(plan, [])), [])
+})
+
+test('companionsFor: A moves onto B original; choosing both leaves nothing to add', () => {
+  const plan = preview()
+  const [a, b] = plan.changes
+  plan.changes = [
+    { ...a, afterStart: '2026-11-09T00:30:00Z', afterEnd: '2026-11-09T01:30:00Z', beforeStart: '2026-11-09T05:00:00Z', beforeEnd: '2026-11-09T05:30:00Z' },
+    { ...b, beforeStart: '2026-11-09T01:00:00Z', beforeEnd: '2026-11-09T01:30:00Z', afterStart: '2026-11-09T02:00:00Z', afterEnd: '2026-11-09T02:30:00Z' },
+  ]
+  assert.deepEqual(plain(utils.companionsFor(plan, [a.scheduleId])), [b.scheduleId])
+  assert.deepEqual(plain(utils.companionsFor(plan, [a.scheduleId, b.scheduleId])), [])
 })
 
 test('central cache invalidation removes changed IDs and preserves protected active state and other entries', () => {

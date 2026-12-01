@@ -1,29 +1,33 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '@shared/api/httpClient'
-import { ClientGuardError, getRequestFailureMessage, readFailureMessage } from '@shared/api/errorMessage'
+import { getRequestFailureMessage, readFailureMessage } from '@shared/api/errorMessage'
 import { getAccessToken, getTokenSubject } from '@shared/api/authTokens'
-import { getSelectedScope } from '@features/spaces/store'
 import { evictWorkspaceResource, getResourceRevision } from '@features/spaces/metadata'
 import { applyDayReplan, previewDayReplan } from '../api/replanning'
-import { buildReplanApplyRequest, validateReplanDelay } from '../utils/replanning'
+import { buildReplanApplyRequest, companionsFor, validateReplanDelay } from '../utils/replanning'
 import type { DayReplanPreview } from '../types/replan'
 
-export type ReplanScope = { spaceId: number; projectId: number | null }
 const actor = () => {
   const token = getAccessToken()
   return token ? getTokenSubject(token) : null
 }
-const sameScope = (scope: ReplanScope) => {
-  const selected = getSelectedScope()
-  return selected.spaceId === scope.spaceId && selected.projectId === scope.projectId
+/** 409는 서버 문구를 보이고, 함께 골라야 하는 일정이 있으면 제목을 덧붙인다. */
+const conflictMessage = (serverMessage: string | null | undefined, preview: DayReplanPreview, selectedIds: number[]) => {
+  const base = serverMessage ?? '현재 상태에서는 이 동작을 할 수 없어요. 선택하지 않은 일정과 선행 작업을 확인하거나 새 미리보기를 받아 주세요.'
+  const titles = companionsFor(preview, selectedIds).flatMap((id) => {
+    const change = preview.changes.find((item) => item.scheduleId === id)
+    return change ? [change.title] : []
+  })
+  return titles.length ? `${base} 함께 골라야 하는 일정: ${titles.join(', ')}` : base
 }
 const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404, 410].includes(error.status)
 
-/** Each mounted hook belongs to one member, space, project and membership snapshot. */
-const useDayReplan = (
-  date: string, zoneId: string, onApplied: (ids: number[]) => void, scope: ReplanScope,
-) => {
-  const [delay, setDelay] = useState('30')
+/**
+ * 오늘 일정 자동 배치는 내 하루 전체라서 스페이스·프로젝트를 보내지 않고, 스페이스 선택이 바뀌어도 미리보기를 지우지 않는다.
+ * 각 훅은 한 회원에 속한다.
+ */
+const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) => void) => {
+  const [delay, setDelay] = useState('0')
   const [preview, setPreview] = useState<DayReplanPreview | null>(null)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [phase, setPhase] = useState<'idle' | 'preview' | 'apply'>('idle')
@@ -38,7 +42,6 @@ const useDayReplan = (
   const controller = useRef<AbortController | null>(null)
   const previewRef = useRef<DayReplanPreview | null>(null)
   const previewRevision = useRef(0)
-  const { spaceId, projectId } = scope
 
   useEffect(() => {
     alive.current = true
@@ -46,7 +49,7 @@ const useDayReplan = (
       ++request.current
       controller.current?.abort()
     }
-    const invalidate = (lostAccess = false) => {
+    const invalidate = () => {
       cancelRequest()
       busy.current = false
       work.current = 'idle'
@@ -57,7 +60,6 @@ const useDayReplan = (
       setError(null)
       setAppliedCount(null)
       setRequiresPreview(true)
-      if (lostAccess) setAccessDenied(true)
     }
     let subject = actor()
     const authChanged = () => {
@@ -66,42 +68,30 @@ const useDayReplan = (
       subject = next
       invalidate()
     }
-    const changedScope = () => {
-      if (!sameScope({ spaceId, projectId })) invalidate()
-    }
-    const changedAccess = (event: Event) => {
-      const detail = (event as CustomEvent<{ spaceIds?: number[] }>).detail
-      if (detail?.spaceIds?.includes(spaceId)) invalidate(true)
-    }
     const changedResources = (event: Event) => {
       const detail = (event as CustomEvent<{ scheduleIds?: number[]; taskIds?: number[] }>).detail
       const current = previewRef.current
       const affected = current && (
         [...current.changes, ...current.protectedSchedules, ...current.unplaced].some((item) => detail?.scheduleIds?.includes(item.scheduleId)) ||
-        [...current.changes, ...current.unplaced].some((item) => detail?.taskIds?.includes(item.taskId))
+        [...current.changes, ...current.protectedSchedules, ...current.unplaced]
+          .some((item) => item.taskId !== null && detail?.taskIds?.includes(item.taskId))
       )
       // A pending response also carries the resource revision from request start.
       if (affected || work.current !== 'idle') invalidate()
     }
     window.addEventListener('auth:changed', authChanged)
-    window.addEventListener('task:changed', changedScope)
-    window.addEventListener('schedule:changed', changedScope)
-    window.addEventListener('workspace:access-changed', changedAccess)
     window.addEventListener('workspace:resources-evicted', changedResources)
     return () => {
       alive.current = false
       cancelRequest()
       window.removeEventListener('auth:changed', authChanged)
-      window.removeEventListener('task:changed', changedScope)
-      window.removeEventListener('schedule:changed', changedScope)
-      window.removeEventListener('workspace:access-changed', changedAccess)
       window.removeEventListener('workspace:resources-evicted', changedResources)
     }
-  }, [spaceId, projectId])
+  }, [])
 
   const currentRequest = (sequence: number, subject: string | null, revision: number) =>
     alive.current && sequence === request.current && subject === actor() &&
-    sameScope(scope) && revision === getResourceRevision()
+    revision === getResourceRevision()
 
   const clearPreview = () => {
     previewRef.current = null
@@ -123,7 +113,7 @@ const useDayReplan = (
   }
 
   const loadPreview = async () => {
-    if (busy.current || accessDenied || !sameScope(scope)) return
+    if (busy.current || accessDenied) return
     const validation = validateReplanDelay(delay)
     if (validation) { setError(validation); return }
     busy.current = true
@@ -138,10 +128,8 @@ const useDayReplan = (
     setAppliedCount(null)
     clearPreview()
     try {
-      const next = await previewDayReplan({ ...scope, date, zoneId, delayMinutes: Number(delay) }, controller.current.signal)
+      const next = await previewDayReplan({ date, zoneId, delayMinutes: Number(delay) }, controller.current.signal)
       if (!currentRequest(sequence, subject, revision)) return
-      if (next.spaceId !== spaceId || next.projectId !== projectId)
-        throw new ClientGuardError('선택한 스페이스·프로젝트의 제안이 아니에요. 스페이스를 다시 불러와 주세요.')
       previewRef.current = next
       previewRevision.current = revision
       setPreview(next)
@@ -167,7 +155,7 @@ const useDayReplan = (
   }
 
   const applySelection = async () => {
-    if (busy.current || !preview || requiresPreview || accessDenied || !sameScope(scope)) return
+    if (busy.current || !preview || requiresPreview || accessDenied) return
     if (previewRevision.current !== getResourceRevision()) { clearPreview(); return }
     const payload = buildReplanApplyRequest(preview, selectedIds)
     if (payload.selectedScheduleIds.length === 0) return
@@ -201,7 +189,7 @@ const useDayReplan = (
       setError(uncertain
         ? ['적용 결과를 확인하지 못했어요. 일정을 확인하고 새 미리보기를 받아 주세요.', serverMessage].filter(Boolean).join(' ')
         : err instanceof ApiError && err.status === 409
-          ? serverMessage ?? '현재 상태에서는 이 동작을 할 수 없어요. 선택하지 않은 일정과 선행 작업을 확인하거나 새 미리보기를 받아 주세요.'
+          ? conflictMessage(serverMessage, preview, selectedIds)
           : getRequestFailureMessage(err, '변경을 적용하지 못했어요.'))
     } finally {
       if (alive.current && sequence === request.current) {
@@ -210,9 +198,9 @@ const useDayReplan = (
         setPhase('idle')
       }
     }
-    if (applied && alive.current && sequence === request.current && sameScope(scope)) {
+    if (applied && alive.current && sequence === request.current) {
       try { await onApplied(applied) } catch {
-        if (alive.current && sequence === request.current && subject === actor() && sameScope(scope))
+        if (alive.current && sequence === request.current && subject === actor())
           setError('일정 변경은 저장됐어요. 화면을 갱신하지 못했으니 일정 목록을 다시 열어 주세요.')
       }
     }
