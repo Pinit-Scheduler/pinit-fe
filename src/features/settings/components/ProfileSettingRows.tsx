@@ -17,7 +17,7 @@ type RowProps = {
 }
 
 /**
- * 자동 계획의 하루 목표(ADR-0028 §2). 고르면 바로 저장한다.
+ * 자동 배치의 하루 목표(ADR-0028 §2). 고르면 바로 저장한다.
  * 저장하는 동안에도 고른 값을 그대로 보인다(저장 전 값으로 되튀지 않게). 실패하면 서버 값으로 돌아간다.
  * 저장 중에는 ref로 잠가 한 번만 보내고, select를 막아 흐리게 하지 않는다.
  */
@@ -53,7 +53,7 @@ export const DailyObjectiveSetting = ({ settings, isLoading, save }: RowProps) =
           하루 목표
         </label>
         <p className="settings__description">
-          자동 계획이 하루에 넣는 작업 시간의 상한이에요. 마감이 오늘이거나 지난 작업은 넘을 수 있어요.
+          자동 배치와 하루 열기 제안이 하루에 넣는 작업 시간의 상한이에요. 마감이 오늘이거나 지난 작업은 넘을 수 있어요.
         </p>
       </div>
       <div className="settings__actions">

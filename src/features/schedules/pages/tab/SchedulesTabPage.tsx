@@ -135,7 +135,7 @@ const SchedulesTabPage = () => {
   const requestedDateKey = searchParams.get('date')
   const appliedDateKeyRef = useRef<string | null>(null)
 
-  // ?date=YYYY-MM-DD(예: 하루 계획 승인 후 링크)로 들어오면 그 날짜를 한 번 선택하고 쿼리를 지운다.
+  // ?date=YYYY-MM-DD(예: 다른 화면에서 건 날짜 링크)로 들어오면 그 날짜를 한 번 선택하고 쿼리를 지운다.
   // 쿼리를 남기면 이후 사용자가 고른 날짜를 덮어쓰게 된다. 잘못된 값은 무시해 기존 선택(오늘)을 유지한다.
   // 쿼리 삭제는 transition으로 늦게 반영되므로, 같은 값을 두 번 적용하지 않도록 ref로 막는다.
   useEffect(() => {

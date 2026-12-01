@@ -159,8 +159,8 @@ const SettingsPage = () => {
 
       <DayOpeningSettingsCard />
 
-      <section className="settings__card" aria-label="자동 계획">
-        <h2>자동 계획</h2>
+      <section className="settings__card" aria-label="자동 배치">
+        <h2>자동 배치</h2>
         <Link
           to="/app/settings/routines"
           onClick={tabLinkClick('/app/settings/routines')}
@@ -172,7 +172,7 @@ const SettingsPage = () => {
               생활 시간
               {showRoutinesNew && <span className="settings__badge settings__badge--new">새 기능</span>}
             </p>
-            <p className="settings__description">식사·수면 시간을 알려 주면 계획이 그 시간을 비워 둬요.</p>
+            <p className="settings__description">식사·수면 시간을 알려 주면 자동 배치가 그 시간을 비워 둬요.</p>
           </div>
           <span className="settings__chevron" aria-hidden>
             ›
