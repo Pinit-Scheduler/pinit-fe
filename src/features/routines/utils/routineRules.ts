@@ -223,27 +223,6 @@ export const mapRoutineServerErrors = (payload: unknown): RoutineValidation => {
   return { byIndex, general }
 }
 
-export type MealHint = 'LUNCH' | 'DINNER'
-
-/** 흔한 식사 시간대(로컬, 0시부터의 분): 점심 11:30–13:30, 저녁 18:00–19:30 */
-const MEAL_WINDOWS: { kind: MealHint; start: number; end: number }[] = [
-  { kind: 'LUNCH', start: 11 * 60 + 30, end: 13 * 60 + 30 },
-  { kind: 'DINNER', start: 18 * 60, end: 19 * 60 + 30 },
-]
-
-/**
- * 블록(계획일 0시부터의 분, [start, end))이 흔한 식사 시간대에 걸리고 그 식사가 등록되지 않았으면 안내할 식사를 돌려준다.
- * 자정을 넘는 시간창을 위해 다음 날의 같은 시간대도 본다.
- */
-export const mealHintFor = (startMinute: number, endMinute: number, registered: ReadonlySet<RoutineKind>): MealHint | null => {
-  for (const window of MEAL_WINDOWS) {
-    if (registered.has(window.kind)) continue
-    const hit = [0, DAY_MINUTES].some((shift) => startMinute < window.end + shift && window.start + shift < endMinute)
-    if (hit) return window.kind
-  }
-  return null
-}
-
 /**
  * "요일별로 다르게": 같은 종류에 항목을 하나 더 만들 때의 요일을 정한다.
  * 아직 안 쓴 요일이 있으면 그 요일을, 모두 쓰였으면 마지막 항목에서 주말을 떼어 새 항목에 준다

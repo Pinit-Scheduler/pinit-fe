@@ -4,7 +4,6 @@
 .workspace-theme :is(
   .category-badge,
   .recurrence-badge,
-  .plan-page__badge,
   .settings__badge,
   .task-page__pill,
   .tag-chip--static,
@@ -26,17 +25,17 @@
 .workspace-theme .category-badge {
   color: var(--c-blue-700);
 }
-.workspace-theme :is(.recurrence-badge, .plan-page__badge) {
+.workspace-theme .recurrence-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   color: var(--c-blue-700);
   font-size: 12px;
 }
-.workspace-theme :is(.recurrence-badge--missed, .plan-page__badge--must) {
+.workspace-theme .recurrence-badge--missed {
   color: var(--c-red-700);
 }
-.workspace-theme :is(.recurrence-badge, .plan-page__badge) .workspace-icon {
+.workspace-theme .recurrence-badge .workspace-icon {
   width: 14px;
   height: 14px;
 }

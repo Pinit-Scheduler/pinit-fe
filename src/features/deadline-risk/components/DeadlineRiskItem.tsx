@@ -9,11 +9,9 @@ function Minutes({ value }: { value: number }) {
   return <>{formatMinutesLabel(Math.round(useTweenedNumber(value)))}</>
 }
 
-export default function DeadlineRiskItem({ item, zoneId, canOpenPlan, onOpenPlan, presence }: {
+export default function DeadlineRiskItem({ item, zoneId, presence }: {
   item: RiskItem
   zoneId: string
-  canOpenPlan: boolean
-  onOpenPlan: () => void
   /** presenceProps(phase) from the page's useListPresence. */
   presence?: Record<string, unknown>
 }) {
@@ -55,7 +53,6 @@ export default function DeadlineRiskItem({ item, zoneId, canOpenPlan, onOpenPlan
       ) : null}
       <div className="deadline-risk__actions">
         <Link to={`/app/tasks/${item.taskId}`} state={taskLinkState}>작업 상세 확인</Link>
-        <button type="button" className="deadline-risk__personal-action" disabled={!canOpenPlan} onClick={onOpenPlan}>개인 스페이스에서 배치 검토</button>
       </div>
     </li>
   )

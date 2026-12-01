@@ -250,7 +250,6 @@ export const streakDays = (n: number): string => `${n}일`
 
 export const streakBadge = (n: number): string => `연속 ${n}일`
 
-export const planFocusBand = (n: number): string => `하루 열기에서 고른 ${n}개만 오늘 몫 시간으로 보여 줘요.`
 
 export const reviewOpenedDays = (n: number): string => `하루를 연 날 ${n}/7일`
 

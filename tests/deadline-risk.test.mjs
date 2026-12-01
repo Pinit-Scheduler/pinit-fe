@@ -100,9 +100,7 @@ test('personal plan and empty-task actions switch team/project view only on clic
   }
   walk(Page())
   assert.equal(actions.length, 0, 'reading a personal forecast does not silently change team selection')
-  buttons.find((button) => button.props.children === '개인 스페이스에서 하루 계획 열기').props.onClick()
-  assert.deepEqual(actions, [['select', -7, null], ['navigate', '/app/plan']])
-  actions.length = 0
+  assert.equal(buttons.some((button) => button.props.children === '개인 스페이스에서 하루 계획 열기'), false, 'the old day plan entry is gone')
   buttons.find((button) => button.props.children === '개인 스페이스의 작업과 마감 확인하기').props.onClick()
   assert.deepEqual(actions, [['select', -7, null], ['navigate', '/app/tasks']])
 })
@@ -134,16 +132,13 @@ test('missing personal space during snapshot loading or failure disables every p
         walk(node.props?.children)
       }
       walk(Page())
-      assert.equal(buttons.length, items.length ? 1 : 2)
+      assert.equal(buttons.length, items.length ? 0 : 1)
       for (const button of buttons) {
         assert.equal(button.props.disabled, true)
         button.props.onClick()
       }
       for (const card of cards) {
-        assert.equal(card.props.canOpenPlan, false)
-        card.props.onOpenPlan()
-        const html = renderToStaticMarkup(card)
-        assert.match(html, /<button[^>]*disabled=""[^>]*>개인 스페이스에서 배치 검토/)
+        assert.equal('canOpenPlan' in card.props || 'onOpenPlan' in card.props, false)
       }
       assert.equal(actions.length, 0, 'even an invoked stale callback must never fall back to selected team space')
     }
@@ -180,7 +175,8 @@ test('5 required hours versus 2 available hours shows 3 hours shortage and prede
   const html = renderToStaticMarkup(React.createElement(Item, { item: baseItem, zoneId: 'Asia/Seoul' }))
   for (const text of ['시간 부족', '5시간', '2시간', '3시간', '사용 가능 시간(상한)', '미완료 선행 작업 1개']) assert.ok(html.includes(text), text)
   for (const path of ['/app/tasks/41', '/app/tasks/10']) assert.ok(html.includes(`href="${path}"`), path)
-  assert.ok(html.includes('개인 스페이스에서 배치 검토'))
+  assert.ok(!html.includes('배치 검토'), 'the review button is gone')
+  assert.ok(html.includes('작업 상세 확인'))
   assert.ok(!html.includes('href="/app/plan"'), 'plan uses explicit local personal-scope selection, not a team-scoped link')
   assert.match(html, /2026.*11.*14.*00:00/)
   assert.ok(!html.includes('확률'))

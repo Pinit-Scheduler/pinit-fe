@@ -4,7 +4,6 @@ import { loadModules } from './support/mocks.mjs'
 
 const load = loadModules()
 const today = load('src/features/day-opening/model/today.ts')
-const focus = load('src/features/day-opening/model/planFocus.ts')
 const ZONE = 'Asia/Seoul'
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
@@ -152,31 +151,6 @@ test('닫기는 오늘에서 연 것만 뒤로', () => {
   assert.deepEqual(plain(today.closeAction({ from: 'today' }, 0)), { back: false, to: '/app/today' })
   assert.deepEqual(plain(today.closeAction(null, 3)), { back: false, to: '/app/today' })
   assert.deepEqual(plain(today.closeAction({ from: 'today' }, undefined)), { back: false, to: '/app/today' })
-})
-
-test('하루 계획으로는 목록 차례로(배치 차례는 플래너가 정한다), 미룬 것과 분 없는 것은 빼고', () => {
-  const items = [
-    { taskId: 1, plannedMinutes: 60, deferred: false },
-    { taskId: 4, plannedMinutes: 90, deferred: false },
-    { taskId: 5, plannedMinutes: null, deferred: false },
-    { taskId: 6, plannedMinutes: 30, deferred: true },
-  ]
-  const value = focus.focusFromDraft(items)
-  assert.deepEqual(plain(value), { taskIds: [1, 4], minutes: [60, 90] })
-  assert.equal(focus.focusSearch(value), 'taskIds=1,4&minutes=60,90')
-  assert.equal(focus.focusFromDraft([items[2], items[3]]), null)
-})
-
-test('주소의 고른 일을 읽는다', () => {
-  const value = focus.readFocus('taskIds=4,1&minutes=90,60')
-  assert.deepEqual(plain(value), { taskIds: [4, 1], minutes: [90, 60] })
-  assert.deepEqual(plain(focus.readFocus(new URLSearchParams('date=2026-11-28&taskIds=4&minutes=30'))), { taskIds: [4], minutes: [30] })
-  for (const search of ['taskIds=4,1&minutes=90', 'taskIds=4,a&minutes=90,60', 'taskIds=&minutes=', 'taskIds=0&minutes=30', 'taskIds=4&minutes=-5', 'taskIds=4', '']) {
-    assert.equal(focus.readFocus(search), null, search)
-  }
-  assert.equal(focus.plannedMinutesFor(value, 1), 60)
-  assert.equal(focus.plannedMinutesFor(value, 9), undefined)
-  assert.equal(focus.plannedMinutesFor(null, 1), undefined)
 })
 
 test('회고의_할_일_없는_항목', () => {

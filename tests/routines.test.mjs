@@ -139,17 +139,6 @@ test('400 errors map back to the entry that was sent at that index', () => {
   assert.deepEqual(plain(rules.mapRoutineServerErrors('oops')), { byIndex: {}, general: [] })
 })
 
-test('meal hints fire only inside common meal windows and only for unregistered meals', () => {
-  const none = new Set()
-  assert.equal(rules.mealHintFor(11 * 60, 12 * 60, none), 'LUNCH')
-  assert.equal(rules.mealHintFor(13 * 60 + 30, 15 * 60, none), null, 'touching 13:30 is not lunch')
-  assert.equal(rules.mealHintFor(10 * 60, 11 * 60 + 30, none), null)
-  assert.equal(rules.mealHintFor(17 * 60, 18 * 60 + 10, none), 'DINNER')
-  assert.equal(rules.mealHintFor(11 * 60, 12 * 60, new Set(['LUNCH'])), null)
-  assert.equal(rules.mealHintFor(11 * 60, 19 * 60, new Set(['LUNCH'])), 'DINNER')
-  assert.equal(rules.mealHintFor(24 * 60 + 12 * 60, 24 * 60 + 13 * 60, none), 'LUNCH', 'next-day part of the window')
-})
-
 test('nudge flags survive a throwing storage', () => {
   const values = new Map()
   const memory = { getItem: (k) => values.get(k) ?? null, setItem: (k, v) => values.set(k, v) }

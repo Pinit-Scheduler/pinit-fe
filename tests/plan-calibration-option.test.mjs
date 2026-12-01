@@ -119,7 +119,7 @@ test('the FE no longer asks for a day plan or applies one (GET /v2/plans, POST /
     assert.equal(existsSync(join(srcDir, 'features/planner', removed)), false, removed)
   for (const path of sourceFiles(srcDir)) {
     const text = readFileSync(path, 'utf8')
-    // A string that names the route, not a comment that mentions it (types/plan.ts goes with the mocks later).
+    // A string that names the route, not a comment that mentions it.
     assert.doesNotMatch(text, /[`'"](?:\/v2)?\/plans\/apply/, path)
     assert.doesNotMatch(text, /buildApiUrl\(\s*[`'"]\/plans[`'"?]/, path)
     assert.doesNotMatch(text, /[?&]horizonDays=|searchParams\.set\(\s*['"]horizonDays/, path)

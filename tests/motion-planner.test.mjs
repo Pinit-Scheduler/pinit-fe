@@ -39,28 +39,7 @@ const load = (path, dependencies = {}, globals = {}) => {
   return module.exports
 }
 
-const planData = load('features/planner/utils/planData.ts')
 const linkClick = load('shared/routing/linkClick.ts')
-
-test('the plan key names every condition the plan depends on', () => {
-  const base = { date: '2026-11-10', zoneId: 'Asia/Seoul', horizonDays: 7, spaceId: 3, projectId: null }
-  const key = planData.dayPlanKey(base)
-  assert.equal(key, '2026-11-10@Asia/Seoul/7/3/all')
-  for (const change of [{ date: '2026-11-11' }, { zoneId: 'UTC' }, { horizonDays: 0 }, { spaceId: null }, { projectId: 5 }])
-    assert.notEqual(planData.dayPlanKey({ ...base, ...change }), key, JSON.stringify(change))
-  const focused = planData.dayPlanKey({ ...base, focus: { taskIds: [4, 1], minutes: [90, 60] } })
-  assert.notEqual(focused, key, 'the tasks picked in the day opening are a condition too')
-  assert.notEqual(planData.dayPlanKey({ ...base, focus: { taskIds: [4, 1], minutes: [90, 30] } }), focused)
-})
-
-test('created schedules join the timeline once, only for their plan date', () => {
-  const read = [{ id: 1 }, { id: 2 }]
-  const created = { date: '2026-11-10', schedules: [{ id: 2 }, { id: 3 }] }
-  assert.deepEqual(Array.from(planData.withCreatedSchedules(read, created, '2026-11-10'), (s) => s.id), [1, 2, 3])
-  assert.equal(planData.withCreatedSchedules(read, created, '2026-11-11'), read)
-  assert.equal(planData.withCreatedSchedules(read, null, '2026-11-10'), read)
-  assert.equal(planData.withCreatedSchedules(read, { date: '2026-11-10', schedules: [{ id: 1 }] }, '2026-11-10'), read)
-})
 
 test('a plain click on a surface link opens the surface; modified clicks keep the link', () => {
   const opened = []
@@ -112,8 +91,3 @@ test('a replaced replanning preview stays for its exit, inert and hidden from as
   assert.match(leaving, /<input type="checkbox" checked=""/)
 })
 
-test('completed schedules are not selection obstacles', () => {
-  assert.equal(planData.blocksPlacement({ state: 'COMPLETED' }), false)
-  for (const state of ['NOT_STARTED', 'IN_PROGRESS', 'SUSPENDED'])
-    assert.equal(planData.blocksPlacement({ state }), true)
-})

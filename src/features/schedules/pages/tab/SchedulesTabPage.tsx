@@ -617,12 +617,12 @@ const SchedulesTabPage = () => {
           >
             + 일정 추가
           </button>
-          <Link
-            to={`/app/plan?date=${selectedDateKey}`}
-            className="schedules-tab__refresh"
-          >
-            자동 계획
-          </Link>
+          {selectedDateKey ===
+            toDateKey(getTodayWithOffset(offsetMinutes)) && (
+            <Link to="/app/plan" className="schedules-tab__refresh">
+              자동 배치
+            </Link>
+          )}
           <button
             type="button"
             className="schedules-tab__refresh"

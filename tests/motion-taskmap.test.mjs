@@ -408,8 +408,6 @@ test('deadline risk rows carry their presence phase and minutes render through t
     React.createElement(Item, {
       item,
       zoneId: 'Asia/Seoul',
-      canOpenPlan: true,
-      onOpenPlan() {},
       presence: { 'data-presence': 'enter' },
     }),
   )

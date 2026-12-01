@@ -424,28 +424,3 @@ test('team weekly record counts only schedules linked to the space’s tasks, by
   assert.ok(!record.body.byRunner.some((row) => row.memberId === 3))
   for (const row of record.body.byProject) assert.notEqual(row.projectId, undefined)
 })
-
-test('approving a day plan takes over a task held through someone else’s schedule and ignores their schedules as obstacles', async () => {
-  const { api, taskNamed, scheduleById, scheduleOfTask } = context()
-  const a11y = taskNamed('결제 화면 접근성 점검')
-  const theirs = scheduleOfTask(a11y.id)
-  const applied = await api('/v2/plans/apply', 'POST', {
-    date: '2030-02-04',
-    zoneId: 'Asia/Seoul',
-    blocks: [{ taskId: a11y.id, startTime: '2030-02-04T09:00:00' }],
-  })
-  assert.equal(applied.status, 201)
-  const [created] = applied.body.schedules
-  assert.equal(created.ownerId, 1)
-  assert.equal(created.taskId, a11y.id)
-  assert.equal(scheduleById(theirs.id).taskId, undefined)
-  assert.equal((await api(`/v2/workspace/tasks/${a11y.id}`)).body.assigneeId, 1)
-  // 내 일정이 연결돼 있으면 다시 승인할 수 없다.
-  const again = await api('/v2/plans/apply', 'POST', {
-    date: '2030-02-05',
-    zoneId: 'Asia/Seoul',
-    blocks: [{ taskId: a11y.id, startTime: '2030-02-05T09:00:00' }],
-  })
-  assert.equal(again.status, 409)
-  assert.equal(again.body.rejections[0].reason, 'TASK_ALREADY_SCHEDULED')
-})
