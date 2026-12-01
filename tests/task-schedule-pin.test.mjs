@@ -64,3 +64,17 @@ test('choosing the start time pins it, and the toggle can turn it off again', as
   await h.submit()
   assert.equal(h.submitted[1].timePinned, false)
 })
+
+test('the toggle is named by its label and described by its hint, with ids from one base', () => {
+  const h = load()
+  const tree = h.render()
+  const toggle = h.toggle()
+  const labelId = toggle.props['aria-labelledby']
+  const hintId = toggle.props['aria-describedby']
+  assert.equal(labelId, 'id-timePinned-label')
+  assert.equal(hintId, 'id-timePinned-hint')
+  const label = findElement(tree, (node) => node.props?.id === labelId)
+  const hint = findElement(tree, (node) => node.props?.id === hintId)
+  assert.equal(label.props.children, '시각 고정')
+  assert.match(String(hint.props.children), /자동 배치가 이 일정을 옮기지 않아요/)
+})

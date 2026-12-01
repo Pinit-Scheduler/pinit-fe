@@ -7,7 +7,8 @@ import { errorMessage } from './support/errors.mjs'
 
 // BE ADR-0037 §8: a schedule is personal. The edit page sends only its content and never waits for
 // project data; '@features/categories' is left out of the stubs so importing it again fails here.
-const createHarness = ({ recurring = false, timePinned = false } = {}) => {
+const createHarness = ({ recurring = false, timePinned = false, conflict = false } = {}) => {
+  const compared = []
   const saved = [],
     exits = [],
     seriesUpdated = [],
@@ -69,6 +70,7 @@ const createHarness = ({ recurring = false, timePinned = false } = {}) => {
     '../../api/schedules': {
       updateSchedule: async (id, payload) => {
         if (failContent) throw new Error('content failed')
+        if (conflict) throw new Error('409')
         saved.push([id, payload])
         return { ...schedule, ...payload }
       },
@@ -151,7 +153,13 @@ const createHarness = ({ recurring = false, timePinned = false } = {}) => {
       if (name === '@features/spaces/MyInputDisclosure')
         return { default: () => null }
       if (name === '@features/spaces/conflicts')
-        return { changedInput: () => [], isEditConflict: () => false }
+        return {
+          changedInput: (server, mine, labels) => {
+            compared.push({ server, mine, labels })
+            return []
+          },
+          isEditConflict: () => conflict,
+        }
       if (name === '@constants/schedules' && !(name in dependencies))
         return { scheduleTypeLabel: {} }
       assert.ok(name in dependencies, `Unexpected dependency ${name}`)
@@ -174,6 +182,7 @@ const createHarness = ({ recurring = false, timePinned = false } = {}) => {
       failContent = value
     },
     saved,
+    compared,
     exits,
     seriesUpdated,
     events,
@@ -296,4 +305,20 @@ test('a start time the user changed saves the pin the form carries', async () =>
   assert.equal(h.saved[0][1].timePinned, true)
   await form.props.onSubmit({ ...form.props.initialValues, date: new Date('2026-11-03T02:00:00Z'), timePinned: false })
   assert.equal(h.saved[1][1].timePinned, false, 'turned off before saving')
+})
+
+test('the form hides 시각 고정 only when the schedule is a recurring one', () => {
+  assert.equal(createHarness().render().props.recurring, false)
+  assert.equal(createHarness({ recurring: true }).render().props.recurring, true)
+})
+
+test('a conflict keeps a changed 시각 고정 in "내 입력" so a reload does not lose it silently', async () => {
+  const h = createHarness({ conflict: true, timePinned: false })
+  const form = h.render()
+  assert.equal(await form.props.onSubmit({ ...form.props.initialValues, timePinned: true }), false)
+  assert.equal(h.compared.length, 1)
+  const { server, mine, labels } = h.compared[0]
+  assert.equal(labels.timePinned, '시각 고정')
+  assert.equal(server.timePinned, '꺼짐')
+  assert.equal(mine.timePinned, '켜짐')
 })

@@ -49,7 +49,7 @@ const deferred = () => {
 class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status }
 }
-const harness = ({ previewApi = async () => preview(), applyApi = async () => ({ appliedScheduleIds: [101] }), pinApi = async () => ({}), onApplied = () => {} } = {}) => {
+const harness = ({ previewApi = async () => preview(), applyApi = async () => ({ appliedScheduleIds: [101] }), pinApi = async () => ({}), onApplied = () => {}, options } = {}) => {
   const state = []
   let cursor = 0
   let effectSetup = false
@@ -90,7 +90,7 @@ const harness = ({ previewApi = async () => preview(), applyApi = async () => ({
     '../utils/replanning': utils,
   }, { window: events }).default
   return {
-    render() { cursor = 0; return hook('2026-11-09', 'Asia/Seoul', onApplied) },
+    render() { cursor = 0; return hook('2026-11-09', 'Asia/Seoul', onApplied, options) },
     unmount() { cleanup?.() },
     switchActor(value) { subject = value; events.dispatchEvent(new Event('auth:changed')) },
     // 공간 선택·권한이 바뀌었다는 이벤트. 자동 배치는 공간과 상관없어서 미리보기를 지우지 않는다.
@@ -627,4 +627,106 @@ test('unchecking a move keeps every row in place; only its shown time goes back 
   // 체크를 빼면 그 줄은 제자리에서 원래 시각을 보인다.
   assert.deepEqual(order([102])[2], ['일정 1', '10:00–10:30'])
   assert.deepEqual(all[2], ['일정 1', '13:30–14:00'])
+})
+
+/* ---------------------------------------------------------------- */
+/* 최종 검토 고침: 고정 토글의 포커스·알림, 고른 것 유지, 여유 값 유지. */
+/* ---------------------------------------------------------------- */
+
+test('a pin round trip announces the result and asks to put focus back on the same schedule once the new preview is in', async () => {
+  const pin = deferred()
+  const host = harness({ pinApi: () => pin.promise })
+  await host.render().loadPreview()
+  assert.equal(host.render().pinStatus, null)
+  assert.equal(host.render().restoreFocus, null)
+  const pinning = host.render().setPinned(101, true)
+  // 저장하는 동안에는 입력이 꺼져 있어 포커스를 돌려줄 수 없다.
+  assert.equal(host.render().restoreFocus, null)
+  assert.equal(host.render().pinStatus, null)
+  pin.resolve({})
+  await pinning
+  assert.equal(host.render().phase, 'idle')
+  assert.equal(host.render().preview.snapshotToken, 'server-snapshot')
+  assert.equal(host.render().pinStatus, '시각 고정을 켰어요.')
+  assert.equal(host.render().restoreFocus, 101)
+  host.render().focusRestored()
+  assert.equal(host.render().restoreFocus, null)
+  assert.equal(host.render().pinStatus, '시각 고정을 켰어요.', 'the announcement stays after focus is back')
+
+  await host.render().setPinned(103, false)
+  assert.equal(host.render().pinStatus, '시각 고정을 껐어요.')
+  assert.equal(host.render().restoreFocus, 103)
+  // 사용자가 새 미리보기를 직접 받으면 지난 알림은 지운다.
+  await host.render().loadPreview()
+  assert.equal(host.render().pinStatus, null)
+})
+
+test('a failed pin announces the failure and still puts focus back on the switch', async () => {
+  const host = harness({ pinApi: async () => { throw new ApiError('일정을 찾을 수 없어요.', 404) } })
+  await host.render().loadPreview()
+  await host.render().setPinned(103, false)
+  assert.equal(host.render().pinStatus, '시각 고정을 바꾸지 못했어요.')
+  assert.equal(host.render().error, '일정을 찾을 수 없어요.')
+  assert.equal(host.render().restoreFocus, 103)
+})
+
+test('a pin whose follow-up preview is overtaken by a delay change does not pull focus back', async () => {
+  const next = deferred()
+  let previews = 0
+  const host = harness({ previewApi: () => (++previews === 1 ? Promise.resolve(preview()) : next.promise) })
+  await host.render().loadPreview()
+  const pinning = host.render().setPinned(101, true)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(host.render().phase, 'preview')
+  host.render().changeDelay('15')
+  next.resolve(preview())
+  await pinning
+  assert.equal(host.render().restoreFocus, null, 'the member is typing in the delay input')
+})
+
+test('pinFocusTarget picks the same schedule\'s switch, else its row, else the result heading or the preview button', () => {
+  const plan = withOutsideSpace()
+  assert.equal(utils.pinFocusTarget(plan, 101), 'day-replan-pin-101')
+  assert.equal(utils.pinFocusTarget(plan, 104), 'day-replan-pin-104', 'unplaced')
+  assert.equal(utils.pinFocusTarget(plan, 103), 'day-replan-pin-103', 'TIME_PINNED')
+  assert.equal(utils.pinFocusTarget(plan, 105), 'day-replan-row-105', 'kept for another reason: no switch')
+  assert.equal(utils.pinFocusTarget(plan, 999), 'day-replan-result')
+  assert.equal(utils.pinFocusTarget(null, 101), 'day-replan-submit', 'no preview: ask for one')
+  // 렌더한 패널의 요소가 그 id를 가진다.
+  const html = renderPanel({ preview: plan, selectedIds: [101, 102] })
+  for (const id of [101, 102, 103, 104])
+    assert.match(html, new RegExp(`<input type="checkbox" role="switch"[^>]*id="day-replan-pin-${id}"`), String(id))
+  assert.match(html, /<li class="day-replan__row" id="day-replan-row-105" tabindex="-1"/)
+  assert.match(html, /<h3 id="day-replan-result" tabindex="-1">미리보기 결과<\/h3>/)
+  assert.match(renderPanel({}), /<button id="day-replan-submit"/)
+})
+
+test('the panel shows the pin result as a polite status line', () => {
+  const html = renderPanel({ preview: preview(), pinStatus: '시각 고정을 켰어요.' })
+  assert.match(html, /<p class="day-replan__success" role="status">시각 고정을 켰어요\.<\/p>/)
+  assert.doesNotMatch(renderPanel({ preview: preview() }), /시각 고정을 (켰|껐)어요/)
+})
+
+test('a pin keeps the moves the member unchecked unchecked in the new preview; a preview asked for by hand selects all again', async () => {
+  const host = harness()
+  await host.render().loadPreview()
+  host.render().toggle(101, false)
+  await host.render().setPinned(103, false)
+  assert.deepEqual(plain(host.render().selectedIds), [102], 'A stays off, others stay on')
+  // 다시 체크하면 그 뒤 고정에서도 고른 채로 남는다.
+  host.render().toggle(101, true)
+  host.render().toggle(102, false)
+  await host.render().setPinned(103, true)
+  assert.deepEqual(plain(host.render().selectedIds), [101])
+  await host.render().loadPreview()
+  assert.deepEqual(plain(host.render().selectedIds), [101, 102], 'a fresh preview starts from everything chosen')
+})
+
+test('the delay starts from the value the page kept and reports each change back', async () => {
+  const reported = []
+  const host = harness({ options: { initialDelay: '45', onDelayChange: (value) => reported.push(value) } })
+  assert.equal(host.render().delay, '45')
+  host.render().changeDelay('50')
+  assert.deepEqual(reported, ['50'])
+  assert.equal(harness().render().delay, '0', 'the default stays 0')
 })

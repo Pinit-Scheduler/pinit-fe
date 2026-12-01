@@ -43,7 +43,9 @@ const LABELS = {
   date: '날짜·시간',
   scheduleType: '유형',
   plannedDurationMinutes: '계획 시간(분)',
+  timePinned: '시각 고정',
 }
+const pinLabel = (pinned: boolean | undefined) => (pinned ? '켜짐' : '꺼짐')
 
 const ScheduleEditPage = () => {
   const { scheduleId } = useParams()
@@ -71,6 +73,7 @@ const ScheduleEditPage = () => {
       scheduleType: show(schedule.scheduleType ?? 'DEEP_WORK'),
       plannedDurationMinutes:
         parseIsoDurationMinutes(schedule.plannedDuration) ?? '',
+      timePinned: pinLabel(schedule.timePinned === true),
     }
     const mine = {
       title: values.title,
@@ -78,6 +81,7 @@ const ScheduleEditPage = () => {
       date: toDisplayDayjs(values.date).format('YYYY-MM-DD HH:mm'),
       scheduleType: show(values.scheduleType),
       plannedDurationMinutes: values.plannedDurationMinutes ?? '',
+      timePinned: pinLabel(values.timePinned === true),
     }
     // 이전 충돌 상태는 이번 시도의 입력으로 바꾼다.
     setConflict({ rows: changedInput(server, mine, LABELS) })
@@ -312,6 +316,7 @@ const ScheduleEditPage = () => {
             initialValues={initialValues}
             onSubmit={handleSubmit}
             submitLabel="일정 수정"
+            recurring={Boolean(schedule.recurrence)}
             plannedDurationHint="비워 두면 지금 계획 길이를 그대로 둬요."
           />
         </>

@@ -32,6 +32,8 @@ type ScheduleFormProps = {
   plannedDurationHint?: string
   /** 새 일정에서 "반복"(ADR-0019 FIXED)을 켤 수 있게 한다 */
   allowRecurrence?: boolean
+  /** 반복 회차를 고치는 중이다. 자동 배치는 반복 일정을 늘 그대로 두므로 시각 고정 토글을 숨긴다 */
+  recurring?: boolean
 }
 
 const scheduleTypeOptions: { value: ScheduleTaskType; label: string }[] = [
@@ -60,6 +62,7 @@ const ScheduleForm = ({
   submitLabel = '일정 저장',
   plannedDurationHint,
   allowRecurrence,
+  recurring = false,
 }: ScheduleFormProps) => {
   const formId = useId()
   const submissionLock = useRef(false)
@@ -182,23 +185,26 @@ const ScheduleForm = ({
         />
       </label>
 
-      <div className="schedule-form__field schedule-form__pin">
-        <span id={`${formId}-timePinned-label`}>시각 고정</span>
-        <button
-          type="button"
-          id={`${formId}-timePinned`}
-          className="schedule-form__pin-toggle"
-          aria-pressed={form.values.timePinned}
-          aria-labelledby={`${formId}-timePinned-label`}
-          aria-describedby={`${formId}-timePinned-hint`}
-          onClick={() => form.onChange('timePinned', !form.values.timePinned)}
-        >
-          {form.values.timePinned ? '켜짐' : '꺼짐'}
-        </button>
-        <small id={`${formId}-timePinned-hint`}>
-          켜 두면 자동 배치가 이 일정을 옮기지 않아요. 시작 시각을 직접 바꾸면 저절로 켜져요.
-        </small>
-      </div>
+      {/* 자동 배치는 반복 일정을 늘 그대로 둔다. 반복을 켜거나 반복 회차를 고칠 때는 고정이 하는 일이 없어 숨긴다. */}
+      {!recurring && rule === null && (
+        <div className="schedule-form__field schedule-form__pin">
+          <span id={`${formId}-timePinned-label`}>시각 고정</span>
+          <button
+            type="button"
+            id={`${formId}-timePinned`}
+            className="schedule-form__pin-toggle"
+            aria-pressed={form.values.timePinned}
+            aria-labelledby={`${formId}-timePinned-label`}
+            aria-describedby={`${formId}-timePinned-hint`}
+            onClick={() => form.onChange('timePinned', !form.values.timePinned)}
+          >
+            {form.values.timePinned ? '켜짐' : '꺼짐'}
+          </button>
+          <small id={`${formId}-timePinned-hint`}>
+            켜 두면 자동 배치가 이 일정을 옮기지 않아요. 시작 시각을 직접 바꾸면 저절로 켜져요.
+          </small>
+        </div>
+      )}
 
       <label className="schedule-form__field">
         <span>계획 길이 (분, 선택)</span>

@@ -105,6 +105,7 @@ const ScheduleModal = ({ mode, schedule, onClose, closing = false }: ScheduleMod
           initialValues={initialValues}
           onSubmit={handleSubmit}
           submitLabel={mode === 'create' ? '일정 추가' : '일정 수정'}
+          recurring={mode === 'edit' && Boolean(schedule?.recurrence)}
         />
       </div>
     </Modal>

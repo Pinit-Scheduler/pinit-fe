@@ -232,3 +232,20 @@ test('a saved calibration change drops the preview on screen so it cannot be app
   assert.notEqual(second, first)
   assert.equal(host.panel().props.date, '2026-11-03')
 })
+
+test('a calibration change remounts the panel but keeps the "시작까지 여유" the member typed', async () => {
+  const host = statefulPage({
+    '@features/calibration/api/calibration': {
+      fetchTimeCalibration: async () => calibrationOf(true),
+      updateTimeCalibration: async (enabled) => calibrationOf(enabled),
+    },
+  })
+  assert.equal(host.panel().props.initialDelay, '0', 'the default is 0')
+  const first = host.panel().key
+  await settle()
+  host.panel().props.onDelayChange('45')
+  host.checkbox().props.onChange({ target: { checked: false } })
+  await settle()
+  assert.notEqual(host.panel().key, first, 'the old preview is gone')
+  assert.equal(host.panel().props.initialDelay, '45', 'the new panel starts from the same delay')
+})

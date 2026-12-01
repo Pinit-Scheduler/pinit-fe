@@ -131,7 +131,12 @@ test('missing personal space during snapshot loading or failure disables every p
         if (node.type === Item) cards.push(node)
         walk(node.props?.children)
       }
-      walk(Page())
+      const tree = Page()
+      walk(tree)
+      // 이 화면에서 여는 것은 작업 화면뿐이다. 하루 계획으로 가는 버튼은 없앴다.
+      const text = JSON.stringify(tree)
+      assert.match(text, /개인 스페이스를 불러온 뒤 작업 화면을 열 수 있어요/)
+      assert.doesNotMatch(text, /계획 화면/)
       assert.equal(buttons.length, items.length ? 0 : 1)
       for (const button of buttons) {
         assert.equal(button.props.disabled, true)

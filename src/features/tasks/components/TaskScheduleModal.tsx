@@ -40,6 +40,8 @@ const TaskScheduleModal = ({
 }: TaskScheduleModalProps) => {
   const titleId = useId()
   const dateId = useId()
+  const pinBase = useId()
+  const pinId = `${pinBase}-timePinned`
   const initialized = useRef(false)
   const capturedVersion = useRef(expectedVersion)
   const submissionLock = useRef(false)
@@ -164,18 +166,19 @@ const TaskScheduleModal = ({
         </div>
 
         <div className="task-sched-modal__field">
-          <span id={`${dateId}-pin-label`}>시각 고정</span>
+          <span id={`${pinId}-label`}>시각 고정</span>
           <button
             type="button"
-            id={`${titleId}-timePinned`}
+            id={pinId}
             className="task-sched-modal__chip"
             aria-pressed={timePinned}
-            aria-labelledby={`${dateId}-pin-label`}
+            aria-labelledby={`${pinId}-label`}
+            aria-describedby={`${pinId}-hint`}
             onClick={() => setTimePinned((value) => !value)}
           >
             {timePinned ? '켜짐' : '꺼짐'}
           </button>
-          <small>
+          <small id={`${pinId}-hint`}>
             켜 두면 자동 배치가 이 일정을 옮기지 않아요. 시작 시각을 직접 바꾸면 저절로 켜져요.
           </small>
         </div>

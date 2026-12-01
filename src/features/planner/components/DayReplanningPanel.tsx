@@ -2,11 +2,19 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import dayjs from 'dayjs'
 import { usePresence } from '@shared/motion/usePresence'
 import useDayReplan from '../hooks/useDayReplan'
-import { isReplanExpired, relationTitles, replanReasonLabel, validateReplanDelay } from '../utils/replanning'
+import { isReplanExpired, pinFocusTarget, relationTitles, replanReasonLabel, validateReplanDelay } from '../utils/replanning'
 import type { DayReplanPreview, ReplanChange, ReplanProtected, ReplanRelations } from '../types/replan'
 import './DayReplanningPanel.css'
 
-type Props = { date: string; zoneId: string; onApplied: (ids: number[]) => void; disabled?: boolean }
+type Props = {
+  date: string
+  zoneId: string
+  onApplied: (ids: number[]) => void
+  disabled?: boolean
+  /** 다시 마운트해도 이어 갈 "시작까지 여유"와, 바뀔 때 알릴 곳. 페이지가 들고 있다. */
+  initialDelay?: string
+  onDelayChange?: (value: string) => void
+}
 
 /** 작업이 연결된 일정만 작업 줄과 선후 줄을 보인다. 응답에서 제목을 찾지 못한 관계는 뺀다. 보일 것이 없으면 줄도 없다. */
 const TaskLines = ({ preview, item }: { preview: DayReplanPreview; item: ReplanRelations }) => {
@@ -44,8 +52,8 @@ const timetable = (preview: DayReplanPreview, selectedIds: number[]): Row[] => {
   return rows.sort((a, b) => order(a) - order(b) || a.item.scheduleId - b.item.scheduleId)
 }
 
-const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false }: Props) => {
-  const replan = useDayReplan(date, zoneId, onApplied)
+const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initialDelay, onDelayChange }: Props) => {
+  const replan = useDayReplan(date, zoneId, onApplied, { initialDelay, onDelayChange })
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
@@ -68,13 +76,21 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false }: Props
   const selectedCount = replan.selectedIds.length
   const rows = preview ? timetable(preview, shownSelectedIds) : []
   const inputsOff = busy || disabled
+  // 시각 고정을 바꾸면 저장하는 동안 토글이 꺼지고 미리보기가 새로 그려져 포커스를 잃는다.
+  // 다 끝나면(입력이 다시 켜지면) 같은 일정의 토글로 돌아간다.
+  const { restoreFocus, focusRestored } = replan
+  useEffect(() => {
+    if (restoreFocus === null || busy) return
+    document.getElementById(pinFocusTarget(replan.preview, restoreFocus))?.focus()
+    focusRestored()
+  }, [restoreFocus, busy, replan.preview, focusRestored])
   /**
    * 고정 상태를 미리보기로 아는 줄에만 토글을 둔다. 이동·못 놓은 일정은 고정되지 않은 것(고정된 일정은 움직이지 않는다),
    * `TIME_PINNED`로 유지한 일정은 고정된 것이다. 다른 이유로 유지한 일정은 고정과 상관없이 그대로라 토글이 없다.
    */
   const pinToggle = (scheduleId: number, title: string, pinned: boolean) => (
     <label className="day-replan__pin">
-      <input type="checkbox" role="switch" aria-label={`${title} 시각 고정`}
+      <input type="checkbox" role="switch" aria-label={`${title} 시각 고정`} id={`day-replan-pin-${scheduleId}`}
         checked={replan.pinning?.scheduleId === scheduleId ? replan.pinning.timePinned : pinned}
         onChange={(event) => void replan.setPinned(scheduleId, event.target.checked)}
         disabled={inputsOff || !isToday || replan.accessDenied} />
@@ -102,7 +118,7 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false }: Props
             disabled={replan.phase === 'apply' || disabled || !isToday || replan.accessDenied}
             aria-invalid={Boolean(delayError)} aria-describedby={delayError ? 'day-replan-delay-error' : undefined} />
         </div>
-        <button className="day-replan__primary" type="submit" disabled={busy || disabled || Boolean(delayError) || !isToday || replan.accessDenied}>
+        <button id="day-replan-submit" className="day-replan__primary" type="submit" disabled={busy || disabled || Boolean(delayError) || !isToday || replan.accessDenied}>
           {replan.phase === 'preview' ? '다시 배치하는 중…' : '변경 미리보기'}
         </button>
         {delayError && <p id="day-replan-delay-error" className="day-replan__error">{delayError}</p>}
@@ -112,13 +128,14 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false }: Props
       {!isToday && <p className="day-replan__error" role="status">날짜가 바뀌었어요. 오늘 계획을 다시 열어 주세요.</p>}
       {replan.error && <p className="day-replan__error" role="alert">{replan.error}</p>}
       {replan.accessDenied && <p className="day-replan__error" role="status">이 계획을 이용할 수 없어요. 화면을 새로고침한 뒤 다시 시도해 주세요.</p>}
+      {replan.pinStatus && <p className="day-replan__success" role="status">{replan.pinStatus}</p>}
       {replan.appliedCount !== null && <p className="day-replan__success" role="status">{replan.appliedCount}개 일정의 시간을 변경했어요. 일정 목록에서 확인할 수 있어요.</p>}
 
       {previewPresence.mounted && preview && (
         <div className="day-replan__preview" data-state={leaving ? 'closing' : undefined}
           inert={leaving || undefined} aria-hidden={leaving || undefined}>
           <div className="day-replan__summary">
-            <h3>미리보기 결과</h3>
+            <h3 id="day-replan-result" tabIndex={-1}>미리보기 결과</h3>
             <span>{preview.changes.length}개 이동 제안</span>
           </div>
           <p className="day-replan__hint">체크한 일정만 옮겨요. 선택하지 않은 일정은 원래 시간에 남아서 충돌하거나 선행 순서가 맞지 않으면 전체 적용이 거절될 수 있어요. 시각 고정을 바꾸면 새 미리보기를 받아요.</p>
@@ -126,7 +143,7 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false }: Props
           {rows.length > 0 && (
             <ol className="day-replan__changes" aria-label="미리보기 결과 시간표">
               {rows.map((row, index) => (
-                <li key={row.item.scheduleId} className="day-replan__row" data-moved={row.moved || undefined}
+                <li key={row.item.scheduleId} className="day-replan__row" id={`day-replan-row-${row.item.scheduleId}`} tabIndex={-1} data-moved={row.moved || undefined}
                   style={{ '--replan-stagger': Math.min(index, 6) } as CSSProperties}>
                   <time className="day-replan__slot" dateTime={row.start}>{range(row.start, row.end)}</time>
                   <div className="day-replan__change-content">

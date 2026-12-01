@@ -45,7 +45,7 @@ export default function DeadlineRiskPage() {
         </label>
         <button type="button" onClick={refresh} disabled={isLoading}>다시 조회</button>
       </div>
-      {!personalSpace ? <p className="deadline-risk__hint" role="status">개인 스페이스를 불러온 뒤 작업과 계획 화면을 열 수 있어요. {spaces.error ? <button type="button" onClick={() => void spaces.reload().catch(() => {})}>스페이스 다시 조회</button> : null}</p> : null}
+      {!personalSpace ? <p className="deadline-risk__hint" role="status">개인 스페이스를 불러온 뒤 작업 화면을 열 수 있어요. {spaces.error ? <button type="button" onClick={() => void spaces.reload().catch(() => {})}>스페이스 다시 조회</button> : null}</p> : null}
       {isLoading ? <p className="deadline-risk__loading" role="status">마감과 남은 시간을 계산하고 있어요.</p> : null}
       {error ? <p className="deadline-risk__error" role="alert">{error}</p> : null}
       {forecast && counts ? (

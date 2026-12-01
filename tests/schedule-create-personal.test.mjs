@@ -190,7 +190,8 @@ test('only a direct change of the start time turns the pin on; prefill and other
   assert.equal(render({}).values.timePinned, true, 'a prefilled pin is kept as given')
 })
 
-test('the form shows a 시각 고정 toggle that mirrors the value and flips it', () => {
+/** ScheduleForm with a stubbed form hook. `values.value` is what the form hook holds. */
+const loadScheduleForm = (props = {}) => {
   const runtime = hookRuntime()
   const values = { value: { title: '', description: '', date: new Date('2026-11-26T09:00:00Z'), scheduleType: 'DEEP_WORK', timePinned: true } }
   const changes = []
@@ -219,7 +220,7 @@ test('the form shows a 시각 고정 toggle that mirrors the value and flips it'
     },
     '@contexts/TimePreferencesContext': { useTimePreferences: () => ({ offsetMinutes: 540 }) },
     '@features/recurrence/components/RecurrenceRuleFields': { default: () => null },
-    '@features/recurrence/utils/recurrenceRules': { defaultRuleDraft: {}, validateRuleDraft: () => ({}) },
+    '@features/recurrence/utils/recurrenceRules': { defaultRuleDraft: () => ({ frequency: 'DAILY' }), validateRuleDraft: () => ({}) },
     '@shared/utils/datetime': { getTodayWithOffset: () => ({ format: () => '' }), toDateKey: () => '' },
   }
   vm.runInNewContext(outputText, {
@@ -237,7 +238,14 @@ test('the form shows a 시각 고정 toggle that mirrors the value and flips it'
     if (match(node)) return node
     return find(node.props?.children, match)
   }
-  const toggle = () => find(runtime.render(module.exports.default, {}), (node) => node.props?.id === 'f-timePinned')
+  const render = () => runtime.render(module.exports.default, props)
+  const toggle = () => find(render(), (node) => node.props?.id === 'f-timePinned')
+  const repeat = () => find(render(), (node) => node.type === 'input' && node.props?.type === 'checkbox')
+  return { values, changes, toggle, repeat, find, render }
+}
+
+test('the form shows a 시각 고정 toggle that mirrors the value and flips it', () => {
+  const { values, changes, toggle } = loadScheduleForm()
   const node = toggle()
   assert.ok(node, 'the toggle is there')
   assert.equal(node.props['aria-pressed'], true)
@@ -245,4 +253,17 @@ test('the form shows a 시각 고정 toggle that mirrors the value and flips it'
   assert.deepEqual(changes, [['timePinned', false]])
   values.value = { ...values.value, timePinned: false }
   assert.equal(toggle().props['aria-pressed'], false)
+})
+
+test('the 시각 고정 toggle is hidden for a repeat rule and for a recurring schedule, where it has no effect', () => {
+  const create = loadScheduleForm({ allowRecurrence: true })
+  assert.ok(create.toggle(), 'a one-off new schedule has the toggle')
+  create.repeat().props.onChange({ target: { checked: true } })
+  assert.equal(create.toggle(), null, 'a repeat rule hides it')
+  assert.equal(create.find(create.render(), (node) => node.props?.id === 'f-timePinned-hint'), null)
+  create.repeat().props.onChange({ target: { checked: false } })
+  assert.ok(create.toggle(), 'turning repeat off brings it back')
+
+  assert.equal(loadScheduleForm({ recurring: true }).toggle(), null, 'editing a recurring schedule hides it')
+  assert.ok(loadScheduleForm({ recurring: false }).toggle())
 })

@@ -75,3 +75,16 @@ export const companionsFor = (preview: DayReplanPreview, selected: number[]): nu
     .map((change) => change.scheduleId)
     .sort((a, b) => a - b)
 }
+
+/**
+ * 시각 고정을 바꾼 뒤 포커스를 돌려줄 요소의 id. 저장하는 동안 토글이 꺼져 포커스를 잃고 미리보기도 새로 그려지므로,
+ * 새 미리보기에서 같은 일정의 토글로 돌아간다. 토글이 없는 줄이면 그 줄, 줄도 없으면 결과 제목, 미리보기가 없으면 미리보기 버튼이다.
+ * 패널은 바뀜·못 놓음·`TIME_PINNED` 줄에만 토글을 그린다.
+ */
+export const pinFocusTarget = (preview: DayReplanPreview | null, scheduleId: number): string => {
+  if (!preview) return 'day-replan-submit'
+  const has = (items: { scheduleId: number }[]) => items.some((item) => item.scheduleId === scheduleId)
+  const kept = preview.protectedSchedules.find((item) => item.scheduleId === scheduleId)
+  if (has(preview.changes) || has(preview.unplaced) || kept?.reason === 'TIME_PINNED') return `day-replan-pin-${scheduleId}`
+  return kept ? `day-replan-row-${scheduleId}` : 'day-replan-result'
+}

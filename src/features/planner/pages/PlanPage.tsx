@@ -50,6 +50,8 @@ const PlanPage = () => {
    * 패널 key에 넣어, 저장되면 화면의 미리보기를 지우고 새 미리보기를 받게 한다.
    */
   const [calibrationRevision, setCalibrationRevision] = useState(0)
+  /** 패널이 보정 변경으로 다시 마운트돼도 회원이 넣은 "시작까지 여유"는 이어 간다. */
+  const [replanDelay, setReplanDelay] = useState('0')
   const calibrationRequest = useRef(0)
   const calibrationMutation = useRef(false)
   /** 설정을 한 번 받았으면, 다시 확인하는 동안에도 그 값을 보여 주고 조작할 수 있게 둔다 */
@@ -188,6 +190,8 @@ const PlanPage = () => {
           date={today}
           zoneId={zoneId}
           disabled={isUpdatingCalibration}
+          initialDelay={replanDelay}
+          onDelayChange={setReplanDelay}
           onApplied={(ids) => {
             invalidateSchedules(ids)
             ids.forEach((scheduleId) =>
