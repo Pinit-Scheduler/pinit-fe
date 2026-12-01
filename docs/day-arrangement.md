@@ -20,15 +20,15 @@
 
 ## BE 의존
 
-pinit-monolith PR #271(브랜치 `claude/day-arrangement-a1`)이 먼저 나가야 한다. 요청에서 `spaceId`·`projectId`가 빠지고, 일정에 `timePinned`가 생기고, 응답 줄에 관계 필드가 실리고, 보호 이유 `TIME_PINNED`가 생기는 것은 모두 그 PR의 계약이다. BE 쪽 원본은 그 브랜치의 `docs/planner/day-replanning.md`다. BE가 나가기 전에 이 FE만 나가면 새 요청 모양을 서버가 받지 못한다.
+pinit-monolith PR #271(브랜치 `claude/day-arrangement-a1`)이 먼저 나가야 한다. 요청에서 `spaceId`·`projectId`가 빠지고, 일정에 `timePinned`가 생기고, 응답 줄에 관계 필드가 실리고, 보호 이유 `TIME_PINNED`가 생기는 것은 모두 그 PR의 계약이다. BE 쪽 원본은 그 브랜치의 `docs/planner/day-replanning.md`다. BE가 나가기 전에 이 FE만 나가도 요청이 거절되지는 않고, 기능이 줄어든 채로 동작한다. 지금 main의 서버(pinit-monolith `f90de7d5`의 `DayReplanningService.requireScope`)는 `spaceId`·`projectId`가 둘 다 없는 요청을 "내 하루 전체"로 받는다. 다만 엔진은 옛 규칙이라 앞당김이 없고(원래 시작보다 앞으로 옮기지 않는다), 보호 이유는 `TIME_PINNED` 대신 `INDEPENDENT_APPOINTMENT`(FE에서는 공통 문구)로 오고, 관계 필드가 없어 작업·선후 줄이 보이지 않는다. 옛 서버는 일정의 `timePinned`를 모르므로 일정 저장과 하루 계획의 시각 고정 토글이 그 값을 남기지 못한다(모르는 필드를 무시하는 Spring 기본 동작을 가정했고 실행해 보지 않았다). 이 조합 전체를 실행해 본 기록은 없다.
 
 ## 확인한 것과 확인하지 않은 것
 
 확인한 것(2026-12-02, 이 브랜치, 목업 기준)
 
-- `node --test --test-concurrency=1`: **1257개 통과, 실패·취소·건너뜀 0**.
+- `node --test --test-concurrency=1`: **1269개 통과, 실패·취소·건너뜀 0**(최종 검토 고침 뒤).
 - `npm run lint`: 통과. 기존 `baseline-browser-mapping` 갱신 안내만 남는다.
-- `npm run build`: 통과. JS 1,017.40 kB(압축 322.76 kB), CSS 306.59 kB(압축 47.61 kB), 기존 500 kB 청크 경고 유지.
+- `npm run build`: 통과. JS 1,019.13 kB(압축 323.25 kB), CSS 306.59 kB(압축 47.61 kB), 기존 500 kB 청크 경고 유지.
 - 하루 열기 마무리 목업에서 남의 일정이 붙은 할 일을 고르면 연결을 끊고 담당자를 나로 바꾸는 경로의 시험을 새로 두었다(`tests/day-opening-mocks.test.mjs`). 옛 하루 계획 시험이 지워지며 이 경로의 시험이 사라져 있었다.
 
 확인하지 못한 것
@@ -37,4 +37,4 @@ pinit-monolith PR #271(브랜치 `claude/day-arrangement-a1`)이 먼저 나가�
 - **브라우저 확인**: 변경한 하루 계획·일정 만들기·수정 화면을 실제 브라우저에서 열어 본 기록, 모바일 폭·키보드·스크린 리더 확인은 없다.
 - **운영 배포**: 하지 않았다. 앞선 재배치 문서의 브라우저·H2 fixture 검증(`qa/replanning`)은 공간 범위를 보내던 옛 계약 기준이라 이 변경에는 다시 돌리지 않았다.
 - 보정 설명 문구는 BE 문서의 규칙 `max(기존 일정 길이, 계수 × 작업 예상 길이)`를 읽고 썼다. 실제 서버 동작으로는 확인하지 않았다.
-- 후속: 하루 열기의 `features/day-opening/model/labels.ts`에 옛 "하루 계획의 '오늘 남은 일정 다시 짜기'" 문구가 남아 있다. day-opening 파일은 pinit-ui-design의 byte copy라 이번에 고치지 않았다.
+- 후속: 하루 열기의 `features/day-opening/model/labels.ts`가 하루 계획 패널 제목(h2) "오늘 남은 일정 다시 짜기"를 인용한다. 그 h2는 이 브랜치에도 그대로 있어 지금은 맞는 말이다. 나중에 h2 이름을 바꾸면 pinit-ui-design의 `labels.ts`도 함께 고쳐야 한다(day-opening 파일은 pinit-ui-design의 byte copy다).
