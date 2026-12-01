@@ -64,7 +64,7 @@ export const relationTitles = (preview: DayReplanPreview, ids: number[] | undefi
  * pinit-monolith `PlanningErrorMessages.REPLAN_OVERLAP`을 그대로 옮겼다. 이 문구일 때만 함께 골라야 하는 일정을 덧붙인다.
  */
 export const REPLAN_OVERLAP_MESSAGE =
-  '고른 변경이 그대로 두는 일정이나 생활 시간과 겹쳐요. 관련 변경을 함께 고르거나 미리보기를 다시 받아 주세요.'
+  '고른 변경이 그대로 두는 일정이나 생활 시간과 겹쳐요. 관련 변경을 함께 고르거나 변경 미리보기를 다시 받아 주세요.'
 
 /**
  * 고른 바뀜의 새 구간과 10분 여유 안에서 겹치는, 고르지 않은 바뀜의 scheduleId(오름차순).
