@@ -114,7 +114,7 @@ export const LABELS = {
     undeferTitle: '오늘 목록에 다시 넣었어요',
     deferTitle: '내일로 옮겼어요',
     keepTitle: '좋아요, 도전해 봐요',
-    keepBody: '시간이 모자라면 하루 계획의 "오늘 남은 일정 다시 짜기"로 조정할 수 있어요.',
+    keepBody: '시간이 모자라면 하루 계획의 "오늘 일정 자동 배치"로 조정할 수 있어요.',
     calendarStays: '달력에는 그대로 있어요',
   },
   first: {
@@ -211,7 +211,7 @@ export const deferBand = (total: number): string =>
 export const deferCta = (n: number): string => `${n}개 내일로 미루기`
 
 export const deferOverBand = (total: number, over: number): string =>
-  `할 일은 그대로 남고 오늘 목록에서만 빠져요. 이제 ${formatMinutes(total)}, 아직 ${formatMinutes(over)}이 넘쳐요. 하루 계획의 "오늘 남은 일정 다시 짜기"로 조정할 수 있어요.`
+  `할 일은 그대로 남고 오늘 목록에서만 빠져요. 이제 ${formatMinutes(total)}, 아직 ${formatMinutes(over)}이 넘쳐요. 하루 계획의 "오늘 일정 자동 배치"로 조정할 수 있어요.`
 
 export const timeBand = (minutes: number): string => `${formatMinutes(minutes)}으로 잡았어요`
 

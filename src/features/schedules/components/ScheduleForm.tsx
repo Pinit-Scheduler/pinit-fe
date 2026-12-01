@@ -67,9 +67,13 @@ const ScheduleForm = ({
   const formId = useId()
   const submissionLock = useRef(false)
   const { close } = useRouteSurfaceNavigation()
-  const form = useScheduleForm({ initialValues })
-  const { offsetMinutes } = useTimePreferences()
   const [rule, setRule] = useState<RuleDraft | null>(null)
+  // 반복 일정에는 시각 고정 토글이 없다. 시작 시각을 바꿔도 보이지 않는 고정을 켜지 않는다.
+  const form = useScheduleForm({
+    initialValues,
+    pinOnDateChange: !recurring && rule === null,
+  })
+  const { offsetMinutes } = useTimePreferences()
   const [ruleErrors, setRuleErrors] = useState<
     Partial<Record<RuleDraftField, string>>
   >({})

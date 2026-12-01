@@ -61,19 +61,31 @@ export const relationTitles = (preview: DayReplanPreview, ids: number[] | undefi
 }
 
 /**
+ * 서버가 고른 변경이 그대로 두는 일정·생활 시간과 겹쳐 적용을 거절할 때 보내는 문구.
+ * pinit-monolith `PlanningErrorMessages.REPLAN_OVERLAP`을 그대로 옮겼다. 이 문구일 때만 함께 골라야 하는 일정을 덧붙인다.
+ */
+export const REPLAN_OVERLAP_MESSAGE =
+  '고른 변경이 그대로 두는 일정이나 생활 시간과 겹쳐요. 관련 변경을 함께 고르거나 변경 미리보기를 다시 받아 주세요.'
+
+/**
  * 고른 바뀜의 새 구간과 10분 여유 안에서 겹치는, 고르지 않은 바뀜의 scheduleId(오름차순).
  * 서버는 고르지 않은 일정을 원래 자리에 둔 채 검사하므로 이 일정을 함께 골라야 적용된다.
+ * 함께 고른 일정의 새 구간이 또 다른 일정의 원래 자리와 겹칠 수 있어, 더 늘지 않을 때까지 따라간다.
  */
 export const companionsFor = (preview: DayReplanPreview, selected: number[]): number[] => {
   const picked = new Set(selected)
-  const chosen = preview.changes.filter((change) => picked.has(change.scheduleId))
-  return preview.changes
-    .filter((change) => !picked.has(change.scheduleId))
-    .filter((other) => chosen.some((change) =>
-      Date.parse(change.afterEnd) + BUFFER_MS > Date.parse(other.beforeStart) &&
-      Date.parse(other.beforeEnd) + BUFFER_MS > Date.parse(change.afterStart)))
-    .map((change) => change.scheduleId)
-    .sort((a, b) => a - b)
+  const added: number[] = []
+  let frontier = preview.changes.filter((change) => picked.has(change.scheduleId))
+  while (frontier.length > 0) {
+    const next = preview.changes
+      .filter((change) => !picked.has(change.scheduleId))
+      .filter((other) => frontier.some((change) =>
+        Date.parse(change.afterEnd) + BUFFER_MS > Date.parse(other.beforeStart) &&
+        Date.parse(other.beforeEnd) + BUFFER_MS > Date.parse(change.afterStart)))
+    for (const change of next) { picked.add(change.scheduleId); added.push(change.scheduleId) }
+    frontier = next
+  }
+  return added.sort((a, b) => a - b)
 }
 
 /**

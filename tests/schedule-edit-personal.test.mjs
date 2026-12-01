@@ -7,7 +7,7 @@ import { errorMessage } from './support/errors.mjs'
 
 // BE ADR-0037 §8: a schedule is personal. The edit page sends only its content and never waits for
 // project data; '@features/categories' is left out of the stubs so importing it again fails here.
-const createHarness = ({ recurring = false, timePinned = false, conflict = false } = {}) => {
+const createHarness = ({ recurring = false, timePinned = false, conflict = false, scope = 'ALL' } = {}) => {
   const compared = []
   const saved = [],
     exits = [],
@@ -84,7 +84,7 @@ const createHarness = ({ recurring = false, timePinned = false, conflict = false
       minutesToIsoDuration: (value) => `PT${value}M`,
     },
     '@features/recurrence/components/RecurrenceScopeDialog': {
-      useRecurrenceScope: () => ({ dialog: null, ask: async () => 'ALL' }),
+      useRecurrenceScope: () => ({ dialog: null, ask: async () => scope }),
     },
     '@features/recurrence/utils/seriesMutations': {
       confirmAndUpdateSeries: async (...args) => {
@@ -321,4 +321,19 @@ test('a conflict keeps a changed 시각 고정 in "내 입력" so a reload does 
   assert.equal(labels.timePinned, '시각 고정')
   assert.equal(server.timePinned, '꺼짐')
   assert.equal(mine.timePinned, '켜짐')
+})
+
+test('a recurring occurrence keeps its pin as it was, even if the values carry a changed one', async () => {
+  // 반복 일정에는 토글이 없다. 날짜를 바꿔도 보이지 않는 고정을 보내거나 "내 입력"에 띄우지 않는다.
+  for (const timePinned of [false, true]) {
+    const h = createHarness({ recurring: true, scope: 'THIS', timePinned })
+    const form = h.render()
+    await form.props.onSubmit({ ...form.props.initialValues, date: new Date('2026-11-03T02:00:00Z'), timePinned: !timePinned })
+    assert.equal(h.saved.length, 1)
+    assert.equal(h.saved[0][1].timePinned, timePinned)
+  }
+  const h = createHarness({ recurring: true, scope: 'THIS', conflict: true, timePinned: false })
+  const form = h.render()
+  await form.props.onSubmit({ ...form.props.initialValues, date: new Date('2026-11-03T02:00:00Z'), timePinned: true })
+  assert.equal(h.compared[0].mine.timePinned, h.compared[0].server.timePinned, 'no 시각 고정 row the member never saw')
 })

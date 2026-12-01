@@ -249,3 +249,40 @@ test('a calibration change remounts the panel but keeps the "시작까지 여유
   assert.notEqual(host.panel().key, first, 'the old preview is gone')
   assert.equal(host.panel().props.initialDelay, '45', 'the new panel starts from the same delay')
 })
+
+test('while the panel saves an apply or a pin, the calibration setting cannot change', async () => {
+  const updates = []
+  const host = statefulPage({
+    '@features/calibration/api/calibration': {
+      fetchTimeCalibration: async () => calibrationOf(false),
+      updateTimeCalibration: async (enabled) => { updates.push(enabled); return calibrationOf(enabled) },
+    },
+  })
+  host.render()
+  await settle()
+  assert.equal(host.checkbox().props.disabled, false)
+  host.panel().props.onBusyChange(true)
+  assert.equal(host.checkbox().props.disabled, true, 'the checkbox is off while saving')
+  host.checkbox().props.onChange({ target: { checked: true } })
+  await settle()
+  assert.deepEqual(updates, [], 'nothing is saved meanwhile')
+  host.panel().props.onBusyChange(false)
+  assert.equal(host.checkbox().props.disabled, false)
+  host.checkbox().props.onChange({ target: { checked: true } })
+  await settle()
+  assert.deepEqual(updates, [true])
+})
+
+test('the page refreshes what the panel changed and announces each schedule once with the panel’s reason', () => {
+  const invalidated = [], events = []
+  const host = statefulPage({
+    '@contexts/ScheduleCacheContext': { useScheduleCache: () => ({ invalidateSchedules: (ids) => invalidated.push([...ids]) }) },
+    '@shared/utils/events': { dispatchScheduleChanged: (detail) => events.push({ ...detail }) },
+  })
+  host.panel().props.onApplied([101, 102], 'day-replanned')
+  assert.deepEqual(invalidated, [[101, 102]])
+  assert.deepEqual(events, [{ scheduleId: 101, reason: 'day-replanned' }, { scheduleId: 102, reason: 'day-replanned' }])
+  host.panel().props.onApplied([103], 'time-pinned')
+  assert.deepEqual(invalidated, [[101, 102], [103]])
+  assert.deepEqual(events.slice(2), [{ scheduleId: 103, reason: 'time-pinned' }])
+})

@@ -181,14 +181,14 @@ test('double click sends one apply request and only selected Schedule IDs', asyn
 })
 
 test('409 selection conflict retains preview and checkbox selection for correction', async () => {
-  const host = harness({ applyApi: async () => { throw new ApiError('원래 일정과 겹칩니다.', 409) } })
+  const host = harness({ applyApi: async () => { throw new ApiError(utils.REPLAN_OVERLAP_MESSAGE, 409) } })
   await host.render().loadPreview()
   host.render().toggle(102, false)
   await host.render().applySelection()
   assert.equal(host.render().preview.snapshotToken, 'server-snapshot')
   assert.deepEqual(plain(host.render().selectedIds), [101])
   // 고르지 않은 일정(일정 2)의 원래 구간이 고른 일정의 새 구간과 10분 안이라 함께 골라야 한다고 알려 준다.
-  assert.equal(host.render().error, '원래 일정과 겹칩니다. 함께 골라야 하는 일정: 일정 2')
+  assert.equal(host.render().error, `${utils.REPLAN_OVERLAP_MESSAGE} 함께 골라야 하는 일정: 일정 2`)
   assert.equal(host.render().requiresPreview, false)
 })
 
@@ -405,7 +405,7 @@ test('an unreadable task shows nothing but a task-less line when its title is un
 })
 
 test('after a 409 the hook error lists the schedules that must be chosen together', async () => {
-  const host = harness({ applyApi: async () => { throw new ApiError('고른 변경이 겹쳐요.', 409) } })
+  const host = harness({ applyApi: async () => { throw new ApiError(utils.REPLAN_OVERLAP_MESSAGE, 409) } })
   await host.render().loadPreview()
   host.render().toggle(102, false)
   await host.render().applySelection()
@@ -729,4 +729,94 @@ test('the delay starts from the value the page kept and reports each change back
   host.render().changeDelay('50')
   assert.deepEqual(reported, ['50'])
   assert.equal(harness().render().delay, '0', 'the default stays 0')
+})
+
+/* ---------------------------------------------------------------- */
+/* 미뤄 둔 지적: 저장 중 잠금, 고정 이벤트 이유, 함께 고르기.          */
+/* ---------------------------------------------------------------- */
+
+test('the hook tells the page while an apply or a pin is saving, and only then', async () => {
+  const reported = [], pin = deferred(), apply = deferred()
+  const host = harness({ pinApi: () => pin.promise, applyApi: () => apply.promise, options: { onBusyChange: (busy) => reported.push(busy) } })
+  await host.render().loadPreview()
+  assert.ok(!reported.includes(true), 'a preview does not lock the page')
+  const pinning = host.render().setPinned(101, true)
+  assert.equal(reported.at(-1), true, 'pin saving')
+  host.render().changeDelay('30')
+  assert.equal(host.render().delay, '0', 'the delay cannot change while the pin is saving')
+  pin.resolve({})
+  await pinning
+  assert.equal(reported.at(-1), false)
+  const applying = host.render().applySelection()
+  assert.equal(reported.at(-1), true, 'apply saving')
+  apply.resolve({ appliedScheduleIds: [101] })
+  await applying
+  assert.equal(reported.at(-1), false)
+})
+
+test('an eviction or unmount during an apply releases the page lock', async () => {
+  const reported = []
+  const host = harness({ applyApi: () => new Promise(() => {}), options: { onBusyChange: (busy) => reported.push(busy) } })
+  await host.render().loadPreview()
+  void host.render().applySelection()
+  assert.equal(reported.at(-1), true)
+  host.evictSchedule(101)
+  assert.equal(reported.at(-1), false)
+  const other = harness({ applyApi: () => new Promise(() => {}), options: { onBusyChange: (busy) => reported.push(busy) } })
+  await other.render().loadPreview()
+  void other.render().applySelection()
+  assert.equal(reported.at(-1), true)
+  other.unmount()
+  assert.equal(reported.at(-1), false)
+})
+
+test('an apply reports day-replanned; a pin reports its own reason, once', async () => {
+  const changed = []
+  const host = harness({ onApplied: (ids, reason) => changed.push([plain(ids), reason]) })
+  await host.render().loadPreview()
+  await host.render().setPinned(103, false)
+  assert.deepEqual(changed, [[[103], 'time-pinned']])
+  await host.render().applySelection()
+  assert.deepEqual(changed, [[[103], 'time-pinned'], [[101], 'day-replanned']])
+})
+
+test('companionsFor follows the chain until nothing more must be chosen', () => {
+  const plan = preview()
+  const base = plan.changes[0]
+  plan.changes = [
+    // A(301)의 새 구간이 B(302)의 원래 자리를 덮고, B의 새 구간이 C(303)의 원래 자리를 덮는다. D(304)는 멀다.
+    { ...base, scheduleId: 301, beforeStart: '2026-11-09T09:00:00Z', beforeEnd: '2026-11-09T09:30:00Z', afterStart: '2026-11-09T01:00:00Z', afterEnd: '2026-11-09T01:30:00Z' },
+    { ...base, scheduleId: 302, beforeStart: '2026-11-09T01:00:00Z', beforeEnd: '2026-11-09T01:30:00Z', afterStart: '2026-11-09T03:00:00Z', afterEnd: '2026-11-09T03:30:00Z' },
+    { ...base, scheduleId: 303, beforeStart: '2026-11-09T03:00:00Z', beforeEnd: '2026-11-09T03:30:00Z', afterStart: '2026-11-09T05:00:00Z', afterEnd: '2026-11-09T05:30:00Z' },
+    { ...base, scheduleId: 304, beforeStart: '2026-11-09T11:00:00Z', beforeEnd: '2026-11-09T11:30:00Z', afterStart: '2026-11-09T12:00:00Z', afterEnd: '2026-11-09T12:30:00Z' },
+  ]
+  assert.deepEqual(plain(utils.companionsFor(plan, [301])), [302, 303])
+  assert.deepEqual(plain(utils.companionsFor(plan, [302])), [303])
+  assert.deepEqual(plain(utils.companionsFor(plan, [301, 302, 303])), [])
+})
+
+test('the companions are added only to the overlap rejection, matched by its exact server message', async () => {
+  assert.equal(utils.REPLAN_OVERLAP_MESSAGE, '고른 변경이 그대로 두는 일정이나 생활 시간과 겹쳐요. 관련 변경을 함께 고르거나 변경 미리보기를 다시 받아 주세요.')
+  const other = '이대로 옮기면 선행 작업이 후속 일정보다 늦게 끝나요. 관련 변경을 함께 골라 주세요.'
+  const host = harness({ applyApi: async () => { throw new ApiError(other, 409) } })
+  await host.render().loadPreview()
+  host.render().toggle(102, false)
+  await host.render().applySelection()
+  assert.equal(host.render().error, other)
+})
+
+test('the delay input is off while a pin or an apply is saving', () => {
+  const today = require('dayjs')().tz('Asia/Seoul').format('YYYY-MM-DD')
+  for (const phase of ['pin', 'apply'])
+    assert.match(renderPanel({ phase }, today), /<input id="day-replan-delay"[^>]*disabled=""/, phase)
+  assert.doesNotMatch(renderPanel({ phase: 'idle' }, today), /<input id="day-replan-delay"[^>]*disabled=""/)
+})
+
+test('an unchecked move, drawn at its original time, says it stays there', () => {
+  const html = renderPanel({ preview: preview(), selectedIds: [101] })
+  const rows = [...html.matchAll(/<li class="day-replan__row"[^>]*>[\s\S]*?<\/li>/g)].map(([row]) => row)
+  const unchecked = rows.find((row) => row.includes('일정 2'))
+  const checked = rows.find((row) => row.includes('일정 1'))
+  assert.match(unchecked, /원래 시각에 남아요/)
+  assert.doesNotMatch(checked, /원래 시각에 남아요/)
 })

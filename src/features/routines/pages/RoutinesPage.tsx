@@ -473,7 +473,7 @@ const RoutinesPage = () => {
                 <SavedMark visible />
                 <span>
                   저장했어요. <Link to="/app/plan" onClick={tabLinkClick('/app/plan')}>
-                    계획 화면에서 확인하기
+                    자동 배치에서 확인하기
                   </Link>
                 </span>
               </p>

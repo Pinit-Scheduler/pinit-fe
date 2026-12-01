@@ -224,7 +224,7 @@ test('blocks that cannot move are unplaced with the server reasons and keep thei
   assert.equal(walk.taskId, schedule('저녁 걷기').taskId)
   assert.deepEqual(body.changes.map((item) => item.title), ['릴리즈 노트 초안 쓰기', 'QA 싱크', '릴리즈 노트 정리'])
   // 못 놓은 일정이 아닌 작업 없는 일정은 응답에서도 작업이 없다.
-  assert.ok(body.changes.filter((item) => item.taskId === null).length === 2)
+  assert.equal(body.changes.filter((item) => item.taskId === null).length, 2)
   // 시작까지 여유가 0분이면 지금부터 채워 원래 시작보다 앞당긴다.
   const fresh = context()
   const early = (await fresh.preview({ delayMinutes: 0 })).body

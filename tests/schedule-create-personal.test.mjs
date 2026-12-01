@@ -267,3 +267,88 @@ test('the 시각 고정 toggle is hidden for a repeat rule and for a recurring s
   assert.equal(loadScheduleForm({ recurring: true }).toggle(), null, 'editing a recurring schedule hides it')
   assert.ok(loadScheduleForm({ recurring: false }).toggle())
 })
+
+test('when the schedule repeats, a start-time change leaves the pin alone', () => {
+  const render = loadFormHook()
+  let form = render({ initialValues: { timePinned: false }, pinOnDateChange: false })
+  form.onChange('date', new Date('2026-11-26T10:00:00Z'))
+  form = render({ initialValues: { timePinned: false }, pinOnDateChange: false })
+  assert.equal(form.values.timePinned, false)
+  form = render({ initialValues: { timePinned: false }, pinOnDateChange: true })
+  form.onChange('date', new Date('2026-11-26T11:00:00Z'))
+  assert.equal(render({ pinOnDateChange: true }).values.timePinned, true, 'a one-off schedule still pins')
+})
+
+/** ScheduleForm with the real form hook: what the member types is what the form saves. */
+const loadFormWithHook = (props = {}) => {
+  const runtime = hookRuntime()
+  const transpile = (path) => ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText
+  const run = (path, stubs) => {
+    const module = { exports: {} }
+    vm.runInNewContext(transpile(path), {
+      module,
+      exports: module.exports,
+      require: (name) => {
+        if (name.endsWith('.css')) return {}
+        assert.ok(name in stubs, name)
+        return stubs[name]
+      },
+    })
+    return module.exports
+  }
+  const time = { '@contexts/TimePreferencesContext': { useTimePreferences: () => ({ offsetMinutes: 540 }) } }
+  const hook = run('../src/features/schedules/hooks/useScheduleForm.ts', {
+    react: runtime.react,
+    ...time,
+    '@shared/utils/datetime': { getTodayWithOffset: () => ({ minute: () => ({ second: () => ({ toDate: () => new Date('2026-11-26T09:00:00Z') }) }) }) },
+    '@shared/utils/isoDuration': { parseDurationInput: () => ({ kind: 'empty' }) },
+  })
+  const element = (type, props) => ({ type, props })
+  const form = run('../src/features/schedules/components/ScheduleForm.tsx', {
+    react: { ...runtime.react, useId: () => 'f' },
+    'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'fragment' },
+    dayjs: { default: () => ({
+      utc: () => ({ utcOffset: () => ({ format: () => '2026-11-26T18:00' }) }),
+      utcOffset: () => ({ toDate: () => new Date('2026-11-26T01:00:00Z') }),
+    }) },
+    '@shared/routing/RouteSurface': { useRouteSurfaceNavigation: () => ({ close() {} }), RouteSurfaceActions: () => null },
+    '@shared/components/common/WorkspaceIcon': { default: () => null },
+    '../hooks/useScheduleForm': hook,
+    ...time,
+    '@features/recurrence/components/RecurrenceRuleFields': { default: () => null },
+    '@features/recurrence/utils/recurrenceRules': { defaultRuleDraft: () => ({ frequency: 'DAILY' }), validateRuleDraft: () => ({}) },
+    '@shared/utils/datetime': { getTodayWithOffset: () => ({ format: () => '' }), toDateKey: () => '' },
+  })
+  const find = (node, match) => {
+    if (!node || typeof node !== 'object') return null
+    if (Array.isArray(node)) return node.map((child) => find(child, match)).find(Boolean) ?? null
+    if (match(node)) return node
+    return find(node.props?.children, match)
+  }
+  const render = () => runtime.render(form.default, props)
+  return {
+    render,
+    toggle: () => find(render(), (node) => node.props?.id === 'f-timePinned'),
+    start: () => find(render(), (node) => node.type === 'input' && node.props?.type === 'datetime-local'),
+    repeat: () => find(render(), (node) => node.type === 'input' && node.props?.type === 'checkbox'),
+  }
+}
+
+test('in the real form, changing the start time turns 시각 고정 on', () => {
+  const h = loadFormWithHook()
+  assert.equal(h.toggle().props['aria-pressed'], false)
+  h.start().props.onChange({ target: { value: '2026-11-26T10:00' } })
+  assert.equal(h.toggle().props['aria-pressed'], true)
+  h.toggle().props.onClick()
+  assert.equal(h.toggle().props['aria-pressed'], false, 'the member can turn it off')
+})
+
+test('in the real form, a start-time change with a repeat rule does not pin it behind the member’s back', () => {
+  const h = loadFormWithHook({ allowRecurrence: true })
+  h.repeat().props.onChange({ target: { checked: true } })
+  h.start().props.onChange({ target: { value: '2026-11-26T10:00' } })
+  h.repeat().props.onChange({ target: { checked: false } })
+  assert.equal(h.toggle().props['aria-pressed'], false)
+})

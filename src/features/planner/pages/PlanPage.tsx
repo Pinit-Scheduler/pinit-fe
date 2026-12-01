@@ -52,6 +52,8 @@ const PlanPage = () => {
   const [calibrationRevision, setCalibrationRevision] = useState(0)
   /** 패널이 보정 변경으로 다시 마운트돼도 회원이 넣은 "시작까지 여유"는 이어 간다. */
   const [replanDelay, setReplanDelay] = useState('0')
+  /** 패널이 적용·시각 고정을 저장하는 중이다. 그동안 보정 설정을 바꾸지 못한다(미리보기와 저장이 엇갈린다). */
+  const [replanBusy, setReplanBusy] = useState(false)
   const calibrationRequest = useRef(0)
   const calibrationMutation = useRef(false)
   /** 설정을 한 번 받았으면, 다시 확인하는 동안에도 그 값을 보여 주고 조작할 수 있게 둔다 */
@@ -122,7 +124,7 @@ const PlanPage = () => {
   }, [calibrationRefresh])
 
   const changeCalibration = async (enabled: boolean) => {
-    if (calibrationMutation.current || isLoadingCalibration) return
+    if (calibrationMutation.current || isLoadingCalibration || replanBusy) return
     calibrationMutation.current = true
     ++calibrationRequest.current
     setIsUpdatingCalibration(true)
@@ -192,10 +194,11 @@ const PlanPage = () => {
           disabled={isUpdatingCalibration}
           initialDelay={replanDelay}
           onDelayChange={setReplanDelay}
-          onApplied={(ids) => {
+          onBusyChange={setReplanBusy}
+          onApplied={(ids, reason) => {
             invalidateSchedules(ids)
             ids.forEach((scheduleId) =>
-              dispatchScheduleChanged({ scheduleId, reason: 'day-replanned' }),
+              dispatchScheduleChanged({ scheduleId, reason }),
             )
           }}
         />
@@ -212,7 +215,10 @@ const PlanPage = () => {
               type="checkbox"
               checked={calibration?.enabled ?? false}
               disabled={
-                !calibration || isLoadingCalibration || isUpdatingCalibration
+                !calibration ||
+                isLoadingCalibration ||
+                isUpdatingCalibration ||
+                replanBusy
               }
               aria-describedby="plan-calibration-description"
               onChange={(event) => void changeCalibration(event.target.checked)}
@@ -251,7 +257,9 @@ const PlanPage = () => {
             <span>{calibrationError}</span>
             <button
               type="button"
-              disabled={isLoadingCalibration || isUpdatingCalibration}
+              disabled={
+                isLoadingCalibration || isUpdatingCalibration || replanBusy
+              }
               onClick={() => {
                 if (calibrationRetryValue === null)
                   setCalibrationRefresh((value) => value + 1)
@@ -282,7 +290,9 @@ const PlanPage = () => {
                 <button
                   type="button"
                   onClick={() => void changeCalibration(true)}
-                  disabled={isUpdatingCalibration || isLoadingCalibration}
+                  disabled={
+                    isUpdatingCalibration || isLoadingCalibration || replanBusy
+                  }
                 >
                   {isUpdatingCalibration ? '저장 중...' : '보정 적용하기'}
                 </button>

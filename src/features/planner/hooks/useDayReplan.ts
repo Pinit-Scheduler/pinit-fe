@@ -4,16 +4,17 @@ import { getRequestFailureMessage, readFailureMessage } from '@shared/api/errorM
 import { getAccessToken, getTokenSubject } from '@shared/api/authTokens'
 import { evictWorkspaceResource, getResourceRevision } from '@features/spaces/metadata'
 import { applyDayReplan, previewDayReplan, setScheduleTimePinned } from '../api/replanning'
-import { buildReplanApplyRequest, companionsFor, validateReplanDelay } from '../utils/replanning'
+import { buildReplanApplyRequest, companionsFor, REPLAN_OVERLAP_MESSAGE, validateReplanDelay } from '../utils/replanning'
 import type { DayReplanPreview } from '../types/replan'
 
 const actor = () => {
   const token = getAccessToken()
   return token ? getTokenSubject(token) : null
 }
-/** 409는 서버 문구를 보이고, 함께 골라야 하는 일정이 있으면 제목을 덧붙인다. */
+/** 409는 서버 문구를 보인다. 겹침 거절(`REPLAN_OVERLAP`)일 때만 함께 골라야 하는 일정의 제목을 덧붙인다. */
 const conflictMessage = (serverMessage: string | null | undefined, preview: DayReplanPreview, selectedIds: number[]) => {
   const base = serverMessage ?? '현재 상태에서는 이 동작을 할 수 없어요. 선택하지 않은 일정과 선행 작업을 확인하거나 새 미리보기를 받아 주세요.'
+  if (serverMessage !== REPLAN_OVERLAP_MESSAGE) return base
   const titles = companionsFor(preview, selectedIds).flatMap((id) => {
     const change = preview.changes.find((item) => item.scheduleId === id)
     return change ? [change.title] : []
@@ -23,18 +24,28 @@ const conflictMessage = (serverMessage: string | null | undefined, preview: DayR
 const denied = (error: unknown) => error instanceof ApiError && [401, 403, 404, 410].includes(error.status)
 
 type Phase = 'idle' | 'preview' | 'apply' | 'pin'
+/** 서버에 저장하는 중인 단계. 이때는 페이지의 보정 설정과 "시작까지 여유"를 막는다. */
+const saving = (phase: Phase) => phase === 'apply' || phase === 'pin'
+
+/** 서버에서 바뀐 일정과 그 이유. 적용은 `day-replanned`, 시각 고정은 `time-pinned`다. */
+export type ReplanChangeReason = 'day-replanned' | 'time-pinned'
 
 type Options = {
   /** 패널을 다시 마운트해도(보정 설정 변경) 회원이 넣은 "시작까지 여유"를 이어 간다. 없으면 `'0'`. */
   initialDelay?: string
   onDelayChange?: (value: string) => void
+  /** 적용·시각 고정을 저장하는 동안 true. 끝나거나 화면이 지워지면 false. 패널이 살아 있는 동안 같은 함수여야 한다. */
+  onBusyChange?: (busy: boolean) => void
 }
 
 /**
  * 오늘 일정 자동 배치는 내 하루 전체라서 스페이스·프로젝트를 보내지 않고, 스페이스 선택이 바뀌어도 미리보기를 지우지 않는다.
- * 각 훅은 한 회원에 속한다. `onApplied`는 서버에서 바뀐 일정 id를 받는다(적용한 일정, 시각 고정을 바꾼 일정).
+ * 각 훅은 한 회원에 속한다. `onApplied`는 서버에서 바뀐 일정 id와 이유를 받는다(적용한 일정은 `day-replanned`,
+ * 시각 고정을 바꾼 일정은 `time-pinned`, 저장 한 번에 한 번).
  */
-const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) => void, options: Options = {}) => {
+const useDayReplan = (
+  date: string, zoneId: string, onApplied: (ids: number[], reason: ReplanChangeReason) => void | Promise<void>, options: Options = {},
+) => {
   const [delay, setDelay] = useState(options.initialDelay ?? '0')
   const [preview, setPreview] = useState<DayReplanPreview | null>(null)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
@@ -61,9 +72,17 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
    * (고르지 않은 일정이 옮겨지지 않게). 회원이 새 미리보기를 직접 받으면 처음처럼 모두 고른다.
    */
   const deselected = useRef(new Set<number>())
+  const reportBusy = useRef(options.onBusyChange)
+  /** 화면의 단계를 바꾸고, 저장 중인지 페이지에 알린다. */
+  const showPhase = (next: Phase) => {
+    setPhase(next)
+    reportBusy.current?.(saving(next))
+  }
 
   useEffect(() => {
     alive.current = true
+    // 패널이 살아 있는 동안 같은 함수다(Options 참고). 지워질 때 저장 중 표시를 풀어 페이지가 잠긴 채 남지 않게 한다.
+    const releaseBusy = reportBusy.current
     const cancelRequest = () => {
       ++request.current
       controller.current?.abort()
@@ -74,6 +93,7 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
       work.current = 'idle'
       previewRef.current = null
       setPhase('idle')
+      reportBusy.current?.(false)
       setPreview(null)
       setSelectedIds([])
       setPinning(null)
@@ -106,6 +126,7 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
     return () => {
       alive.current = false
       cancelRequest()
+      releaseBusy?.(false)
       window.removeEventListener('auth:changed', authChanged)
       window.removeEventListener('workspace:resources-evicted', changedResources)
     }
@@ -123,7 +144,7 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
     setRequiresPreview(true)
   }
   const changeDelay = (value: string) => {
-    if (busy.current && work.current === 'apply') return
+    if (busy.current && saving(work.current)) return
     ++request.current
     controller.current?.abort()
     busy.current = false
@@ -135,7 +156,7 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
     setAppliedCount(null)
     setPinStatus(null)
     setRestoreFocus(null)
-    setPhase('idle')
+    showPhase('idle')
   }
 
   /**
@@ -158,7 +179,7 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
     const revision = getResourceRevision()
     controller.current?.abort()
     controller.current = new AbortController()
-    setPhase('preview')
+    showPhase('preview')
     setError(null)
     setAppliedCount(null)
     clearPreview()
@@ -178,7 +199,7 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
       if (alive.current && sequence === request.current) {
         busy.current = false
         work.current = 'idle'
-        setPhase('idle')
+        showPhase('idle')
       }
     }
     return alive.current && sequence === request.current
@@ -205,7 +226,7 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
     const sequence = ++request.current
     const subject = actor()
     const revision = getResourceRevision()
-    setPhase('apply')
+    showPhase('apply')
     setError(null)
     setPinStatus(null)
     let applied: number[] | null = null
@@ -237,11 +258,11 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
       if (alive.current && sequence === request.current) {
         busy.current = false
         work.current = 'idle'
-        setPhase('idle')
+        showPhase('idle')
       }
     }
     if (applied && alive.current && sequence === request.current) {
-      try { await onApplied(applied) } catch {
+      try { await onApplied(applied, 'day-replanned') } catch {
         if (alive.current && sequence === request.current && subject === actor())
           setError('일정 변경은 저장됐어요. 화면을 갱신하지 못했으니 일정 목록을 다시 열어 주세요.')
       }
@@ -260,7 +281,7 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
     const sequence = ++request.current
     const subject = actor()
     controller.current?.abort()
-    setPhase('pin')
+    showPhase('pin')
     setPinning({ scheduleId, timePinned })
     setRequiresPreview(true)
     setError(null)
@@ -273,7 +294,7 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
       if (alive.current && sequence === request.current) {
         busy.current = false
         work.current = 'idle'
-        setPhase('idle')
+        showPhase('idle')
         setPinning(null)
         if (subject === actor()) {
           setError(getRequestFailureMessage(err, '시각 고정을 바꾸지 못했어요. 새 미리보기를 받아 주세요.'))
@@ -288,11 +309,11 @@ const useDayReplan = (date: string, zoneId: string, onApplied: (ids: number[]) =
     // The pin is saved: drop the schedule's old version as apply does. That also drops this preview.
     evictWorkspaceResource('schedule', scheduleId, true)
     if (!alive.current) return
-    try { void Promise.resolve(onApplied([scheduleId])).catch(() => {}) } catch { /* only a cache refresh */ }
+    try { void Promise.resolve(onApplied([scheduleId], 'time-pinned')).catch(() => {}) } catch { /* only a cache refresh */ }
     if (!current) return
     busy.current = false
     work.current = 'idle'
-    setPhase('idle')
+    showPhase('idle')
     // The eviction above cleared the screen state; announce after it.
     setPinStatus(timePinned ? '시각 고정을 켰어요.' : '시각 고정을 껐어요.')
     if (await fetchPreview(true)) setRestoreFocus(scheduleId)

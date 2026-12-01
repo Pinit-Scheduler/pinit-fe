@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import dayjs from 'dayjs'
 import { usePresence } from '@shared/motion/usePresence'
-import useDayReplan from '../hooks/useDayReplan'
+import useDayReplan, { type ReplanChangeReason } from '../hooks/useDayReplan'
 import { isReplanExpired, pinFocusTarget, relationTitles, replanReasonLabel, validateReplanDelay } from '../utils/replanning'
 import type { DayReplanPreview, ReplanChange, ReplanProtected, ReplanRelations } from '../types/replan'
 import './DayReplanningPanel.css'
@@ -9,11 +9,13 @@ import './DayReplanningPanel.css'
 type Props = {
   date: string
   zoneId: string
-  onApplied: (ids: number[]) => void
+  onApplied: (ids: number[], reason: ReplanChangeReason) => void
   disabled?: boolean
   /** 다시 마운트해도 이어 갈 "시작까지 여유"와, 바뀔 때 알릴 곳. 페이지가 들고 있다. */
   initialDelay?: string
   onDelayChange?: (value: string) => void
+  /** 적용·시각 고정을 저장하는 동안 true. 페이지가 보정 설정을 막는 데 쓴다. */
+  onBusyChange?: (busy: boolean) => void
 }
 
 /** 작업이 연결된 일정만 작업 줄과 선후 줄을 보인다. 응답에서 제목을 찾지 못한 관계는 뺀다. 보일 것이 없으면 줄도 없다. */
@@ -52,8 +54,8 @@ const timetable = (preview: DayReplanPreview, selectedIds: number[]): Row[] => {
   return rows.sort((a, b) => order(a) - order(b) || a.item.scheduleId - b.item.scheduleId)
 }
 
-const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initialDelay, onDelayChange }: Props) => {
-  const replan = useDayReplan(date, zoneId, onApplied, { initialDelay, onDelayChange })
+const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initialDelay, onDelayChange, onBusyChange }: Props) => {
+  const replan = useDayReplan(date, zoneId, onApplied, { initialDelay, onDelayChange, onBusyChange })
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
@@ -115,7 +117,7 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
         <div className="day-replan__delay">
           <input id="day-replan-delay" type="number" min="0" max="240" step="1" inputMode="numeric"
             value={replan.delay} onChange={(event) => replan.changeDelay(event.target.value)}
-            disabled={replan.phase === 'apply' || disabled || !isToday || replan.accessDenied}
+            disabled={replan.phase === 'apply' || replan.phase === 'pin' || disabled || !isToday || replan.accessDenied}
             aria-invalid={Boolean(delayError)} aria-describedby={delayError ? 'day-replan-delay-error' : undefined} />
         </div>
         <button id="day-replan-submit" className="day-replan__primary" type="submit" disabled={busy || disabled || Boolean(delayError) || !isToday || replan.accessDenied}>
@@ -163,6 +165,7 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
                           <span aria-hidden="true">→</span>
                           <span><small>변경 후</small><time dateTime={row.item.afterStart}>{range(row.item.afterStart, row.item.afterEnd)}</time></span>
                         </div>
+                        {!row.moved && <span className="day-replan__reason">원래 시각에 남아요</span>}
                         {row.item.calibrationApplied && <small className="day-replan__hint">시간 보정 설정 반영</small>}
                       </>
                     ) : <span className="day-replan__reason">{replanReasonLabel(row.item.reason)}</span>}
