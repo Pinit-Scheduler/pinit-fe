@@ -568,15 +568,22 @@ test('the preview reads as a timetable: kept and unchosen schedules at their own
   assert.match(both, /dateTime="2026-11-09T02:30:00Z">11:30–12:00<\/time>/)
 })
 
-test('every moved and kept row has a "시각 고정" toggle, on only for TIME_PINNED; unplaced rows have none', () => {
+test('the "시각 고정" toggle shows only where the preview tells its state: off on moves and unplaced, on for TIME_PINNED', () => {
   const plan = withOutsideSpace()
+  plan.protectedSchedules.push({ scheduleId: 106, ...relations(null, null), title: '진행 중 회의', start: '2026-11-09T06:00:00Z', end: '2026-11-09T06:30:00Z', reason: 'IN_PROGRESS' })
   const html = renderPanel({ preview: plan, selectedIds: [101, 102] })
   const toggles = [...html.matchAll(/<input type="checkbox" role="switch"[^>]*>/g)].map(([input]) => input)
-  assert.equal(toggles.length, 4, 'two moves and two kept schedules')
   const toggleFor = (title) => toggles.find((input) => input.includes(`aria-label="${title} 시각 고정"`))
+  assert.equal(toggles.length, 4, 'two moves, one unplaced, one TIME_PINNED')
+  for (const title of ['일정 1', '일정 2', '마감 일정']) {
+    assert.ok(toggleFor(title), title)
+    assert.doesNotMatch(toggleFor(title), /checked/, title)
+  }
   assert.match(toggleFor('점심 약속'), /checked=""/)
-  for (const title of ['일정 1', '일정 2', '다른 스페이스 일정']) assert.doesNotMatch(toggleFor(title), /checked/, title)
-  assert.doesNotMatch(html, /aria-label="마감 일정 시각 고정"/)
+  // 다른 이유로 유지한 일정은 고정과 상관없이 그대로라 토글이 없다.
+  assert.equal(toggleFor('진행 중 회의'), undefined)
+  assert.equal(toggleFor('다른 스페이스 일정'), undefined)
+  assert.match(html, /진행 중인 일정은 유지해요\./)
   assert.match(html, />시각 고정</)
   // 저장하는 동안에는 누른 값으로 보이고, 모든 입력과 적용이 꺼진다.
   const saving = renderPanel({ preview: plan, selectedIds: [101, 102], phase: 'pin', requiresPreview: true, pinning: { scheduleId: 101, timePinned: true } })

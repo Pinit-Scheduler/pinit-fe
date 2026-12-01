@@ -66,10 +66,19 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false }: Props
   const selectedCount = replan.selectedIds.length
   const rows = preview ? timetable(preview, shownSelectedIds) : []
   const inputsOff = busy || disabled
-  const pinnedFor = (row: Row) =>
-    replan.pinning?.scheduleId === row.item.scheduleId
-      ? replan.pinning.timePinned
-      : row.kind === 'kept' && row.item.reason === 'TIME_PINNED'
+  /**
+   * 고정 상태를 미리보기로 아는 줄에만 토글을 둔다. 이동·못 놓은 일정은 고정되지 않은 것(고정된 일정은 움직이지 않는다),
+   * `TIME_PINNED`로 유지한 일정은 고정된 것이다. 다른 이유로 유지한 일정은 고정과 상관없이 그대로라 토글이 없다.
+   */
+  const pinToggle = (scheduleId: number, title: string, pinned: boolean) => (
+    <label className="day-replan__pin">
+      <input type="checkbox" role="switch" aria-label={`${title} 시각 고정`}
+        checked={replan.pinning?.scheduleId === scheduleId ? replan.pinning.timePinned : pinned}
+        onChange={(event) => void replan.setPinned(scheduleId, event.target.checked)}
+        disabled={inputsOff || !isToday || replan.accessDenied} />
+      <span>시각 고정</span>
+    </label>
+  )
   const format = (instant: string) => dayjs(instant).tz(preview?.zoneId ?? zoneId).format('HH:mm')
   const range = (start: string, end: string) => `${format(start)}–${format(end)}`
 
@@ -138,13 +147,9 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false }: Props
                         {row.item.calibrationApplied && <small className="day-replan__hint">시간 보정 설정 반영</small>}
                       </>
                     ) : <span className="day-replan__reason">{replanReasonLabel(row.item.reason)}</span>}
-                    <label className="day-replan__pin">
-                      <input type="checkbox" role="switch" aria-label={`${row.item.title} 시각 고정`}
-                        checked={pinnedFor(row)}
-                        onChange={(event) => void replan.setPinned(row.item.scheduleId, event.target.checked)}
-                        disabled={inputsOff || !isToday || replan.accessDenied} />
-                      <span>시각 고정</span>
-                    </label>
+                    {row.kind === 'change'
+                      ? pinToggle(row.item.scheduleId, row.item.title, false)
+                      : row.item.reason === 'TIME_PINNED' && pinToggle(row.item.scheduleId, row.item.title, true)}
                   </div>
                 </li>
               ))}
@@ -154,7 +159,7 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false }: Props
             <div className="day-replan__reasons">
               <h3>배치하지 못한 일정 · {preview.unplaced.length}개</h3>
               <p className="day-replan__hint">적용해도 이 일정은 원래 시간에 남아요.</p>
-              <ul>{preview.unplaced.map((item) => <li key={item.scheduleId}><strong>{item.title}</strong><TaskLines preview={preview} item={item} /><span>{replanReasonLabel(item.reason)}</span></li>)}</ul>
+              <ul>{preview.unplaced.map((item) => <li key={item.scheduleId}><strong>{item.title}</strong><TaskLines preview={preview} item={item} /><span>{replanReasonLabel(item.reason)}</span>{pinToggle(item.scheduleId, item.title, false)}</li>)}</ul>
             </div>
           )}
           {expired && !leaving && <p className="day-replan__error" role="status">미리보기가 15분 지나 만료됐어요. 새 미리보기를 받아 주세요.</p>}
