@@ -32,8 +32,9 @@
 .day-replan__changes, .day-replan__reasons ul { list-style: none; padding: 0; margin: 0; }
 .day-replan__changes > li + li, .day-replan__reasons li + li { border-top: 1px solid var(--c-slate-200); }
 /* The timetable: the slot on the left is where the schedule sits once applied as chosen. */
-.day-replan__row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 12px 0; }
-.day-replan__slot { font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; color: var(--c-slate-500); }
+.day-replan__row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 8px 0 12px; }
+/* 시각은 제목 줄(핀 단추 높이 32px)의 가운데에 맞춘다. */
+.day-replan__slot { font-size: 13px; line-height: 32px; font-variant-numeric: tabular-nums; color: var(--c-slate-500); }
 /* 색은 옮겨질 줄의 새 시각에만 쓴다. */
 .day-replan__row[data-moved] .day-replan__slot { color: var(--c-blue-600); font-weight: 600; }
 .day-replan__change-content, .day-replan__reasons li { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -43,9 +44,14 @@
 /* 줄의 꼬리표: 원래 시각, 보정됨, 유지·못 옮김 이유. 흐린 작은 글씨로 점(·)을 사이에 둔다. */
 .day-replan__meta { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 12px; line-height: 1.6; color: var(--c-slate-500); font-variant-numeric: tabular-nums; }
 .day-replan__meta > span + span::before { content: '·'; margin-right: 8px; }
-.day-replan__pin { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 32px; font-size: 12px; color: var(--c-slate-600); cursor: pointer; }
-.day-replan__pin > input { width: 16px; height: 16px; margin: 0; accent-color: var(--c-blue-600); }
-.day-replan__pin .workspace-icon { width: 16px; height: 16px; margin-right: -4px; color: var(--c-slate-500); }
+/* 제목 줄: 제목(과 체크) 왼쪽, 시각 고정 핀 오른쪽 끝. */
+.day-replan__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+/* 시각 고정: 글자 없는 핀 단추. 꺼지면 흐리고, 켜지면 강조색. */
+.day-replan__pin { display: inline-grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--c-slate-400); cursor: pointer; transition: color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease); }
+.day-replan__pin .workspace-icon { width: 20px; height: 20px; }
+.day-replan__pin:not(:disabled):hover { background: var(--c-slate-100); color: var(--c-slate-600); }
+.day-replan__pin[aria-checked='true'] { color: var(--c-blue-600); background: var(--c-blue-50); }
+.day-replan__pin:disabled { opacity: .55; cursor: default; }
 .day-replan__error, .day-replan__success, .day-replan__empty { font-size: 13px; line-height: 1.6; }
 .day-replan__error, .day-replan__success { animation: motion-fade-in var(--motion-base) var(--motion-ease) both; }
 .day-replan__error { color: var(--c-red-700); }
@@ -58,7 +64,9 @@
   .day-replan { padding: 12px; }
   .day-replan__primary, .day-replan__delay input { min-height: 44px; }
   .day-replan__row { grid-template-columns: 1fr; gap: 4px; }
-  .day-replan__pin { min-height: 44px; }
+  .day-replan__pin { width: 36px; height: 36px; }
+  .day-replan__head { min-height: 36px; }
+  .day-replan__slot { line-height: 20px; padding-top: 4px; }
   .day-replan__apply .day-replan__primary { flex: 1; }
   /* 폰: 첫 줄은 라벨과 날짜, 둘째 줄은 여유 입력과 미리보기 버튼. */
   .day-replan__controls > label { order: 0; flex: 1 0 60%; }

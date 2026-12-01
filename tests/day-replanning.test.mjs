@@ -374,7 +374,7 @@ test('rendered preview shows the original and new time once each, short reasons 
 test('the apply button names how many it moves; the empty preview says there is nothing to move', () => {
   const html = renderPanel({ preview: preview(), selectedIds: [101, 102] })
   assert.match(html, /<button type="button" class="day-replan__primary"[^>]*>2개 적용<\/button>/)
-  assert.doesNotMatch(html, /개 선택|선택한 변경 적용/)
+  assert.doesNotMatch(html.replace(/<span class="sr-only"[^>]*>[^<]*<\/span>/, ''), /개 선택|선택한 변경 적용/, 'the count is only announced, not shown')
   assert.match(renderPanel({ preview: preview(), selectedIds: [] }), />적용<\/button>/)
   assert.match(renderPanel({ preview: preview(), phase: 'apply' }), />적용 중…<\/button>/)
   assert.match(renderPanel({ preview: preview(), phase: 'pin' }), />고정 저장 중…<\/button>/)
@@ -593,25 +593,31 @@ test('the "시각 고정" toggle shows only where the preview tells its state: o
   const plan = withOutsideSpace()
   plan.protectedSchedules.push({ scheduleId: 106, ...relations(null, null), title: '진행 중 회의', start: '2026-11-09T06:00:00Z', end: '2026-11-09T06:30:00Z', reason: 'IN_PROGRESS' })
   const html = renderPanel({ preview: plan, selectedIds: [101, 102] })
-  const toggles = [...html.matchAll(/<input type="checkbox" role="switch"[^>]*>/g)].map(([input]) => input)
-  const toggleFor = (title) => toggles.find((input) => input.includes(`aria-label="${title} 시각 고정"`))
+  const toggles = [...html.matchAll(/<button type="button" role="switch"[^>]*>/g)].map(([button]) => button)
+  const toggleFor = (title) => toggles.find((button) => button.includes(`aria-label="시각 고정: ${title}"`))
   assert.equal(toggles.length, 4, 'two moves, one unplaced, one TIME_PINNED')
   for (const title of ['일정 1', '일정 2', '마감 일정']) {
     assert.ok(toggleFor(title), title)
-    assert.doesNotMatch(toggleFor(title), /checked/, title)
+    assert.match(toggleFor(title), /aria-checked="false"/, title)
   }
-  assert.match(toggleFor('점심 약속'), /checked=""/)
+  assert.match(toggleFor('점심 약속'), /aria-checked="true"/)
+  for (const toggle of toggles) assert.match(toggle, /title="시각 고정"/)
   // 다른 이유로 유지한 일정은 고정과 상관없이 그대로라 토글이 없다.
   assert.equal(toggleFor('진행 중 회의'), undefined)
   assert.equal(toggleFor('다른 스페이스 일정'), undefined)
   assert.match(html, /<span>진행 중<\/span>/)
-  assert.match(html, /<svg data-icon="pin"><\/svg><span>시각 고정<\/span>/, 'the switch carries the pin icon')
+  // 줄마다 글자 없이 핀 아이콘 하나가 제목 줄 끝에 있다.
+  assert.doesNotMatch(html, />시각 고정</, 'no repeated "시각 고정" text under each title')
+  const movedRow = html.match(/<li class="day-replan__row" id="day-replan-row-101"[\s\S]*?<\/li>/)[0]
+  assert.match(movedRow, /<div class="day-replan__head"><label class="day-replan__change">[\s\S]*?<\/label><button type="button" role="switch"[^>]*><svg data-icon="pin"><\/svg><\/button><\/div>/)
   // 고정 때문에 남는 줄은 켜진 토글(핀)이 이유를 말한다. 같은 말을 꼬리표로 한 번 더 하지 않는다.
   const pinnedRow = html.match(/<li class="day-replan__row" id="day-replan-row-103"[\s\S]*?<\/li>/)[0]
   assert.doesNotMatch(pinnedRow, /day-replan__meta/)
   // 저장하는 동안에는 누른 값으로 보이고, 모든 입력과 적용이 꺼진다.
   const saving = renderPanel({ preview: plan, selectedIds: [101, 102], phase: 'pin', requiresPreview: true, pinning: { scheduleId: 101, timePinned: true } })
-  assert.match(saving.match(/<input type="checkbox" role="switch"[^>]*aria-label="일정 1 시각 고정"[^>]*>/)[0], /checked=""[^>]*disabled=""|disabled=""[^>]*checked=""/)
+  const savingToggle = saving.match(/<button type="button" role="switch"[^>]*aria-label="시각 고정: 일정 1"[^>]*>/)[0]
+  assert.match(savingToggle, /aria-checked="true"/)
+  assert.match(savingToggle, /disabled=""/)
   assert.match(saving.match(/<button type="button" class="day-replan__primary"[^>]*>/)[0], /disabled=""/)
 })
 
@@ -633,7 +639,7 @@ test('a linked schedule without a readable title or relations draws no empty tas
   const html = renderPanel({ preview: hidden })
   const row = html.match(/<li class="day-replan__row"[^>]*>(?:(?!<\/li>)[\s\S])*점심 약속[\s\S]*?<\/li>/)[0]
   assert.doesNotMatch(row, /day-replan__task/)
-  const unplaced = html.match(/<li><span class="day-replan__title">마감 일정<\/span>[\s\S]*?<\/li>/)[0]
+  const unplaced = html.match(/<li><div class="day-replan__head"><span class="day-replan__title">마감 일정<\/span>[\s\S]*?<\/li>/)[0]
   assert.doesNotMatch(unplaced, /day-replan__task/)
 })
 
@@ -719,7 +725,7 @@ test('pinFocusTarget picks the same schedule\'s switch, else its row, else the r
   // 렌더한 패널의 요소가 그 id를 가진다.
   const html = renderPanel({ preview: plan, selectedIds: [101, 102] })
   for (const id of [101, 102, 103, 104])
-    assert.match(html, new RegExp(`<input type="checkbox" role="switch"[^>]*id="day-replan-pin-${id}"`), String(id))
+    assert.match(html, new RegExp(`<button type="button" role="switch"[^>]*id="day-replan-pin-${id}"`), String(id))
   assert.match(html, /<li class="day-replan__row" id="day-replan-row-105" tabindex="-1"/)
   assert.match(html, /<h3 id="day-replan-result" tabindex="-1">미리보기<\/h3>/)
   assert.match(renderPanel({}), /<button id="day-replan-submit"/)
@@ -820,7 +826,7 @@ test('companionsFor follows the chain until nothing more must be chosen', () => 
 })
 
 test('the companions are added only to the overlap rejection, matched by its exact server message', async () => {
-  assert.equal(utils.REPLAN_OVERLAP_MESSAGE, '고른 변경이 그대로 두는 일정이나 생활 시간과 겹쳐요. 관련 변경을 함께 고르거나 변경 미리보기를 다시 받아 주세요.')
+  assert.equal(utils.REPLAN_OVERLAP_MESSAGE, '고른 변경이 그대로 두는 일정이나 생활 시간과 겹쳐요. 관련 변경을 함께 고르거나 미리보기를 다시 받아 주세요.')
   const other = '이대로 옮기면 선행 작업이 후속 일정보다 늦게 끝나요. 관련 변경을 함께 골라 주세요.'
   const host = harness({ applyApi: async () => { throw new ApiError(other, 409) } })
   await host.render().loadPreview()
@@ -843,4 +849,11 @@ test('an unchecked move, drawn at its original time, says it stays there', () =>
   const checked = rows.find((row) => row.includes('일정 1'))
   assert.match(unchecked, /원래 시각에 남아요/)
   assert.doesNotMatch(checked, /원래 시각에 남아요/)
+})
+
+test('a visually hidden live region announces how many moves are chosen', () => {
+  const html = renderPanel({ preview: preview(), selectedIds: [101] })
+  assert.match(html, /<span class="sr-only" aria-live="polite">1개 선택<\/span>/)
+  assert.match(renderPanel({ preview: preview(), selectedIds: [] }), /<span class="sr-only" aria-live="polite">0개 선택<\/span>/)
+  assert.match(html, />1개 적용<\/button>/)
 })

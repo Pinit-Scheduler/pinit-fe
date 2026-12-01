@@ -91,16 +91,17 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
    * 고정 상태를 미리보기로 아는 줄에만 토글을 둔다. 이동·못 놓은 일정은 고정되지 않은 것(고정된 일정은 움직이지 않는다),
    * `TIME_PINNED`로 유지한 일정은 고정된 것이다. 다른 이유로 유지한 일정은 고정과 상관없이 그대로라 토글이 없다.
    */
-  const pinToggle = (scheduleId: number, title: string, pinned: boolean) => (
-    <label className="day-replan__pin">
-      <input type="checkbox" role="switch" aria-label={`${title} 시각 고정`} id={`day-replan-pin-${scheduleId}`}
-        checked={replan.pinning?.scheduleId === scheduleId ? replan.pinning.timePinned : pinned}
-        onChange={(event) => void replan.setPinned(scheduleId, event.target.checked)}
-        disabled={inputsOff || !isToday || replan.accessDenied} />
-      <WorkspaceIcon name="pin" />
-      <span>시각 고정</span>
-    </label>
-  )
+  const pinToggle = (scheduleId: number, title: string, pinned: boolean) => {
+    const on = replan.pinning?.scheduleId === scheduleId ? replan.pinning.timePinned : pinned
+    return (
+      <button type="button" role="switch" aria-checked={on} aria-label={`시각 고정: ${title}`} title="시각 고정"
+        id={`day-replan-pin-${scheduleId}`} className="day-replan__pin"
+        onClick={() => void replan.setPinned(scheduleId, !on)}
+        disabled={inputsOff || !isToday || replan.accessDenied}>
+        <WorkspaceIcon name="pin" />
+      </button>
+    )
+  }
   const format = (instant: string) => dayjs(instant).tz(preview?.zoneId ?? zoneId).format('HH:mm')
   const range = (start: string, end: string) => `${format(start)}–${format(end)}`
   const delayDescribedBy = ['day-replan-delay-unit', delayError ? 'day-replan-delay-error' : null].filter(Boolean).join(' ')
@@ -146,13 +147,18 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
                   style={{ '--replan-stagger': Math.min(index, 6) } as CSSProperties}>
                   <time className="day-replan__slot" dateTime={row.start}>{range(row.start, row.end)}</time>
                   <div className="day-replan__change-content">
-                    {row.kind === 'change' ? (
-                      <label className="day-replan__change">
-                        <input type="checkbox" checked={shownSelectedIds.includes(row.item.scheduleId)}
-                          onChange={(event) => replan.toggle(row.item.scheduleId, event.target.checked)} disabled={inputsOff} />
-                        <span className="day-replan__title">{row.item.title}</span>
-                      </label>
-                    ) : <span className="day-replan__title">{row.item.title}</span>}
+                    <div className="day-replan__head">
+                      {row.kind === 'change' ? (
+                        <label className="day-replan__change">
+                          <input type="checkbox" checked={shownSelectedIds.includes(row.item.scheduleId)}
+                            onChange={(event) => replan.toggle(row.item.scheduleId, event.target.checked)} disabled={inputsOff} />
+                          <span className="day-replan__title">{row.item.title}</span>
+                        </label>
+                      ) : <span className="day-replan__title">{row.item.title}</span>}
+                      {row.kind === 'change'
+                        ? pinToggle(row.item.scheduleId, row.item.title, false)
+                        : row.item.reason === 'TIME_PINNED' && pinToggle(row.item.scheduleId, row.item.title, true)}
+                    </div>
                     <TaskLines preview={preview} item={row.item} />
                     {row.kind === 'change' ? (
                       <p className="day-replan__meta">
@@ -162,9 +168,6 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
                         {row.moved && row.item.calibrationApplied && <span>보정됨</span>}
                       </p>
                     ) : row.item.reason !== 'TIME_PINNED' && <p className="day-replan__meta"><span>{replanReasonLabel(row.item.reason)}</span></p>}
-                    {row.kind === 'change'
-                      ? pinToggle(row.item.scheduleId, row.item.title, false)
-                      : row.item.reason === 'TIME_PINNED' && pinToggle(row.item.scheduleId, row.item.title, true)}
                   </div>
                 </li>
               ))}
@@ -178,10 +181,12 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
               </div>
               <ul>{preview.unplaced.map((item) => (
                 <li key={item.scheduleId}>
-                  <span className="day-replan__title">{item.title}</span>
+                  <div className="day-replan__head">
+                    <span className="day-replan__title">{item.title}</span>
+                    {pinToggle(item.scheduleId, item.title, false)}
+                  </div>
                   <TaskLines preview={preview} item={item} />
                   <p className="day-replan__meta"><span>{replanReasonLabel(item.reason)}</span></p>
-                  {pinToggle(item.scheduleId, item.title, false)}
                 </li>
               ))}</ul>
             </div>
@@ -189,6 +194,7 @@ const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initial
           {expired && !leaving && <p className="day-replan__error" role="status">미리보기가 만료됐어요. 다시 받아 주세요</p>}
           {preview.changes.length > 0 && (
             <div className="day-replan__apply">
+              <span className="sr-only" aria-live="polite">{selectedCount}개 선택</span>
               <button type="button" className="day-replan__primary"
                 disabled={selectedCount === 0 || busy || disabled || expired || !isToday || replan.requiresPreview || replan.accessDenied}
                 onClick={() => void replan.applySelection()}>
