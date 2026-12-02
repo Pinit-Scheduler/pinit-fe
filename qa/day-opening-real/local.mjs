@@ -1024,9 +1024,15 @@ try {
   let createdIds = null
   await step('real-first', async () => {
     const finish = finishes().at(-1)
-    // R4 본문: 미루지 않은 NEW 할 일의 version만
-    assert.deepEqual([...finish.body.taskVersions].sort((a, b) => a.taskId - b.taskId),
-      [filler, personalA].map((task) => ({ taskId: task.id, expectedVersion: r1.candidates.find((c) => c.taskId === task.id)?.taskVersion ?? task.version ?? 0 })).sort((a, b) => a.taskId - b.taskId))
+    // R4 본문(판단 15): 마지막 저장 응답 `plan.items` 가운데 NEW·MOVE이고 미루지 않았고 `taskVersion`이 있는 것의 `{taskId, expectedVersion}`.
+    // 기대값은 새 계약의 서버 값에서 얻는다(옛 `candidates`는 A3에서 빠진다, 판단 25).
+    const lastSaved = puts().filter((entry) => entry.status === 200 && !entry.lost).at(-1).response.plan
+    const expectedVersions = lastSaved.items
+      .filter((item) => (item.kind === 'NEW' || item.kind === 'MOVE') && !item.deferred && item.taskVersion !== null)
+      .map((item) => ({ taskId: item.taskId, expectedVersion: item.taskVersion }))
+      .sort((a, b) => a.taskId - b.taskId)
+    assert.deepEqual(expectedVersions.map((entry) => entry.taskId), [filler.id, personalA.id].sort((a, b) => a - b), '채움 할 일과 검색한 A')
+    assert.deepEqual([...finish.body.taskVersions].sort((a, b) => a.taskId - b.taskId), expectedVersions)
     await page.locator('.day-opening__streak .day-opening-streak__n').filter({ hasText: /^1$/ }).waitFor()
     const latest = await readToday(MAIN)
     assert.ok(latest.opening.finishedAt)
