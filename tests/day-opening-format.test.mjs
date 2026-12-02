@@ -6,6 +6,7 @@ import { loadModules } from './support/mocks.mjs'
 const load = loadModules()
 const format = load('src/features/day-opening/model/format.ts')
 const labels = load('src/features/day-opening/model/labels.ts')
+const when = load('src/features/day-opening/model/when.ts')
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
 test('분을 시간과 분으로 쓴다', () => {
@@ -112,4 +113,12 @@ test('해요체', () => {
   assert.ok(leaves.length > 50, '문구를 모두 모았다')
   const sentences = leaves.filter((text) => /[.?!]$/.test(text))
   assert.deepEqual(sentences.filter((text) => !/요[.?!]$/.test(text)), [])
+})
+
+test('보기_이름은_지금_시작이면_지금이_붙는다', () => {
+  assert.equal(when.formatWhen('2026-11-30T10:20:00', '2026-11-30T10:17:30'), '지금 10:20')
+  assert.equal(when.formatWhen('2026-11-30T10:20:00', '2026-11-30T10:20:00'), '지금 10:20')
+  assert.equal(when.formatWhen('2026-11-30T10:25:00', '2026-11-30T10:17:30'), '10:25')
+  assert.equal(when.formatWhen('2026-11-30T14:30:00', '2026-11-30T10:17:30'), '14:30')
+  assert.equal(when.formatWhen('2026-11-30T14:30:00'), '14:30')
 })

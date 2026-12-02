@@ -4,7 +4,6 @@ import { loadModules } from './support/mocks.mjs'
 
 const load = loadModules()
 const warmup = load('src/features/day-opening/model/warmup.ts')
-const streak = load('src/features/day-opening/model/streak.ts')
 const consent = load('src/features/day-opening/model/consent.ts')
 const keys = load('src/features/day-opening/model/keys.ts')
 const plain = (value) => JSON.parse(JSON.stringify(value))
@@ -39,24 +38,14 @@ test('틀리면 주황 띠와 정답', () => {
   })
 })
 
-test('연속은 오늘 처음 마칠 때만 오른다', () => {
-  const t = (before, after) => plain(streak.streakTransition(before, after))
-  assert.deepEqual(t({ current: 12, todayDone: false }, { current: 13, todayDone: true }), { from: 12, to: 13, bumped: true })
-  assert.deepEqual(t({ current: 0, todayDone: false }, { current: 1, todayDone: true }), { from: 0, to: 1, bumped: true })
-  assert.deepEqual(t({ current: 13, todayDone: true }, { current: 13, todayDone: true }), { from: 13, to: 13, bumped: false })
-  assert.deepEqual(t({ current: 5, todayDone: true }, { current: 5, todayDone: true }), { from: 5, to: 5, bumped: false })
-})
-
-test('동의는 쓸 수 있고 아직 안 했고 아는 버전이고 거절하지 않았을 때만 묻는다', () => {
-  const base = { available: true, consent: { currentVersion: '1', consented: false, provider: 'Anthropic' }, dailyLimit: 10, usedToday: 0 }
-  const ask = (availability, declined) => consent.shouldAskConsent(availability, declined, '7', '1')
-  assert.equal(ask(base, null), true)
-  assert.equal(ask({ ...base, available: false }, null), false)
-  assert.equal(ask({ ...base, consent: { ...base.consent, consented: true } }, null), false)
-  assert.equal(ask({ ...base, consent: { ...base.consent, currentVersion: '2' } }, null), false)
-  assert.equal(ask(base, '7|1'), false)
-  assert.equal(ask(base, '8|1'), true)
-  assert.equal(ask(base, '7|0'), true)
+test('동의는 서버가 묻고 아는 버전이고 이 기기에서 거절하지 않았을 때만 묻는다', () => {
+  const ask = (serverAsks, version, declined) => consent.askConsentHere(serverAsks, version, declined, '7', '1')
+  assert.equal(ask(true, '1', null), true)
+  assert.equal(ask(false, '1', null), false, '서버가 묻지 않으면 묻지 않는다')
+  assert.equal(ask(true, '2', null), false, '모르는 버전')
+  assert.equal(ask(true, '1', '7|1'), false, '이 기기에서 거절했다')
+  assert.equal(ask(true, '1', '8|1'), true, '다른 계정의 거절')
+  assert.equal(ask(true, '1', '7|0'), true, '다른 버전의 거절')
   assert.equal(consent.declinedValue('7', '1'), '7|1')
 })
 

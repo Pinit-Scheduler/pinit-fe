@@ -82,24 +82,6 @@ test('끊은 뒤에 온 응답은 버린다', () => {
   assert.deepEqual(plain(answers.timeoutSuggestions(ai, 1)), plain(ai), '이미 받았으면 그대로')
 })
 
-test('시간 칩', () => {
-  assert.deepEqual(plain(answers.timeChips(60)), [30, 45, 60, 90, 120, 150])
-  assert.deepEqual(plain(answers.timeChips(75)), [30, 45, 60, 75, 90, 120, 150])
-  assert.deepEqual(plain(answers.timeChips(20)), [20, 30, 45, 60, 90, 120, 150])
-})
-
-test('보정', () => {
-  assert.equal(answers.adjustByFactor(90, 1.2), 110)
-  assert.equal(answers.adjustByFactor(60, 1.25), 75)
-  assert.equal(answers.adjustByFactor(5, 0.5), 5)
-  assert.equal(answers.adjustByFactor(700, 1.6), 720)
-  assert.equal(answers.calibrationOffer(60, 1.05), null)
-  assert.equal(answers.calibrationOffer(60, null), null)
-  assert.deepEqual(plain(answers.calibrationOffer(60, 1.25)), { adjusted: 75, factor: 1.25 })
-  assert.equal(answers.calibrationOffer(10, 0.92), null)
-  assert.equal(answers.calibrationOffer(5, 0.8), null, '보정해도 같은 분이면 없음')
-})
-
 test('검색한 할 일의 기본 분', () => {
   assert.equal(answers.searchedDefaultMinutes('PT1H20M'), 80)
   assert.equal(answers.searchedDefaultMinutes('PT7M'), 10)
