@@ -1,4 +1,4 @@
-import { saveDayOpening, classifySaveError, type SaveItem } from '../api/dayOpeningApi'
+import { saveDayOpening, classifySaveError, type DayOpeningPlanView, type PlanDraft } from '../api/dayOpeningApi'
 import {
   abandoned,
   changed,
@@ -11,8 +11,8 @@ import {
   type SaveState,
 } from '../model/saveQueue'
 
-/** 저장 줄이 보내는 초안. `expectedVersion`은 저장 줄이 붙인다. 첫 순서는 할 일·일정 가운데 하나만 준다. */
-export type SaveDraft = { date: string; items: SaveItem[]; firstTaskId: number | null; firstScheduleId: number | null }
+/** 저장 줄이 보내는 초안. `expectedVersion`은 저장 줄이 붙인다. */
+export type SaveDraft = PlanDraft
 
 type Listener = () => void
 
@@ -20,7 +20,7 @@ export type DayOpeningSaver = {
   /** 이 줄을 만든 계정(질의 저장소의 계정 범위와 같은 값). */
   readonly account: string
   readonly date: string
-  state: () => SaveState<SaveDraft>
+  state: () => SaveState<SaveDraft, DayOpeningPlanView>
   change: (draft: SaveDraft) => void
   retry: () => void
   subscribe: (listener: Listener) => () => void
@@ -50,12 +50,12 @@ export const createDayOpeningSaver = ({
   save = saveDayOpening,
   accountNow = () => account,
 }: SaverOptions): DayOpeningSaver => {
-  let state = initialSave<SaveDraft>(version)
+  let state = initialSave<SaveDraft, DayOpeningPlanView>(version)
   let onEffect: Parameters<DayOpeningSaver['setOnEffect']>[0] = null
   const listeners = new Set<Listener>()
   const notify = () => listeners.forEach((listener) => listener())
 
-  const apply = ({ state: next, effect }: { state: SaveState<SaveDraft>; effect: SaveEffect<SaveDraft> }) => {
+  const apply = ({ state: next, effect }: { state: SaveState<SaveDraft, DayOpeningPlanView>; effect: SaveEffect<SaveDraft> }) => {
     state = next
     notify()
     if (!effect) return
@@ -66,7 +66,7 @@ export const createDayOpeningSaver = ({
       }
       const { draft, expectedVersion } = effect
       save({ ...draft, expectedVersion }).then(
-        (response) => apply(succeeded(state, response.version)),
+        (response) => apply(succeeded(state, response.version, response.plan ?? null)),
         (error: unknown) => apply(failed(state, classifySaveError(error))),
       )
       return

@@ -17,7 +17,7 @@ const run = (state, ...actions) => {
   return { state, effects }
 }
 const change = (draft) => (s) => save.changed(s, draft)
-const ok = (version) => (s) => save.succeeded(s, version)
+const ok = (version, plan = null) => (s) => save.succeeded(s, version, plan)
 const fail = (failure) => (s) => save.failed(s, failure)
 const retry = () => (s) => save.retried(s)
 
@@ -26,6 +26,17 @@ test('처음 저장은 version 0으로 간다', () => {
   assert.deepEqual(effects, [{ type: 'send', draft: 1, expectedVersion: 0 }])
   assert.equal(state.status, 'saving')
   assert.equal(save.idle(state), false)
+})
+
+test('성공한_저장은_응답의_계획을_남긴다', () => {
+  const plan = { items: [] }
+  const sending = save.changed(save.initialSave(1), 1).state
+  assert.equal(sending.plan, null)
+  const done = save.succeeded(sending, 2, plan)
+  assert.equal(done.state.plan, plan)
+  assert.equal(done.state.version, 2)
+  const queued = save.succeeded(save.changed(sending, 2).state, 2, plan)
+  assert.equal(queued.state.plan, plan, '이어 보내는 동안에도 마지막 계획을 남긴다')
 })
 
 test('보내는 중에 바뀐 것은 응답 뒤 마지막 것 하나만 보낸다', () => {

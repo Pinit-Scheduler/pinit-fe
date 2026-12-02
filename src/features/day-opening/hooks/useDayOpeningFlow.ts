@@ -81,7 +81,7 @@ import { pendingAnswer, planPanelView, type PlanPanelView } from '../model/planP
 import { streakTransition } from '../model/streak'
 import { gradeWarmup, type WarmupResult } from '../model/warmup'
 import { activeKeysOf, formatWhen, freeOf, remainingOf, startFits, takenBefore, whenOptions } from '../model/when'
-import { currentSaver, startSaver, type DayOpeningSaver } from './dayOpeningSaver'
+import { currentSaver, startSaver, type DayOpeningSaver, type SaveDraft } from './dayOpeningSaver'
 import { useSuggestions } from './useSuggestions'
 
 /**
@@ -491,7 +491,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
     savedAtRef.current = active.flow.at
     setRejection(null)
     setNotes({})
-    saver.change({ date, items, firstTaskId, firstScheduleId })
+    // 옛 흐름은 옛 저장 본문(`SaveItem`)을 그대로 보낸다. 새 흐름(Task 6)이 `PlanDraft`로 바꿀 때까지 모양만 맞춘다.
+    saver.change({ date, items: items as unknown as SaveDraft['items'], firstTaskId, firstScheduleId })
   }, [])
 
   const goNext = useCallback(
