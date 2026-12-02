@@ -866,6 +866,23 @@ test('얼마나_확인은_계산이_끝난_뒤_서버_보정으로_띠를_만든
   assert.equal(flow.band.chips, undefined, '보정 칩 없이')
 })
 
+test('얼마나_확인을_기다리는_사이_다른_칩을_누르면_띠와_저장은_지금_고른_칩을_따른다', async () => {
+  const [one, two] = atTime().plan.items
+  const hook = setup(atTime())
+  let flow = await enteredTime(hook)
+  flow.choose.minutes(45)
+  hook.render().cta.run()
+  hook.render().choose.minutes(60)
+  flow = await hook.evaluated(planOf([{ ...one, plannedMinutes: 60, minutes: 60 }, two], { focus: timeFocus('t:1') }))
+  assert.equal(flow.selection.minutes, 60)
+  assert.equal(flow.band.title, labels.timeBand(60), '띠는 눌려 있는 칩의 분')
+  assert.equal(flow.selection.bandMinutes, 60)
+  flow.cta.run()
+  await settle()
+  assert.equal(hook.puts.length, 1)
+  assert.equal(hook.puts[0].body.items.find((item) => item.taskId === 1).plannedMinutes, 60, '저장도 눌려 있는 칩의 분')
+})
+
 test('얼마나_계속은_다음_언제의_보기를_저장_응답에서_받는다', async () => {
   const hook = setup(atTime())
   let flow = await enteredTime(hook)
@@ -1112,6 +1129,32 @@ test('빠르게_켜_모두_미루면_서버_문구를_보이고_다시_끌_수_�
   assert.equal(hook.evaluates.length, count + 1)
   flow = await hook.evaluated(planOf([{ ...items[0], deferred: true }, { ...items[1], deferrable: false }], { budget: budgetOf({ deferChanged: true, showList: true }) }))
   assert.equal(flow.rejection, null, '다음 계산이 되면 문구를 걷는다')
+})
+
+test('저장이_거절한_문구도_고친_뒤_다음_계산이_되면_걷는다', async () => {
+  const items = [itemView('t:1', { itemId: 11 }), itemView('t:2', { itemId: 12 })]
+  const hook = setup({ plan: planOf(items, { resume: { key: null, step: 'BUDGET' }, budget: budgetOf(over) }) })
+  let flow = await hook.start()
+  flow = await hook.entered()
+  flow.choose.defer('t:1')
+  hook.render().choose.defer('t:2')
+  const reason = '모두 미룰 수는 없어요. 오늘 할 일을 하나 이상 남겨 주세요.'
+  const rejected = () => apiError(reason, 400, { errors: [{ field: 'items', rejectedValue: 'ALL_DEFERRED', reason }] })
+  await hook.evaluated(rejected())
+  hook.render().cta.run()
+  await settle()
+  flow = hook.render()
+  assert.ok(flow.band, '띠를 거쳐')
+  assert.equal(hook.puts.length, 0)
+  flow.cta.run()
+  await settle()
+  assert.equal(hook.puts.length, 1)
+  flow = await hook.answer('PUT', '/today', rejected())
+  assert.equal(flow.rejection, reason, '저장의 거절 문구')
+  assert.equal(flow.step.kind, 'budget')
+  flow.choose.defer('t:2')
+  flow = await hook.evaluated(planOf([{ ...items[0], deferred: true }, { ...items[1], deferrable: false }], { budget: budgetOf({ deferChanged: true, showList: true }) }))
+  assert.equal(flow.rejection, null, '다음 계산이 되면 저장의 문구도 걷는다')
 })
 
 test('줄이기는_shrink를_실어_저장하고_다시_묻기의_첫_단계로_간다', async () => {

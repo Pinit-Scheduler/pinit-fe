@@ -593,8 +593,11 @@ export const useDayOpeningFlow = (dayKey: string) => {
         seenFailure.current = failure
         const active = sessionRef.current
         // 같은 단계면 회원이 고른 값을 두고(다시 고칠 수 있게) 띠만 걷는다. 마무리에서 기다리던 것이면 그 단계로 돌아간다.
-        if (active && active.flow.at === savedAtRef.current) showBand(null)
-        else if (active) enter({ ...active, flow: { ...active.flow, at: savedAtRef.current } })
+        if (active && active.flow.at === savedAtRef.current) {
+          showBand(null)
+          // 회원이 고쳐 다음 계산이 성공하면 계산의 거절 줄처럼 지운다(들어설 때의 계산이 곧바로 지우지 않게 같은 단계에서만).
+          evaluateRejectionRef.current = failure.message
+        } else if (active) enter({ ...active, flow: { ...active.flow, at: savedAtRef.current } })
         // 마무리에서 기다리던 중이었으면 그 결과는 버린다. 고친 뒤 다시 마무리에 오면 새로 마친다.
         setFinish((previous) => (previous.status === 'done' ? previous : { status: 'idle' }))
         setRejection(failure.message)
@@ -1139,10 +1142,12 @@ export const useDayOpeningFlow = (dayKey: string) => {
           label: confirm,
           enabled: selection.minutes !== null && entryReady && !saving,
           run: () => {
-            const minutes = selectionRef.current.minutes
-            if (minutes === null) return
+            if (selectionRef.current.minutes === null) return
             // 판단 7: 보내는 계산을 기다린 뒤 그 응답의 보정으로 띠를 만든다. 계산이 실패했으면 보정 칩 없이.
             afterEvaluate((active) => {
+              // 기다리는 사이 다른 칩을 눌렀을 수 있다. 띠와 저장은 지금 눌려 있는 칩을 따른다.
+              const minutes = selectionRef.current.minutes
+              if (minutes === null) return
               const focus = active.view.focus
               const calibration =
                 !evaluateFailedRef.current && focus && focus.key === step.key && focus.step === 'TIME' ? focus.calibration : null
