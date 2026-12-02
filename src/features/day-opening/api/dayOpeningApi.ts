@@ -1,7 +1,6 @@
 import { buildApiUrl } from '@shared/api/config'
 import { getRequestFailureMessage, readFailureMessage } from '@shared/api/errorMessage'
 import { httpClient } from '@shared/api/httpClient'
-import type { Draft } from '../model/flow'
 import { LABELS } from '../model/labels'
 
 /** 하루 열기 API(ADR-0038 §4·§6, D1·D2 계획의 이름 그대로). */
@@ -388,11 +387,22 @@ const keyId = (key: string | null, prefix: 't' | 's'): number | null => {
   return Number.isInteger(id) ? id : null
 }
 
+/** 옛 저장 요청의 초안: 항목은 할 일 `taskId` 또는 일정 `scheduleId` 하나를 가리키고, 첫 일은 항목 키(`t:`·`s:`)다. */
+type SaveDraftSource = {
+  items: (Pick<SaveItem, 'impact' | 'impactSource' | 'doneCondition' | 'doneConditionSource' | 'deferred'> & {
+    taskId: number | null
+    scheduleId: number | null
+    plannedMinutes: number | null
+    plannedStart: string | null
+  })[]
+  firstKey: string | null
+}
+
 /**
  * 초안을 저장 요청으로. 항목은 목록 차례로, 서버가 받는 칸만 싣는다(제목·기본값은 싣지 않는다).
  * 일정 항목은 `scheduleId`와 글만, 할 일 항목은 `taskId`와 분·시각을 싣는다. 첫 일은 `firstKey`에서 나눈다.
  */
-export const toSaveRequest = (draft: Draft, date: string, expectedVersion: number): SaveRequest => ({
+export const toSaveRequest = (draft: SaveDraftSource, date: string, expectedVersion: number): SaveRequest => ({
   date,
   expectedVersion,
   items: draft.items.map((item): SaveItem => {

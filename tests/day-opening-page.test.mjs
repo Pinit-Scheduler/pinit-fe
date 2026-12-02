@@ -23,12 +23,15 @@ const loadPage = (flow) => {
     '@contexts/ScheduleCacheContext': { useScheduleCache: () => ({ upsertSchedule() {}, setActiveSchedule() {} }) },
     '@contexts/ToastContext': { useToast: () => ({ addToast() {} }) },
     '@features/schedules/api/schedules': { fetchSchedules: async () => [], startSchedule: async () => ({}) },
-    '@features/tasks/api/tasks': { searchTasks: async () => [] },
-    '@shared/components/common': { StatusPanel: () => null },
+    '@shared/components/common': {
+      StatusPanel: ({ variant, title, action }) => React.createElement('div', { 'data-status': variant }, title, action),
+    },
     '@shared/components/common/WorkspaceIcon': { default: icon },
     '@shared/motion/tokens': { MOTION_EXIT_MS: 200, prefersReducedMotion: () => false },
     '@shared/motion/useTweenedNumber': { useTweenedNumber: (value) => value },
     '@shared/utils/events': { dispatchScheduleChanged() {} },
+    // 고르기의 검색만 이 모듈을 부른다. 화면 시험은 검색하지 않는다.
+    [path.join(feature, 'api/dayOpeningApi')]: { searchPickableTasks: async () => ({ entries: [], empty: false }) },
     [path.join(feature, 'hooks/useDayOpeningToday')]: { useDayKey: () => '2026-11-28' },
     [path.join(feature, 'hooks/useDayOpeningFlow')]: { useDayOpeningFlow: () => flow },
   }
@@ -61,80 +64,116 @@ const loadPage = (flow) => {
   return { Page: load(path.join(feature, 'pages/DayOpeningPage.tsx')).default, model: (name) => load(path.join(feature, `model/${name}.ts`)) }
 }
 
+/** 서버 계획 항목(`PlanItemView`). */
 const item = (id, extra = {}) => ({
   key: `t:${id}`,
+  itemId: id,
   kind: 'NEW',
   taskId: id,
   scheduleId: null,
   taskVersion: 1,
-  scheduleStart: null,
-  plannedStart: null,
-  origin: null,
-  scheduleState: null,
   title: `할 일 ${id}`,
   importance: 5,
   deadlineDate: null,
-  defaultMinutes: 60,
-  calibrationFactor: null,
   impact: null,
   impactSource: null,
   doneCondition: null,
   doneConditionSource: null,
   plannedMinutes: null,
+  defaultMinutes: 60,
+  minutes: 60,
+  plannedStart: null,
+  scheduleStart: null,
   deferred: false,
+  deferrable: true,
+  asks: ['WHY', 'DONE', 'TIME', 'WHEN'],
+  missing: [],
   ...extra,
 })
 
-/** 다시 연 날: 할 일 1·2·3을 고르고 첫 순서는 3이다. */
-const draft = { items: [item(1), item(2), item(3)], firstKey: 't:3' }
+const panelRow = (entry, n) => ({
+  key: entry.key, n, title: entry.title, time: null, impact: null, doneCondition: null, minutes: null, focused: false,
+})
 
+/** 서버 계획. 다시 연 날: 할 일 1·2·3을 고르고 첫 순서는 3이라 서버 판은 3·1·2 차례다. */
+const planOf = (extra = {}) => {
+  const items = [item(1), item(2), item(3)]
+  return {
+    items,
+    first: { key: 't:3', taskId: 3, scheduleId: null },
+    picked: null,
+    panel: { rows: [items[2], items[0], items[1]].map((entry, i) => panelRow(entry, i + 1)), firstTime: null, untimedFrom: 0, focusIndex: null, deferred: [] },
+    budget: { selectedMinutes: 180, capacityMinutes: 600, overMinutes: 0, fits: true, deferChanged: false, showList: false },
+    focus: null,
+    finish: { ready: false, blocking: [] },
+    reask: [],
+    resume: null,
+    limits: { max: 8, count: 3, full: false },
+    ...extra,
+  }
+}
+
+const selectionOf = (extra = {}) => ({
+  choice: null, typed: '', minutes: null, bandMinutes: null, when: null, pick: [], first: null, defer: [], yesterday: {}, warmup: null, warmupResult: null,
+  ...extra,
+})
+
+/** 흐름 스텁: 새 훅 반환값 모양. `plan`은 저장된 계획이자 보이는 계획이다. */
 const render = (step, extra = {}) => {
+  const { plan = planOf(), catalog = [], today = {}, ...rest } = extra
+  const noop = () => {}
   const flow = {
     load: { status: 'ready' },
     reload() {},
     session: {
-      draft,
+      today: {
+        date: '2026-11-28', zoneId: 'Asia/Seoul', pickCatalog: catalog, streak: { current: 12, todayDone: false },
+        suggestions: { consent: { currentVersion: null, provider: null } }, ...today,
+      },
+      saved: plan,
+      view: plan,
+      entry: null,
+      entryState: 'ready',
       flow: { at: 0 },
-      catalog: extra.catalog ?? [],
       ctx: { preselectedCount: 0 },
+      catalog,
       finished: false,
-      today: { date: '2026-11-28', zoneId: 'Asia/Seoul', remainingMinutes: 600, candidates: [], streak: { current: 12, todayDone: false } },
     },
-    setSession() {},
     step,
-    item: 'key' in step ? draft.items.find((entry) => entry.key === step.key) : undefined,
-    selection: { choice: null, typed: '', minutes: null, bandMinutes: null, when: null, pick: [], first: null, defer: [], yesterday: {}, warmup: null, warmupResult: null },
-    setSelection() {},
+    item: 'key' in step ? plan.items.find((entry) => entry.key === step.key) : undefined,
+    selection: selectionOf(),
     band: null,
     rejection: null,
     saveFailed: false,
     retrySave() {},
-    saver: { current: null },
+    saving: false,
+    progress: 50,
+    count: { n: 5, m: 11 },
+    optionsView: { options: [], loading: false, note: null },
+    chips: [30, 60],
+    whenView: null,
+    entryState: 'ready',
+    retryEntry() {},
+    choose: { pick: noop, addSearched: noop, minutes: noop, bandMinutes: noop, when: noop, defer: noop, first: noop, choice: noop, typed: noop, yesterday: noop, warmup: noop },
+    whenShrink() {},
+    whenDefer: null,
+    budgetView: null,
+    shrink() {},
     canGoBack: false,
     hasPreviousStep: false,
     goBack() {},
-    progress: 50,
-    count: { n: 5, m: 11 },
     cta: { label: '확인', enabled: false, run() {}, secondary: null },
-    optionsView: { options: [], loading: false, note: null },
-    timeChips: [30, 60],
-    whenView: null,
-    budgetView: null,
-    toggleDeferRow() {},
-    shrink() {},
     begin() {},
-    enter() {},
     finish: { status: 'idle' },
-    busy: false,
     reopen() {},
     startFirst: async () => null,
-    whenDefer: null,
-    whenShrink() {},
-    ...extra,
+    busy: false,
+    ...rest,
   }
   const page = loadPage(flow)
   const pinned = step.kind === 'finish' && flow.finish.status === 'done'
-  flow.panel = page.model('planPanel').planPanelView({ zone: 'Asia/Seoul', draft, step, pending: null, picking: null, remainingMinutes: 600, pinned })
+  const askingKey = ['why', 'done', 'time', 'when'].includes(step.kind) ? step.key : null
+  flow.panel = page.model('planPanel').panelFrom(flow.session.view, { askingKey, pinned })
   return renderToStaticMarkup(React.createElement(page.Page))
 }
 
@@ -198,15 +237,43 @@ test('고르기는_여덟_개까지_고르고_더는_막고_알린다', () => {
     key: `t:${i + 1}`, kind: 'NEW', taskId: i + 1, scheduleId: null, taskVersion: 1, scheduleStart: null, title: `고를 일 ${i + 1}`,
     importance: 5, deadlineDate: null, defaultMinutes: 30, calibrationFactor: null, preselected: false,
   }))
-  const selection = (pick) => ({ choice: null, typed: '', minutes: null, bandMinutes: null, when: null, pick, first: null, defer: [], yesterday: {}, warmup: null, warmupResult: null })
   const cards = (html) => [...html.matchAll(/<button[^>]*day-opening__opt--pick[^>]*>/g)].map((m) => m[0])
-  const seven = render({ kind: 'pick' }, { catalog, selection: selection(catalog.slice(0, 7).map((e) => e.key)) })
+  // 한도는 서버 계산 응답의 `limits.full`이 정한다.
+  const pickWith = (n) =>
+    render({ kind: 'pick' }, {
+      catalog,
+      plan: planOf({ limits: { max: 8, count: n, full: n >= 8 } }),
+      selection: selectionOf({ pick: catalog.slice(0, n).map((e) => e.key) }),
+    })
+  const seven = pickWith(7)
   assert.ok(cards(seven).every((tag) => !tag.includes('disabled')), '일곱이면 막지 않는다')
   assert.ok(!seven.includes(LABELS.pick.full))
-  const eight = render({ kind: 'pick' }, { catalog, selection: selection(catalog.slice(0, 8).map((e) => e.key)) })
+  const eight = pickWith(8)
   const tags = cards(eight)
   assert.equal(tags.length, 9)
   assert.ok(tags.slice(0, 8).every((tag) => !tag.includes('disabled')), '고른 것은 뺄 수 있다')
   assert.ok(tags[8].includes('disabled'), '아홉째는 막는다')
   assert.ok(eight.includes(LABELS.pick.full), '짧게 알린다')
+})
+
+test('시작_화면은_서버의_고르기_목록_수와_쓸_수_있는_시간을_그린다', () => {
+  const catalog = Array.from({ length: 5 }, (_, i) => ({ key: `t:${i + 1}`, kind: 'NEW', title: `${i}` }))
+  const plan = planOf({ budget: { ...planOf().budget, capacityMinutes: 370 } })
+  const html = render({ kind: 'intro' }, { catalog, plan })
+  assert.ok(html.includes('<dt>오늘 후보</dt><dd>5</dd>'), '후보 수는 pickCatalog.length')
+  assert.ok(html.includes('<dt>쓸 수 있는 시간</dt><dd>6시간 10분</dd>'), '시간은 saved.budget.capacityMinutes')
+  assert.ok(html.includes('<dd>12일</dd>'))
+})
+
+test('다시_정하기_뒤_다시_읽기가_실패하면_옛_마친_화면_대신_불러오기_실패_화면을_보인다', () => {
+  const { LABELS } = loadPage({}).model('labels')
+  const done = { status: 'done', version: 3, celebrate: false, from: 12, to: 12, bumped: false }
+  const finished = render({ kind: 'finish' }, { finish: done })
+  assert.ok(finished.includes(LABELS.finish.title), '시험 전제: 마친 화면을 그린다')
+  const html = render({ kind: 'finish' }, { finish: done, load: { status: 'error', message: '서버가 답하지 않아요.' } })
+  assert.ok(html.includes('data-status="error"'), '불러오기 실패 화면')
+  assert.ok(html.includes('서버가 답하지 않아요.'), '실패 문구')
+  assert.ok(html.includes(`>${LABELS.todayCard.retry}</button>`), '다시 불러오기 단추')
+  assert.ok(!html.includes(LABELS.finish.title), '옛 계획의 마친 화면을 그리지 않는다')
+  assert.ok(!html.includes(LABELS.panel.title), '판도 그리지 않는다')
 })

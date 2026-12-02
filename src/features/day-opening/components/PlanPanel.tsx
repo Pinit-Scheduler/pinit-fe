@@ -44,7 +44,7 @@ const Pin = ({ dropping, pinRef }: { dropping: boolean; pinRef: RefObject<HTMLSp
   </span>
 )
 
-/** 오늘 계획 판: 고른 할 일과 지금까지 정한 왜·끝·분, 합계와 남은 시간 막대. 값은 흐름의 지금 답에서 온다. */
+/** 오늘 계획 판: 고른 할 일과 지금까지 정한 왜·끝·분, 고른 일과 쓸 수 있는 시간 막대. 값은 서버 판(`panelFrom`)에서 온다. */
 const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: PlanPanelProps) => {
   const bodyId = useId()
   const bar = budgetBar(view.selectedMinutes, view.capacityMinutes)

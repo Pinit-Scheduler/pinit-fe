@@ -82,15 +82,6 @@ test('끊은 뒤에 온 응답은 버린다', () => {
   assert.deepEqual(plain(answers.timeoutSuggestions(ai, 1)), plain(ai), '이미 받았으면 그대로')
 })
 
-test('검색한 할 일의 기본 분', () => {
-  assert.equal(answers.searchedDefaultMinutes('PT1H20M'), 80)
-  assert.equal(answers.searchedDefaultMinutes('PT7M'), 10)
-  assert.equal(answers.searchedDefaultMinutes(null), 60)
-  assert.equal(answers.searchedDefaultMinutes(undefined), 60)
-  assert.equal(answers.searchedDefaultMinutes('PT13H'), 720)
-  assert.equal(answers.searchedDefaultMinutes('PT0M'), 60)
-})
-
 test('같은 날 같은 고른 목록이면 같은 열쇠', () => {
   assert.equal(answers.suggestionsKey('2026-11-28', [5, 1, 4, 1]), '2026-11-28|1,4,5')
   assert.notEqual(answers.suggestionsKey('2026-11-29', [1, 4, 5]), '2026-11-28|1,4,5')
@@ -115,17 +106,4 @@ test('오늘_일정에_붙은_할_일은_taskIds로_선택지를_받는다', () 
     { taskId: null, scheduleId: 30, impacts: ['다른 일정'], doneConditions: [] },
   ])
   assert.deepEqual(plain(answers.optionsFor(response, { taskId: 3, scheduleId: 30 }, 'impact', null).options.map((o) => o.text)), ['할 일 3'], '할 일 id로 찾는다')
-})
-
-test('검색 결과: 찾은 것을 목록에 더한 뒤에는 "찾는 할 일이 없어요"를 남기지 않는다', () => {
-  const entry = { taskId: 6, title: 'A' }
-  const results = { query: 'A', entries: [entry] }
-  assert.deepEqual(plain(answers.searchView(results, 'A', new Set())), { found: [entry], empty: false })
-  // 더한 뒤: 이미 목록에 있어 보일 것은 없지만 서버는 비어 있지 않게 답했다
-  assert.deepEqual(plain(answers.searchView(results, 'A', new Set([6]))), { found: [], empty: false })
-  // 서버가 아무것도 주지 않았을 때만 없다고 말한다
-  assert.deepEqual(plain(answers.searchView({ query: 'z', entries: [] }, ' z ', new Set())), { found: [], empty: true })
-  // 다른 글자를 쓰는 중이거나 결과가 없으면 아무것도 보이지 않는다
-  assert.deepEqual(plain(answers.searchView(results, 'AB', new Set())), { found: null, empty: false })
-  assert.deepEqual(plain(answers.searchView(null, 'A', new Set())), { found: null, empty: false })
 })

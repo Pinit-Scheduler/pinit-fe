@@ -1,12 +1,12 @@
 import WorkspaceIcon from '@shared/components/common/WorkspaceIcon'
-import type { DraftItem } from '../../model/flow'
-import { isTaskItem, minutesOf } from '../../model/flow'
+import type { PlanItemView } from '../../api/dayOpeningApi'
 import { clockOf, formatMinutes } from '../../model/format'
 import { expectedLabel, LABELS } from '../../model/labels'
 import StepHeading from './StepHeading'
 
 type FirstStepProps = {
-  items: DraftItem[]
+  /** 저장된 계획의 항목 가운데 미루지 않은 것(초안 차례). */
+  items: PlanItemView[]
   /** 고른 항목의 키. */
   chosen: string | null
   /** 회원 시간대. 일정 항목의 시작 시각을 그 시간대로 보인다. */
@@ -15,10 +15,10 @@ type FirstStepProps = {
   onChoose: (key: string) => void
 }
 
-/** 항목의 시작('HH:mm'): 일정은 그 일정의 시작, 할 일은 "언제"에서 정한 시각. */
-const startOf = (item: DraftItem, zone: string): string | null => {
-  if (!isTaskItem(item)) return item.scheduleStart ? clockOf(item.scheduleStart, zone) : null
-  return item.plannedStart ? clockOf(item.plannedStart, zone) : null
+/** 항목의 시작('HH:mm'): 일정은 그 일정의 시작, 할 일은 서버 계획의 `plannedStart`(회원 시간대 LocalDateTime). */
+const startOf = (item: PlanItemView, zone: string): string | null => {
+  const at = item.kind === 'SCHEDULE' ? item.scheduleStart : item.plannedStart
+  return at ? clockOf(at, zone) : null
 }
 
 const FirstStep = ({ items, chosen, zone, locked, onChoose }: FirstStepProps) => (
@@ -49,7 +49,7 @@ const FirstStep = ({ items, chosen, zone, locked, onChoose }: FirstStepProps) =>
                 <b>{item.title}</b>
               )}
               <span className="day-opening__meta">
-                {isTaskItem(item) ? expectedLabel(minutesOf(item)) : formatMinutes(minutesOf(item))}
+                {item.kind === 'SCHEDULE' ? formatMinutes(item.minutes) : expectedLabel(item.minutes)}
               </span>
             </span>
           </button>

@@ -5,7 +5,6 @@ import { loadModules } from './support/mocks.mjs'
 const load = loadModules()
 const steps = load('src/features/day-opening/model/steps.ts')
 const planModel = load('src/features/day-opening/model/plan.ts')
-const flowModel = load('src/features/day-opening/model/flow.ts')
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
 const TASK_ASKS = ['WHY', 'DONE', 'TIME', 'WHEN']
@@ -172,9 +171,9 @@ test('계산의_focus는_지금_항목과_단계이고_저장의_focus는_다음
   assert.equal(steps.focusAfter(on('pick'), undefined), undefined)
 })
 
-test('옮긴_단계_함수는_flow_모듈에서도_같은_것이다', () => {
+test('옮긴_단계_함수는_steps_모듈에_있다', () => {
   for (const name of ['startFlow', 'current', 'goTo', 'progressOf', 'stepCountOf', 'taskKey', 'scheduleKey']) {
-    assert.equal(flowModel[name], steps[name], name)
+    assert.equal(typeof steps[name], 'function', name)
   }
   assert.equal(steps.taskKey(1), 't:1')
   assert.equal(steps.scheduleKey(2), 's:2')

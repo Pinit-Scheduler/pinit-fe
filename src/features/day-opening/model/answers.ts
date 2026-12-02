@@ -18,9 +18,6 @@ export type Option = { text: string; source: 'AI' | 'HISTORY' | 'TYPED' }
 export type OptionsView = { loading: boolean; options: Option[]; note: 'history' | 'none' | null }
 
 const SHOWN_OPTIONS = 3
-const MAX_MINUTES = 720
-const STEP_MINUTES = 5
-const SEARCHED_DEFAULT_MINUTES = 60
 
 export const startSuggestions = (requestId: number): Suggestions => ({ status: 'loading', requestId })
 
@@ -67,31 +64,6 @@ export const optionsFor = (
   const others = chosen ? listed.filter((option) => !sameText(option.text, chosen.text)) : listed
   const note = listed.length === 0 ? 'none' : source === 'HISTORY' ? 'history' : null
   return { loading: false, options: chosen ? [chosen, ...others] : listed, note }
-}
-
-/** 작업의 예상 시간(ISO 기간)을 5분 올림한 분. 없으면 60, 720 상한. */
-export const searchedDefaultMinutes = (expectedDuration: string | null | undefined): number => {
-  const match = expectedDuration ? /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(expectedDuration) : null
-  if (!match) return SEARCHED_DEFAULT_MINUTES
-  const minutes = Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0) + Number(match[3] ?? 0) / 60
-  if (minutes <= 0) return SEARCHED_DEFAULT_MINUTES
-  return Math.min(MAX_MINUTES, Math.ceil(minutes / STEP_MINUTES) * STEP_MINUTES)
-}
-
-/**
- * 검색 결과의 보임. 이미 목록에 있는 할 일은 빼고 보이되, "찾는 할 일이 없어요"는 서버가 아무것도 돌려주지 않았을 때만 낸다
- * (찾은 것을 더해 목록으로 옮겨 간 뒤에는 그 문구를 남기지 않는다).
- */
-export const searchView = <T extends { taskId: number | null }>(
-  results: { query: string; entries: T[] } | null,
-  query: string,
-  known: ReadonlySet<number>,
-): { found: T[] | null; empty: boolean } => {
-  if (!results || results.query !== query.trim()) return { found: null, empty: false }
-  return {
-    found: results.entries.filter((entry) => entry.taskId === null || !known.has(entry.taskId)),
-    empty: results.entries.length === 0,
-  }
 }
 
 const idList = (ids: readonly number[]): string => [...new Set(ids)].sort((a, b) => a - b).join(',')

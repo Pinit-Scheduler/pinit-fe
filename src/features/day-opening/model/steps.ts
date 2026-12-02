@@ -32,9 +32,9 @@ const STEPS_PER_ITEM = 4
 export const taskKey = (taskId: number): string => `t:${taskId}`
 export const scheduleKey = (scheduleId: number): string => `s:${scheduleId}`
 
-export const hasKey = (step: Step): step is Extract<Step, { key: string }> => 'key' in step
+const hasKey = (step: Step): step is Extract<Step, { key: string }> => 'key' in step
 
-export const rawProgress = (flow: Flow): number => {
+const rawProgress = (flow: Flow): number => {
   if (flow.steps[flow.at]?.kind === 'finish') return 100
   const last = flow.steps.length - 1
   const denominator = flow.picked ? last : last + flow.preselectedCount * STEPS_PER_ITEM + 3
@@ -52,7 +52,7 @@ export const stepCountOf = (flow: Flow): { n: number; m: number } => {
   return { n: Math.min(flow.at + 1, m), m }
 }
 
-export const withProgress = (flow: Flow): Flow => ({ ...flow, shownProgress: progressOf(flow) })
+const withProgress = (flow: Flow): Flow => ({ ...flow, shownProgress: progressOf(flow) })
 
 export const startFlow = (ctx: FlowContext): Flow => {
   const steps: Step[] = [{ kind: 'intro' }]
