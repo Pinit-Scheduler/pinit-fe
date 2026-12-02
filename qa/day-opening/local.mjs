@@ -321,6 +321,10 @@ const goTab = async (page, label) => {
   throw new Error(`메뉴 ${label}이 보이지 않는다`)
 }
 
+/** 단추 글이 `label`이 될 때까지 잠시 기다린다(들어설 때의 계산 응답 따위). 단언은 부른 쪽이 한다. */
+const waitCta = (page, label) =>
+  page.waitForFunction((wanted) => document.querySelector('.day-opening__cta')?.textContent?.trim() === wanted, label, { timeout: 5000 }).catch(() => {})
+
 const pressCta = async (page, label) => {
   const target = cta(page)
   if (label) await target.filter({ hasText: label }).waitFor()
@@ -1756,11 +1760,15 @@ const sceneDeferMany = async (browser, viewport) => {
     await card(page).getByText('미룬 일을 다시 넣으려면 눌러서 끄세요.', { exact: true }).waitFor()
     const [a, b] = await budgetTitles(page)
     assert.equal(await budgetRows(page).locator('button.day-opening__opt[aria-pressed="true"]').count(), 2, '미룬 둘이 켜진 채')
-    // 바뀐 것이 없다: 서버 막대의 `deferChanged`는 저장된 초안과 견준 값이다(계약 BudgetView). 막 저장한 미룸 그대로다.
+    // 바뀐 것이 없다: 들어설 때 편집 없이 계산한 막대(R12)의 `deferChanged`는 저장된 초안과 견준 값이다. 그 응답을 기다린다.
+    await waitCta(page, '계속')
     assert.equal(await ctaText(page), '계속', '바뀐 것이 없다')
+    // 단추 모양은 줄을 끈 계산 응답의 막대(`deferChanged`)다. 응답을 기다린다.
     await budgetRow(page, a).locator('button.day-opening__opt').click()
+    await waitCta(page, '1개 내일로 미루기')
     assert.equal(await ctaText(page), '1개 내일로 미루기')
     await budgetRow(page, b).locator('button.day-opening__opt').click()
+    await waitCta(page, '확인')
     assert.equal(await ctaText(page), '확인')
     await pressCta(page, '확인')
     await band(page).getByText('오늘 목록에 다시 넣었어요').waitFor()
@@ -1775,6 +1783,7 @@ const sceneDeferMany = async (browser, viewport) => {
     assert.deepEqual(reask.map((entry) => entry.step), ['BUDGET'], `저장 응답의 다시 묻기 ${JSON.stringify(reask)}`)
     await expectHeading(page, '쓸 수 있는 시간보다 많아요')
     assert.equal(await budgetRows(page).locator('button.day-opening__opt[aria-pressed="true"]').count(), 0, '미룬 줄이 없다')
+    await waitCta(page, '그대로 해 보기')
     assert.equal(await ctaText(page), '그대로 해 보기', '저장된 초안 그대로 넘치는 막대')
     await pressCta(page, '그대로 해 보기')
     await pressContinue(page)

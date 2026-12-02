@@ -488,6 +488,10 @@ export const useDayOpeningFlow = (dayKey: string) => {
       if (entered.entryState === 'loading') requestEntry(entered)
       else if (step.kind === 'pick' && chosen.pick.length > 0) {
         evaluator.request(toPlanRequest(entered.saved, entered.today.date, { picking: chosen.pick.map(refOf) }))
+      } else if (step.kind === 'budget') {
+        // R12: 저장 응답의 막대(`deferChanged`·`showList`)는 그 저장 전 초안과 견준 값이다. 들어설 때 편집 없이 계산해 저장된 초안과
+        // 견준 막대를 그린다. 응답은 `view`만 바꾼다(판단 3). 실패하면 저장된 막대를 둔다(판단 10).
+        evaluator.request(toPlanRequest(entered.saved, entered.today.date, {}))
       }
     },
     [evaluator, commit, select, showBand, requestEntry],

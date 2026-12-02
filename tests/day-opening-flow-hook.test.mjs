@@ -316,6 +316,11 @@ const setup = (overrides = {}, storage = new Map()) => {
     return reply(call, plan instanceof Error ? plan : { version: 1, plan })
   }
   const saved = (plan, version = 2) => answer('PUT', '/today', { version, plan })
+  /** 오늘 가능한가에 들어설 때의 계산(R12)에 저장된 계획 그대로 답한다. */
+  const entered = async () => {
+    await settle()
+    return evaluated(render().session.saved)
+  }
   const start = async () => {
     render()
     await settle()
@@ -327,6 +332,7 @@ const setup = (overrides = {}, storage = new Map()) => {
     reply,
     evaluated,
     saved,
+    entered,
     start,
     requests,
     reads,
@@ -741,6 +747,7 @@ const chooseFirst = async (hook, key) => {
 test('거절 문구가 떠 있으면 돌아갈 때 지운다', async () => {
   const hook = setup()
   let flow = await hook.start()
+  flow = await hook.entered()
   flow.cta.run()
   flow = await chooseFirst(hook, 't:1')
   const reason = '가장 먼저 할 일은 오늘 하기로 고른 할 일이어야 해요. 다시 골라 주세요.'
@@ -1076,12 +1083,13 @@ test('서버가_미룰_수_없다고_한_줄은_켜지지_않는다', async () =
   const items = [itemView('t:1', { itemId: 11, deferrable: false }), itemView('t:2', { itemId: 12, deferred: true })]
   const hook = setup({ plan: planOf(items, { resume: { key: null, step: 'BUDGET' } }) })
   let flow = await hook.start()
+  flow = await hook.entered()
   assert.equal(flow.budgetView.rows[0].locked, true)
   flow.choose.defer('t:1')
   flow = hook.render()
   await settle()
   assert.deepEqual(plain(flow.selection.defer), ['t:2'])
-  assert.equal(hook.evaluates.length, 0)
+  assert.equal(hook.evaluates.length, 1, '들어설 때의 계산뿐')
 })
 
 test('빠르게_켜_모두_미루면_서버_문구를_보이고_다시_끌_수_있다', async () => {
@@ -1185,6 +1193,7 @@ test('미루기를 확인하고 띠에서 돌아가면 미룬 것을 버리고 �
 test('바꾸지 않고 넘치면 그대로 해 보기 띠를 거쳐 저장 없이 넘어간다', async () => {
   const hook = setup(atBudget(over))
   let flow = await hook.start()
+  flow = await hook.entered()
   flow.cta.run()
   flow = hook.render()
   assert.equal(flow.band.title, labels.LABELS.budget.keepTitle)
@@ -1197,6 +1206,7 @@ test('이미 미룬 일이 있고 시간 안이면 목록을 보이고 계속, �
   const fitted = { selectedMinutes: 60, capacityMinutes: 100, showList: true }
   const hook = setup(atBudget(fitted, ['t:3']))
   let flow = await hook.start()
+  flow = await hook.entered()
   assert.equal(flow.budgetView.list, true)
   assert.equal(flow.budgetView.budget.fits, true)
   assert.deepEqual(plain(flow.selection.defer), ['t:3'], '저장된 미룸을 켠 채')
@@ -1238,12 +1248,104 @@ test('줄이기는 켜 둔 미루기를 저장하고 그 일의 어디까지로 
 test('시간 안이고 미룬 일이 없으면 목록 없이 계속, budgetView는 그 단계에서만 있다', async () => {
   const hook = setup(atBudget())
   let flow = await hook.start()
+  flow = await hook.entered()
   assert.equal(flow.budgetView.list, false)
   assert.equal(flow.cta.label, '계속')
   flow.cta.run()
   flow = hook.render()
   assert.equal(flow.step.kind, 'first')
   assert.equal(flow.budgetView, null)
+})
+
+// R12: 저장 응답의 막대(`deferChanged`·`showList`)는 저장 전 초안과 견준 값이다(BE `DayOpeningPlanner`). 오늘 가능한가에 들어설 때는
+// 편집 없는 계산으로 저장된 초안과 견준 막대를 받는다.
+
+test('오늘_가능한가에_들어서면_저장된_계획을_편집_없이_한_번_계산하고_saved는_그대로다', async () => {
+  const start = atBudget(over)
+  const hook = setup(start)
+  let flow = await hook.start()
+  assert.equal(flow.step.kind, 'budget')
+  await settle()
+  assert.equal(hook.evaluates.length, 1, '들어설 때 계산 한 번')
+  const body = hook.evaluates[0].body
+  assert.deepEqual(plain(body.items.map((entry) => [entry.taskId, entry.deferred])), [[1, false], [2, false], [3, false]], '저장된 계획 그대로')
+  assert.equal(body.picking, undefined)
+  assert.equal(body.focus, undefined)
+  assert.equal(body.shrink, undefined)
+  const answered = budgetOf({ ...over, selectedMinutes: 95, overMinutes: 45 })
+  flow = await hook.evaluated(planOf(start.plan.items, { budget: answered }))
+  assert.deepEqual(plain(flow.budgetView.budget), answered, '막대는 응답')
+  assert.deepEqual(plain(flow.session.saved), plain(start.plan), 'saved는 바꾸지 않는다')
+})
+
+test('둘을_미뤄_저장한_뒤_첫_순서에서_돌아오면_들어설_때의_계산으로_계속이다', async () => {
+  const hook = setup(atBudget(over))
+  let flow = await hook.start()
+  const items = atBudget().plan.items
+  flow = await hook.evaluated(planOf(items, { budget: budgetOf(over) }))
+  flow.choose.defer('t:1')
+  flow.choose.defer('t:2')
+  const deferredItems = [{ ...items[0], deferred: true }, { ...items[1], deferred: true }, { ...items[2], deferrable: false }]
+  flow = await hook.evaluated(planOf(deferredItems, { budget: budgetOf({ selectedMinutes: 30, capacityMinutes: 50, deferChanged: true, showList: true }) }))
+  flow.cta.run()
+  flow = hook.render()
+  flow.cta.run()
+  // 저장 응답의 deferChanged는 저장 전 초안과 견준 값이라 참이다.
+  flow = await hook.saved(planOf(deferredItems, { budget: budgetOf({ selectedMinutes: 30, capacityMinutes: 50, deferChanged: true, showList: true }) }))
+  assert.equal(flow.step.kind, 'first')
+  const before = hook.evaluates.length
+  flow.goBack()
+  flow = hook.render()
+  assert.equal(flow.step.kind, 'budget')
+  await settle()
+  assert.equal(hook.evaluates.length, before + 1, '돌아와 들어설 때 계산한다')
+  assert.deepEqual(plain(hook.evaluates.at(-1).body.items.map((entry) => entry.deferred)), [true, true, false], '저장된 미룸 그대로')
+  flow = await hook.evaluated(planOf(deferredItems, { budget: budgetOf({ selectedMinutes: 30, capacityMinutes: 50, deferChanged: false, showList: true }) }))
+  assert.equal(flow.cta.label, '계속', '바뀐 것이 없다')
+})
+
+test('미룸을_풀어_저장하고_다시_묻는_오늘_가능한가는_그대로_해_보기다', async () => {
+  const hook = setup(atBudget({ selectedMinutes: 60, capacityMinutes: 70, showList: true }, ['t:3']))
+  let flow = await hook.start()
+  const items = atBudget().plan.items
+  flow = await hook.evaluated(planOf([items[0], items[1], { ...items[2], deferred: true }], { budget: budgetOf({ selectedMinutes: 60, capacityMinutes: 70, showList: true }) }))
+  flow.choose.defer('t:3')
+  const undeferred = budgetOf({ selectedMinutes: 90, capacityMinutes: 70, overMinutes: 20, fits: false, deferChanged: true, showList: true })
+  flow = await hook.evaluated(planOf(items, { budget: undeferred }))
+  assert.equal(flow.cta.label, labels.LABELS.common.confirm)
+  flow.cta.run()
+  flow = hook.render()
+  flow.cta.run()
+  flow = hook.render()
+  assert.equal(hook.puts.length, 1)
+  flow = await hook.saved(planOf(items, { budget: undeferred, reask: [{ key: null, step: 'BUDGET' }] }))
+  assert.equal(flow.step.kind, 'budget', '서버가 오늘 가능한가를 다시 묻는다')
+  await settle()
+  assert.deepEqual(plain(hook.evaluates.at(-1).body.items.map((entry) => entry.deferred)), [false, false, false])
+  flow = await hook.evaluated(planOf(items, { budget: { ...undeferred, deferChanged: false } }))
+  assert.equal(flow.cta.label, '그대로 해 보기')
+})
+
+test('오늘_가능한가에_들어설_때의_계산이_실패해도_단계는_쓸_수_있다', async () => {
+  const hook = setup(atBudget(over))
+  let flow = await hook.start()
+  flow = await hook.evaluated(apiError('Local QA fixture transport failed.', 503, {}))
+  assert.equal(flow.entryState, 'ready')
+  assert.equal(flow.cta.enabled, true)
+  assert.equal(flow.cta.label, '그대로 해 보기', '저장된 막대로 그린다')
+  flow.choose.defer('t:1')
+  await settle()
+  assert.deepEqual(plain(hook.evaluates.at(-1).body.items.map((entry) => entry.deferred)), [true, false, false], '줄을 켜면 다시 계산한다')
+  const items = atBudget().plan.items
+  flow = await hook.evaluated(planOf([{ ...items[0], deferred: true }, items[1], items[2]], { budget: budgetOf({ selectedMinutes: 60, capacityMinutes: 50, overMinutes: 10, fits: false, deferChanged: true, showList: true }) }))
+  assert.equal(flow.cta.label, '1개 내일로 미루기')
+
+  const keep = setup(atBudget(over))
+  flow = await keep.start()
+  flow = await keep.evaluated(apiError('Local QA fixture transport failed.', 503, {}))
+  flow.cta.run()
+  flow = keep.render()
+  assert.equal(flow.band.title, labels.LABELS.budget.keepTitle, '실패한 계산 뒤에도 단추가 움직인다')
 })
 
 // ── 첫 순서·마무리·복구 ─────────────────────────────────────────
@@ -1377,6 +1479,7 @@ test('마지막 저장이 거절돼 돌아가면 마무리를 처음부터 다�
   const hook = setup()
   let flow = await hook.start()
   assert.equal(flow.step.kind, 'budget')
+  flow = await hook.entered()
   flow.cta.run()
   flow = await chooseFirst(hook, 't:1')
   assert.equal(flow.step.kind, 'first', '저장 응답을 기다린다')
@@ -1400,6 +1503,7 @@ test('마지막 저장이 거절돼 돌아가면 마무리를 처음부터 다�
 test('마무리를 기다리는 중 다른 화면이 마치면 서버 문구를 한 번 알리고 마친 화면으로', async () => {
   const hook = setup()
   let flow = await hook.start()
+  flow = await hook.entered()
   flow.cta.run()
   flow = await chooseFirst(hook, 't:1')
   const message = '오늘의 하루 열기는 이미 마쳤어요. 다시 정하기를 누른 뒤 고쳐 주세요.'
@@ -1419,6 +1523,7 @@ test('마무리를 기다리는 중 다른 화면이 마치면 서버 문구를 
 test('마무리를 보내는 중과 마무리에서는 돌아갈 수 없다', async () => {
   const hook = setup()
   let flow = await hook.start()
+  flow = await hook.entered()
   flow.cta.run()
   flow = await chooseFirst(hook, 't:1')
   await hook.saved(planOf([itemView('t:1', { itemId: 10 })], { first: refView('t:1') }))
@@ -1577,6 +1682,7 @@ test('확인_단계를_떠나면_마무리_거절_문구를_지운다', async ()
   )
   assert.equal(flow.step.kind, 'budget')
   assert.equal(flow.rejection, message)
+  flow = await hook.entered()
   flow.cta.run()
   flow = hook.render()
   assert.equal(flow.step.kind, 'first')
@@ -1744,6 +1850,7 @@ test('다시_읽은_계획을_그릴_수_없으면_알리고_처리되지_않은
     // 저장 충돌 → 저장 줄의 다시 읽기.
     const saving = setup()
     let flow = await saving.start()
+    flow = await saving.entered()
     flow.cta.run()
     await chooseFirst(saving, 't:1')
     saving.serve(unsound())

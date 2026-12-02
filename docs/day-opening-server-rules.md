@@ -81,6 +81,7 @@
 - **R11(오늘 가능한가 저장).** 오늘 가능한가의 저장은 마지막 계산이 무엇을 답했든 회원이 켠 줄을 늘 싣는다. 단추 모양과 띠 글은 마지막으로 성공한 서버 막대(`view.budget`)를 따른다. 알려진 결과: 마지막 계산이 실패했으면 띠가 `그대로 해 보기`인데 그 계속이 켠 줄을 저장할 수 있다.
 - **잃은 저장 뒤의 계산.** 응답을 잃고 다시 시도하지 않은 저장 뒤의 계산은 409를 받을 수 있고, 그러면 보통의 충돌 길(토스트 한 번 + 다시 읽기)을 탄다. 다시 시도를 기다리면 화면이 언제 올지 모르는 재시도까지 멈추기 때문이다.
 - **R3(Task 10의 검사 범위).** "FE 검색 조건 없음" 검사의 `['status','OPEN']`은 `src/features/day-opening/` 안만 본다. 작업·작업 맵 기능은 그 조건을 정당하게 쓴다.
+- **R12(오늘 가능한가에 들어설 때 다시 계산).** 오늘 가능한가에 들어설 때마다(앞으로 가기, 다시 묻기로 끼운 단계, ← 돌아가기, 이어 하기, 다시 정하기, 진행 막대) 훅이 저장된 계획을 편집 없이 계산(`POST /today/evaluate`, `toPlanRequest(saved, date, {})`)하고 그 응답을 `view`에만 그린다(`useDayOpeningFlow.ts`의 `enter()`, 판단 5·6·8과 같은 자리). 왜: `PUT /today` 응답의 `budget.deferChanged`·`showList`는 서버가 그 저장 **전** 초안과 견준 값이라(BE `DayOpeningPlanner.evaluate(…, savedDraft, …)`), 저장 응답을 그대로 그리면 둘을 미뤄 저장한 뒤 ←로 돌아온 오늘 가능한가의 단추가 `계속` 대신 `2개 내일로 미루기`였고, 미룸을 풀어 저장한 뒤 서버가 다시 묻는(`reask: [BUDGET]`) 넘친 막대의 단추가 `그대로 해 보기` 대신 `확인`이었다(같은 내용을 한 번 더 저장). FE는 `deferChanged`·`showList`를 다시 셈하지 않는다. 비용: 오늘 가능한가에 들어설 때마다 계산 한 번, 응답 전 잠깐은 저장 응답의 단추 글이 보일 수 있다(단추의 `run`은 `afterEvaluate`로 응답을 기다린다). 들어설 때의 계산이 실패하면 단계는 지금처럼 저장된 막대로 쓸 수 있다. mock의 계산도 저장된 초안과 견준다(`dayOpeningPlan.ts`의 `deferChanged`).
 
 ## mock이 흉내 내지 않는 것
 
@@ -121,27 +122,26 @@
 
 | 확인 | 명령 | 결과 |
 |---|---|---|
-| 전체 시험 | `set -o pipefail; node --test --test-concurrency=1 2>&1 \| grep -E "^# (tests\|pass\|fail)\|^not ok"` | `# tests 1309`, `# pass 1309`, `# fail 0` |
+| 전체 시험 | `set -o pipefail; node --test --test-concurrency=1 2>&1 \| tail -n 8` | `# tests 1313`, `# pass 1313`, `# fail 0`(R12 시험 넷 포함) |
 | lint | `npm run lint` | 오류 0 |
 | build | `npm run build`(기본 설정, 마지막 빌드) | 통과 |
 | 캐시 이름 | `node --test tests/service-worker-cache-version.test.mjs` | `# pass 1`, `# fail 0`(`v49`, 두 파일 같음). FE `master` `e161fef`는 `v48`(`git show e161fef:public/sw.js`) |
-| mock QA desktop(1280x860) | `QA_ORIGIN=… QA_VIEWPORT=desktop QA_SCENE=<장면> node qa/day-opening/local.mjs`를 장면 34개마다 | 32개 통과(통과 장면의 `ok` 58줄), 실패 2: `plan`, `defer-many` |
-| mock QA tablet(768x1024) | 같은 명령, `QA_VIEWPORT=tablet` | 32개 통과(`ok` 58줄), 실패 2: `plan`, `defer-many` |
-| mock QA mobile(390x800) | 같은 명령, `QA_VIEWPORT=mobile` | 32개 통과(`ok` 59줄), 실패 2: `plan`, `defer-many` |
+| mock QA desktop(1280x860) | `QA_ORIGIN=… QA_VIEWPORT=desktop QA_SCENE=<장면> node qa/day-opening/local.mjs`를 장면 34개마다(R12 뒤) | 33개 통과(통과 장면의 `ok` 60줄), 실패 1: `plan`(기존) |
+| mock QA tablet(768x1024) | 같은 명령, `QA_VIEWPORT=tablet`(R12 뒤) | 33개 통과(`ok` 60줄), 실패 1: `plan`(기존) |
+| mock QA mobile(390x800) | 같은 명령, `QA_VIEWPORT=mobile`(R12 뒤) | 33개 통과(`ok` 61줄), 실패 1: `plan`(기존) |
 | 실제 BE desktop | `REAL_VIEWPORT=desktop node qa/day-opening-real/local.mjs`(새 fixture) | `day-opening real QA: 모든 단계 통과`, `ok` 29줄, `fallbacks`·`escaped` 빈 목록 |
 | 실제 BE tablet | `REAL_VIEWPORT=tablet …`(새 fixture) | 같다, `ok` 29줄 |
 | 실제 BE mobile | `REAL_VIEWPORT=mobile …`(새 fixture) | 같다, `ok` 29줄 |
 
 - mock QA는 하네스가 첫 실패에서 멈추므로 장면마다 따로 돌렸다(`QA_SCENE`). 개발 서버는 `VITE_USE_MOCK_API=true npx vite --port 5199`로 한 번 띄웠다. desktop의 `flow`는 첫 돌림에서 판 줄 수를 고르기 계산 응답 전에 세어 실패했고, 그 기다림을 고친 뒤 `flow`만 다시 돌려 통과했다(`ok` 14줄).
 - `plan`은 이 브랜치와 상관없는 기존 실패다. 하루 계획 화면의 `?taskIds=&minutes=` 처리는 하루 배치 A2(`e161fef`에 병합)에서 없어졌는데 장면이 남아 있다. 기준 `e161fef`를 따로 띄워 같은 장면이 같은 곳(`하루 열기에서 고른 3개만 …` 글 기다림)에서 실패하는 것을 봤다. 기준에서 desktop 34장면을 돌리면 실패는 `flow`(바뀐 띠 글)와 `plan` 둘이다.
-- `defer-many`의 실패는 아래 "확인하지 않은 것"의 첫 줄(화면 결함, 고치지 않음)이다. 장면은 맞는 동작을 기대한 채 두었다.
+- `defer-many`는 처음 돌림(세 폭 32개 통과)에서 R12가 고친 화면 결함으로 실패했다. 고친 뒤 장면은 줄을 끈 계산·들어설 때의 계산 응답을 기다려 단추 글을 본다(`waitCta`, 단언은 그대로). 위 표는 R12 뒤 34장면을 세 폭에서 다시 돌린 결과다.
 - 실제 BE: `pinit-monolith` `5436224d`의 `LC_ALL=C.UTF-8 LANG=C.UTF-8 ./gradlew --no-daemon :modules:task:replanBrowserFixture --max-workers=2 --console=plain`(이 환경에는 Gradle 캐시가 없어 `--offline` 없이, 첫 받기는 Maven Central 429로 한 번 실패한 뒤 다시 돌려 받았다). FE는 README대로 로컬 서버 주소를 박아 빌드했고, 끝난 뒤 기본 설정으로 다시 빌드했다. `pinit-monolith`의 추적 파일은 바꾸지 않았다.
-- 실제 BE tablet·mobile은 `real-pick`의 오늘 일정 묶음을 차례 없이(집합으로) 견주던 하네스로 돌렸다. 그 단언을 서버 차례 그대로로 조인 뒤에는 desktop만 새 fixture로 다시 돌려 통과했다(`ok` 29줄).
+- 실제 BE 세 폭은 R12 뒤에(오늘 일정 묶음을 서버 차례 그대로 견주는 하네스로) 폭마다 새 fixture로 다시 돌렸다. 세 폭 모두 `day-opening real QA: 모든 단계 통과`, `ok` 29줄, `fallbacks`·`escaped` 빈 목록.
 - 계약 예시: `tests/day-opening-plan-examples.test.mjs`(전체 시험 안)가 mock 규칙 사본이 BE 예시 여덟을 그대로 내는 것을 본다.
 
 ## 확인하지 않은 것 / 미실행
 
-- **오늘 가능한가로 돌아오거나 다시 물을 때의 단추(화면 결함, 고치지 않음).** `PUT /today` 응답의 `budget.deferChanged`는 서버가 **저장 전** 초안과 견준 값이다(BE `DayOpeningService` 저장이 `DayOpeningPlanner.evaluate(…, world.savedDraft(), …)`를 부른다). 화면은 저장 응답을 `saved`로 두고 다음 단계에 그대로 그리므로, (1) 둘을 미룬 뒤 첫 순서에서 ←로 오늘 가능한가에 돌아오면 바뀐 것이 없는데 단추가 `계속`이 아니라 `2개 내일로 미루기`다, (2) 미룸을 둘 다 풀고 저장하면 서버가 `reask: [BUDGET]`으로 오늘 가능한가를 다시 묻는데, 넘치는 그 막대의 단추가 `그대로 해 보기`가 아니라 `확인`이고 누르면 같은 내용을 한 번 더 저장한다. mock과 실제 BE가 같다(mock 장면 `defer-many`가 세 폭에서 이것으로 실패한다). 기준 `e161fef`에서는 (1)이 `계속`이었다. 고치는 길(정하지 않았다): 오늘 가능한가에 들어설 때 편집 없는 계산을 불러 저장된 초안과 견준 막대를 받는 것, 또는 BE 계약에서 저장 응답의 `deferChanged` 뜻을 정하는 것. 계획·판단이 정하지 않은 동작이라 이 작업에서 바꾸지 않았다.
 - 운영 서버(A1 운영 반영은 컨트롤러 기록을 옮겼을 뿐이다), 운영 배포, 운영 MySQL.
 - mock `plan` 장면(하루 계획의 옛 `?taskIds=` 처리, 기존 실패).
 - 실제 BE의 넘치는 날(여러 줄 미루기·다시 넣기·줄이기의 다시 묻기, 마지막 줄 잠금), `TASK_CHANGED`·`NOT_SCHEDULABLE`, `MOVE`, 자정(`DAY_CHANGED` 화면), AI 동의·AI 선택지, `MEMBER_WITHDRAWN`: fixture가 보여 줄 수 없어 mock 장면으로만 봤다.
@@ -157,4 +157,4 @@
 - pinit-docs 하루 열기 프로젝트 문서: A2 상태(FE가 서버 규칙을 그린다, 캐시 `v49`, 병합 = 배포, A1 운영 뒤 병합)와 이 문서의 링크.
 - pinit-docs 설계 지도: 하루 열기 규칙의 소유가 FE에서 BE로 옮겨졌다(FE에는 단계 이동·화면 상태·형식·저장 줄·계산 줄만 남고 규칙 사본은 FE mock에만 있다).
 - BE 계약 문서(`pinit-monolith` `docs/day-opening/server-rules-contract.md`)의 예시 파일 절은 mock을 `src/mocks/dayOpening.ts`라 적는다. 규칙 사본은 이제 `src/mocks/dayOpeningPlan.ts`다.
-- BE 계약 문서에 `PUT /today` 응답의 `budget.deferChanged`가 저장 전 초안과 견준 값이라는 것(아래 확인하지 않은 것의 첫 줄)을 적거나, 그 뜻을 정하는 결정이 필요하다.
+- BE 계약 문서는 `PUT /today` 응답의 `budget.deferChanged`·`showList`가 그 저장 **전** 초안과 견준 값이라는 것(BE `DayOpeningPlanner`)을 말하지 않는다. `GET /today`와 계산(`evaluate`)의 값은 저장된 초안과 견준다. 이 차이를 계약에 적어야 한다(FE는 R12로 맞췄다).
