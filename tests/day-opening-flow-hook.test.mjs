@@ -1741,6 +1741,56 @@ test('다시_정하기_뒤_다시_읽기가_실패하면_옛_계획으로_잇지
   assert.equal(flow.step.kind, 'first')
 })
 
+test('충돌_뒤_다시_읽기가_실패하면_불러오기_실패_화면으로_가고_다시_시도는_흐름으로_잇는다', async () => {
+  const message = '다른 화면에서 하루 열기를 바꿨어요. 최신 내용으로 다시 불러올게요.'
+  const conflict = () => apiError(message, 409, { code: 'VERSION_CONFLICT', message, latestVersion: 5 })
+  const down = apiError('Local QA fixture transport failed.', 503, {})
+  const latest = { ...today, ...blankTwo(), opening: { ...opening, version: 5 } }
+
+  // 저장 충돌 → 저장 줄의 다시 읽기.
+  const hook = setup(blankTwo())
+  let flow = await hook.start()
+  flow.choose.choice({ text: '왜', source: 'TYPED' })
+  hook.render().cta.run()
+  await hook.evaluated(planOf(blankTwo().plan.items))
+  hook.render().cta.run()
+  hook.serve(down)
+  await hook.answer('PUT', '/today', conflict())
+  await settle()
+  flow = hook.render()
+  assert.equal(flow.load.status, 'error', '죽은 계속 대신 불러오기 실패 화면')
+  assert.deepEqual(hook.toasts, [[message, 'info']])
+  hook.serve(latest)
+  await flow.reload()
+  flow = hook.render()
+  assert.equal(flow.load.status, 'ready')
+  assert.deepEqual(plain(flow.step), { kind: 'why', key: 't:1' }, '다시 읽은 R1로 흐름을 세운다')
+  assert.equal(flow.session.saved, flow.session.view)
+  flow.choose.choice({ text: '왜', source: 'TYPED' })
+  hook.render().cta.run()
+  await hook.evaluated(planOf(latest.plan.items))
+  const puts = hook.puts.length
+  hook.render().cta.run()
+  await settle()
+  assert.equal(hook.puts.length, puts + 1, '계속이 다시 저장한다')
+  assert.equal(hook.puts.at(-1).body.expectedVersion, 5)
+
+  // 계산 충돌 → 다시 읽기(restartFrom).
+  const evaluating = setup(newDay())
+  await toPick(evaluating)
+  evaluating.serve(down)
+  await evaluating.evaluated(conflict())
+  await settle()
+  flow = evaluating.render()
+  assert.equal(flow.load.status, 'error')
+  assert.deepEqual(evaluating.toasts, [[message, 'info']])
+  evaluating.serve(latest)
+  await flow.reload()
+  flow = evaluating.render()
+  assert.equal(flow.load.status, 'ready')
+  assert.deepEqual(plain(flow.step), { kind: 'why', key: 't:1' })
+})
+
 test('계산이_거절된_뒤의_계속도_켠_줄을_그대로_보내고_서버_거절을_보인다', async () => {
   const items = [itemView('t:1', { itemId: 11 }), itemView('t:2', { itemId: 12 })]
   const hook = setup({ plan: planOf(items, { resume: { key: null, step: 'BUDGET' }, budget: budgetOf(over) }) })
@@ -1840,8 +1890,8 @@ test('다시_읽은_계획을_그릴_수_없으면_알리고_처리되지_않은
     hook.serve(unsound())
     await hook.evaluated(apiError(message, 409, { code: 'VERSION_CONFLICT', message, latestVersion: 5 }))
     await settle()
-    assert.deepEqual(hook.toasts, [[message, 'info'], [labels.LABELS.todayCard.failed, 'error']])
-    assert.equal(hook.render().step.kind, 'pick', '앞 화면을 둔다')
+    assert.deepEqual(hook.toasts, [[message, 'info']])
+    assert.deepEqual(plain(hook.render().load), { status: 'error', message: labels.LABELS.todayCard.failed }, '불러오기 실패 화면으로 알린다')
 
     // 저장 충돌 → 저장 줄의 다시 읽기.
     const saving = setup()
@@ -1852,7 +1902,8 @@ test('다시_읽은_계획을_그릴_수_없으면_알리고_처리되지_않은
     saving.serve(unsound())
     await saving.answer('PUT', '/today', apiError(message, 409, { code: 'VERSION_CONFLICT', message, latestVersion: 5 }))
     await settle()
-    assert.deepEqual(saving.toasts, [[message, 'info'], [labels.LABELS.todayCard.failed, 'error']])
+    assert.deepEqual(saving.toasts, [[message, 'info']])
+    assert.deepEqual(plain(saving.render().load), { status: 'error', message: labels.LABELS.todayCard.failed })
 
     // 마무리 ANSWER_MISSING → 다시 읽기(recoverAnswer).
     const missing = setup({ opening: twoTimed(), plan: twoPlan() })

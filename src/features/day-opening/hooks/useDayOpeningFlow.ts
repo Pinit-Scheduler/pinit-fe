@@ -565,7 +565,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
         .then((today) => {
           begin(today)
         })
-        .catch((error: unknown) => addToast(getRequestFailureMessage(error, LABELS.todayCard.failed), 'error'))
+        // 다시 읽기가 실패하면 죽은 화면에 두지 않고 불러오기 실패 화면으로 둔다(다시 시도가 R1을 새로 읽는다, 다시 정하기와 같다).
+        .catch((error: unknown) => setLoad({ status: 'error', message: getRequestFailureMessage(error, LABELS.todayCard.failed) }))
     },
     [addToast, dayKey, begin],
   )
@@ -581,7 +582,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
         .then((today) => {
           begin(today)
         })
-        .catch((error: unknown) => addToast(getRequestFailureMessage(error, LABELS.todayCard.failed), 'error'))
+        // 다시 읽기가 실패하면 죽은 화면에 두지 않고 불러오기 실패 화면으로 둔다(다시 시도가 R1을 새로 읽는다, 다시 정하기와 같다).
+        .catch((error: unknown) => setLoad({ status: 'error', message: getRequestFailureMessage(error, LABELS.todayCard.failed) }))
     })
     const sync = () => {
       const state = saver.state()
