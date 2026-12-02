@@ -1458,6 +1458,8 @@ const sceneBudget = async (browser, viewport) => {
       assert.equal((await row.locator('.day-opening__src').textContent()).trim(), '내일로')
       assert.equal(await row.locator('button.day-opening__shrink').count(), 0, '켜진 줄에는 줄이기가 없다')
     }
+    // 단추 글은 줄을 켠 계산의 응답(`view.budget`)을 따른다.
+    await waitCta(page, '2개 내일로 미루기')
     assert.equal(await ctaText(page), '2개 내일로 미루기')
     // 판은 켠 줄을 뺀 값으로 바로 바뀐다(저장 전).
     await page.waitForFunction((n) => document.querySelectorAll('.day-opening-panel__row').length === n, rowsBefore - 2)
