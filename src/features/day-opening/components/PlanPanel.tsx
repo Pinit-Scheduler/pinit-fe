@@ -47,7 +47,7 @@ const Pin = ({ dropping, pinRef }: { dropping: boolean; pinRef: RefObject<HTMLSp
 /** 오늘 계획 판: 고른 할 일과 지금까지 정한 왜·끝·분, 합계와 남은 시간 막대. 값은 흐름의 지금 답에서 온다. */
 const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: PlanPanelProps) => {
   const bodyId = useId()
-  const bar = budgetBar(view.totalMinutes, view.remainingMinutes)
+  const bar = budgetBar(view.selectedMinutes, view.capacityMinutes)
   const dropping = finale === 'pin' || finale === 'burst'
   // 다시 연 날·움직임 줄이기·마무리가 끝난 뒤는 꽂힌 채다(눌림·튕김 없음).
   const pressing = view.pinned && !reduced && dropping
@@ -59,7 +59,7 @@ const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: Pl
       <div className="day-opening-panel__head">
         <h2>
           {`${LABELS.panel.title} `}
-          <span className="day-opening-panel__sum">{`· ${panelSummary(view.rows.length, view.totalMinutes, view.firstTime)}`}</span>
+          <span className="day-opening-panel__sum">{`· ${panelSummary(view.rows.length, view.selectedMinutes, view.firstTime)}`}</span>
         </h2>
         <button type="button" className="day-opening-panel__toggle" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
           {open ? LABELS.panel.collapse : LABELS.panel.expand}
@@ -123,8 +123,8 @@ const PlanPanel = ({ view, open, onToggle, filled, finale, reduced, pinRef }: Pl
             <span className="day-opening-panel__cap" style={{ left: `${view.meter.cap * 100}%` }} />
           </div>
           <div className="day-opening-panel__nums">
-            <span>{bar.total}</span>
-            <span>{bar.remaining}</span>
+            <span>{bar.selected}</span>
+            <span>{bar.capacity}</span>
           </div>
         </div>
       </div>

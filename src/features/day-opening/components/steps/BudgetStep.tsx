@@ -33,8 +33,8 @@ const BudgetStep = ({ view, zone, locked, onToggle, onShrink }: BudgetStepProps)
           <span className="day-opening__cap" style={{ left: `${(budget.remaining / max) * 100}%` }} />
         </div>
         <div className="day-opening__nums">
-          <span>{bar.total}</span>
-          <span>{bar.remaining}</span>
+          <span>{bar.selected}</span>
+          <span>{bar.capacity}</span>
         </div>
       </div>
       {!view.list ? (

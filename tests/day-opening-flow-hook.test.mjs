@@ -381,7 +381,7 @@ test('넘치는 날 아무것도 켜지 않으면 그대로 해 보기, 둘을 �
   assert.equal(flow.cta.label, '2개 내일로 미루기')
   assert.equal(flow.budgetView.changed, true)
   assert.equal(flow.budgetView.budget.fits, true, '켠 줄을 뺀 값으로 센다')
-  assert.equal(flow.panel.totalMinutes, 30, '판도 켜진 줄을 뺀다')
+  assert.equal(flow.panel.selectedMinutes, 30, '판도 켜진 줄을 뺀다')
   const before = puts(requests).length
   flow.cta.run()
   flow = render()
@@ -424,7 +424,7 @@ test('미루기를 확인하고 띠에서 돌아가면 미룬 것을 버리고 �
   assert.equal(flow.band.title, labels.LABELS.budget.deferTitle)
   assert.equal(flow.session.draft.items.some((entry) => entry.deferred), false, '띠가 떠 있는 동안 초안은 그대로')
   assert.equal(flow.budgetView.budget.total, 60, '막대는 켠 줄을 뺀 값')
-  assert.equal(flow.panel.totalMinutes, 60, '판도 켠 줄을 뺀 값')
+  assert.equal(flow.panel.selectedMinutes, 60, '판도 켠 줄을 뺀 값')
   assert.equal(flow.canGoBack, true)
   flow.goBack()
   flow = render()

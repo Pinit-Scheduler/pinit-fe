@@ -3,6 +3,7 @@
  * 저장 시점은 그대로(계속을 누를 때)이고, 확인해 띠가 뜬 답과 시간 칩의 지금 값만 판에 먼저 보인다.
  */
 
+import type { DayOpeningPlanView } from '../api/dayOpeningApi'
 import { activeItems, isTaskItem, type Draft, type DraftItem, type PickCatalogEntry, type Step } from './flow'
 import { localDateTimeOf } from './format'
 
@@ -44,8 +45,10 @@ export type PlanPanelView = {
   firstTime: string | null
   deferred: { key: string; title: string }[]
   currentIndex: number | null
-  totalMinutes: number
-  remainingMinutes: number
+  /** 고른 일의 합(분). */
+  selectedMinutes: number
+  /** 쓸 수 있는 시간(분). */
+  capacityMinutes: number
   overMinutes: number
   over: boolean
   meter: { fill: number; cap: number }
@@ -169,11 +172,44 @@ export const planPanelView = (input: PlanPanelInput): PlanPanelView => {
       .filter((item) => item.deferred && !pickedKeys.has(item.key))
       .map((item) => ({ key: item.key, title: item.title })),
     currentIndex,
-    totalMinutes,
-    remainingMinutes,
+    selectedMinutes: totalMinutes,
+    capacityMinutes: remainingMinutes,
     overMinutes,
     over: totalMinutes > remainingMinutes,
     meter: meterOf(totalMinutes, remainingMinutes),
+    pinned,
+  }
+}
+
+/** 서버 판(`plan.panel`)과 `budget`을 그대로 판 보기로 옮긴다. 지금 묻는 줄(`askingKey`)만 `now`다(판단 19). */
+export const panelFrom = (
+  plan: DayOpeningPlanView,
+  options: { askingKey: string | null; pinned: boolean },
+): PlanPanelView => {
+  const { askingKey, pinned } = options
+  const rows: PlanRow[] = plan.panel.rows.map((row) => ({
+    key: row.key,
+    n: row.n,
+    title: row.title,
+    time: row.time,
+    impact: row.impact,
+    doneCondition: row.doneCondition,
+    minutes: row.minutes,
+    now: !pinned && askingKey !== null && row.key === askingKey,
+  }))
+  const at = rows.findIndex((row) => row.now)
+  const { budget } = plan
+  return {
+    rows,
+    untimedFrom: plan.panel.untimedFrom,
+    firstTime: plan.panel.firstTime,
+    deferred: plan.panel.deferred,
+    currentIndex: at === -1 ? null : at,
+    selectedMinutes: budget.selectedMinutes,
+    capacityMinutes: budget.capacityMinutes,
+    overMinutes: budget.overMinutes,
+    over: !budget.fits,
+    meter: meterOf(budget.selectedMinutes, budget.capacityMinutes),
     pinned,
   }
 }

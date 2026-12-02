@@ -64,9 +64,13 @@ test('고르기 단추', () => {
   assert.equal(labels.pickLead(3), '마감과 중요도를 보고 3개를 먼저 골라 뒀어요.')
 })
 
+test('막대_오른쪽과_넘침_머리는_쓸_수_있는_시간이다', () => {
+  assert.deepEqual(plain(labels.budgetBar(150, 120)), { selected: '고른 일 2시간 30분', capacity: '쓸 수 있는 시간 2시간' })
+  assert.equal(labels.LABELS.budget.overTitle, '쓸 수 있는 시간보다 많아요')
+  assert.equal(labels.LABELS.intro.remaining, '쓸 수 있는 시간')
+})
+
 test('인자가 있는 문구', () => {
-  assert.equal(labels.budgetBar(150, 120).total, '고른 일 2시간 30분')
-  assert.equal(labels.budgetBar(150, 120).remaining, '남은 시간 2시간')
   assert.equal(labels.finishSummary(3, 210, 13), '3개 · 3시간 30분 · 연속 13일')
   assert.equal(labels.streakDays(12), '12일')
   assert.equal(labels.stepCount(3, 11), '3 / 11')

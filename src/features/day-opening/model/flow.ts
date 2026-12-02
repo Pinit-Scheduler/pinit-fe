@@ -13,6 +13,11 @@ import type {
   ScheduleState,
 } from '../api/dayOpeningApi'
 import { localDateTimeOf } from './format'
+import { hasKey, rawProgress, scheduleKey, taskKey, withProgress, type Flow, type FlowContext, type Step } from './steps'
+
+// 단계 이동의 값과 함수는 steps.ts로 옮겼다. 옛 훅과 그 밖의 가져오는 쪽이 그대로 쓰도록 다시 내보낸다(Task 7이 flow.ts를 지운다).
+export { current, goTo, progressOf, scheduleKey, startFlow, stepCountOf, taskKey } from './steps'
+export type { Flow, FlowContext, ItemStepKind, Step } from './steps'
 
 export type { AnswerSource }
 
@@ -52,24 +57,6 @@ export type DraftItem = {
 }
 
 export type Draft = { items: DraftItem[]; firstKey: string | null }
-
-export type ItemStepKind = 'why' | 'done' | 'time' | 'when'
-
-export type Step =
-  | { kind: 'intro' }
-  | { kind: 'yesterday' }
-  | { kind: 'warmup' }
-  | { kind: 'pick' }
-  | { kind: 'consent' }
-  | { kind: ItemStepKind; key: string }
-  | { kind: 'budget' }
-  | { kind: 'first' }
-  | { kind: 'finish' }
-
-export type FlowContext = { hasYesterday: boolean; hasWarmup: boolean; askConsent: boolean; preselectedCount: number }
-
-/** `preselectedCount`는 고르기 전 막대를 어림하는 데만 쓴다. */
-export type Flow = { steps: Step[]; at: number; shownProgress: number; picked: boolean; preselectedCount: number }
 
 export type Budget = { total: number; remaining: number; over: number; fits: boolean }
 
@@ -119,11 +106,6 @@ export type OpeningItemLike = {
 const DEFAULT_MINUTES = 60
 /** 하루 열기 항목의 최대 개수(서버 `DayOpeningPolicy.MAX_ITEMS`). 미룬 항목도 센다. 넘기면 R2가 400 `TOO_MANY_ITEMS`다. */
 export const MAX_ITEMS = 8
-/** 고르기 전 어림에서 미리 고른 항목 하나가 더할 단계 수(할 일 항목의 왜·어디까지·얼마나·언제). */
-const STEPS_PER_ITEM = 4
-
-export const taskKey = (taskId: number): string => `t:${taskId}`
-export const scheduleKey = (scheduleId: number): string => `s:${scheduleId}`
 
 /** 기록의 첫 순서를 키로. 일정이 있으면 일정 키다. */
 export const firstKeyOf = (opening: { firstTaskId: number | null; firstScheduleId: number | null }): string | null => {
@@ -134,38 +116,6 @@ export const firstKeyOf = (opening: { firstTaskId: number | null; firstScheduleI
 
 /** 할 일 항목인가(얼마나·언제를 묻고, 넘침에 분을 더한다). */
 export const isTaskItem = (item: Pick<DraftItem, 'kind'>): boolean => item.kind !== 'SCHEDULE'
-
-const hasKey = (step: Step): step is Extract<Step, { key: string }> => 'key' in step
-
-const rawProgress = (flow: Flow): number => {
-  if (flow.steps[flow.at]?.kind === 'finish') return 100
-  const last = flow.steps.length - 1
-  const denominator = flow.picked ? last : last + flow.preselectedCount * STEPS_PER_ITEM + 3
-  if (denominator <= 0) return 0
-  return Math.round((flow.at / denominator) * 100)
-}
-
-/** 0~100 정수. 단계를 끼워 넣어도 뒤로 가지 않는다. 마무리는 100. */
-export const progressOf = (flow: Flow): number => Math.max(flow.shownProgress, rawProgress(flow))
-
-/** 진행 표시 "N / M". N = 지금 차례 + 1, M = 고른 뒤는 단계 수, 고르기 전은 진행 어림과 같은 값. 마무리는 N = M. */
-export const stepCountOf = (flow: Flow): { n: number; m: number } => {
-  const m = flow.picked ? flow.steps.length : flow.steps.length + flow.preselectedCount * STEPS_PER_ITEM + 3
-  if (flow.steps[flow.at]?.kind === 'finish') return { n: m, m }
-  return { n: Math.min(flow.at + 1, m), m }
-}
-
-const withProgress = (flow: Flow): Flow => ({ ...flow, shownProgress: progressOf(flow) })
-
-export const startFlow = (ctx: FlowContext): Flow => {
-  const steps: Step[] = [{ kind: 'intro' }]
-  if (ctx.hasYesterday) steps.push({ kind: 'yesterday' })
-  if (ctx.hasWarmup) steps.push({ kind: 'warmup' })
-  steps.push({ kind: 'pick' })
-  return { steps, at: 0, shownProgress: 0, picked: false, preselectedCount: ctx.preselectedCount }
-}
-
-export const current = (flow: Flow): Step => flow.steps[flow.at]
 
 export const advance = (flow: Flow): Flow =>
   withProgress({ ...flow, at: Math.min(flow.at + 1, flow.steps.length - 1) })
@@ -183,13 +133,6 @@ export const previousIndex = (flow: Flow, draft: Draft): number | null => {
     return index
   }
   return null
-}
-
-/** 그 자리의 단계로 간다(앞이든 뒤든). 막대와 "N / M"은 그 자리 값이다. 자리가 없으면 그대로. */
-export const goTo = (flow: Flow, index: number): Flow => {
-  if (index < 0 || index >= flow.steps.length) return flow
-  const next = { ...flow, at: index }
-  return { ...next, shownProgress: rawProgress(next) }
 }
 
 /** 한 단계 돌아간다. 돌아갈 곳이 없으면 그대로. 막대와 "N / M"은 그 자리 값으로 줄어든다. */
