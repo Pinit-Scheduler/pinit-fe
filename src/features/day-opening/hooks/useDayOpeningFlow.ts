@@ -235,6 +235,10 @@ const entryFrom = (plan: DayOpeningPlanView, step: Step): FocusView | null => {
 
 const deferredKeysOf = (plan: DayOpeningPlanView): string[] => plan.items.filter((item) => item.deferred).map((item) => item.key)
 
+/** 회원이 켠 줄이 저장된 미룸과 같은 집합인가(화면 상태: 저장할 편집이 있는지). */
+const sameKeys = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((key) => b.includes(key))
+
 const activeOf = (plan: DayOpeningPlanView): PlanItemView[] => plan.items.filter((item) => !item.deferred)
 
 /** 판단 9: 고르기에 들어설 때의 눌림. 저장된 항목이 있으면 그 가운데 미루지 않은 것, 없으면 서버의 `pickInitial`. */
@@ -572,7 +576,9 @@ export const useDayOpeningFlow = (dayKey: string) => {
       if (failure && failure.kind === 'rejected' && seenFailure.current !== failure) {
         seenFailure.current = failure
         const active = sessionRef.current
-        if (active) enter({ ...active, flow: { ...active.flow, at: savedAtRef.current } })
+        // 같은 단계면 회원이 고른 값을 두고(다시 고칠 수 있게) 띠만 걷는다. 마무리에서 기다리던 것이면 그 단계로 돌아간다.
+        if (active && active.flow.at === savedAtRef.current) showBand(null)
+        else if (active) enter({ ...active, flow: { ...active.flow, at: savedAtRef.current } })
         // 마무리에서 기다리던 중이었으면 그 결과는 버린다. 고친 뒤 다시 마무리에 오면 새로 마친다.
         setFinish((previous) => (previous.status === 'done' ? previous : { status: 'idle' }))
         setRejection(failure.message)
@@ -582,7 +588,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
     return () => {
       stop()
     }
-  }, [saverEpoch, dayKey, addToast, begin, enter])
+  }, [saverEpoch, dayKey, addToast, begin, enter, showBand])
 
   useEffect(
     () => () => {
@@ -831,22 +837,36 @@ export const useDayOpeningFlow = (dayKey: string) => {
     if (!active || finish.status !== 'done') return
     setBusy(true)
     try {
-      const response = await reopenDayOpening({ date: active.today.date, expectedVersion: finish.version })
-      saverRef.current?.setOnEffect(null)
-      saverRef.current = startSaverFor(active.today.date, response.version)
-      setSaverEpoch((n) => n + 1)
-      setFinish({ status: 'idle' })
-      const latest = sessionRef.current ?? active
-      const ctx = { ...latest.ctx, askConsent: false }
-      enter({ ...latest, finished: false, ctx, flow: reopenFlow(latest.saved, ctx) })
-    } catch (error) {
-      const failure = classifySaveError(error)
-      if (failure.kind === 'conflict' || failure.kind === 'day-changed') restartFrom(failure.message)
-      else addToast(failure.message, 'error')
+      let version: number
+      try {
+        version = (await reopenDayOpening({ date: active.today.date, expectedVersion: finish.version })).version
+      } catch (error) {
+        const failure = classifySaveError(error)
+        if (failure.kind === 'conflict' || failure.kind === 'day-changed') restartFrom(failure.message)
+        else addToast(failure.message, 'error')
+        return
+      }
+      try {
+        // 다시 정하기는 시작 전 일정의 시작·분을 달력 값에 맞춘다(계약 규칙 6). 옛 계획을 에코하면 그것을 덮으므로 R1을 다시 읽는다.
+        const today = await refreshToday(dayKey)
+        const fresh = sessionFrom(today)
+        saverRef.current?.setOnEffect(null)
+        saverRef.current = startSaverFor(today.date, today.opening?.version ?? version)
+        setSaverEpoch((n) => n + 1)
+        setSaveFailed(false)
+        setRejection(null)
+        setNotes({})
+        setFinish({ status: 'idle' })
+        const ctx = { ...fresh.ctx, askConsent: false }
+        enter({ ...fresh, finished: false, ctx, flow: reopenFlow(fresh.saved, ctx) })
+      } catch (error) {
+        // 기록은 이미 다시 열렸다. 옛 계획으로 잇지 않고 불러오기 실패 화면으로 둔다(다시 시도가 R1을 새로 읽어 이어 하기로 세운다).
+        setLoad({ status: 'error', message: getRequestFailureMessage(error, LABELS.todayCard.failed) })
+      }
     } finally {
       setBusy(false)
     }
-  }, [finish, enter, restartFrom, addToast])
+  }, [dayKey, finish, enter, restartFrom, addToast])
 
   /**
    * 첫 일 시작하기(판단 20): `saved.first`, 없으면 판의 첫 줄의 일정을 기존 일정 시작 경로로 시작한다. 할 일 항목의 일정은
@@ -905,6 +925,16 @@ export const useDayOpeningFlow = (dayKey: string) => {
   )
   const chips = step?.kind === 'time' && entryReady ? (entry?.chips ?? null) : null
 
+  /**
+   * 오늘 가능한가의 계속: 켠 줄이 저장된 미룸과 다르면 단추 모양과 상관없이 그대로 저장한다(서버가 판단한다, 판단 22).
+   * 계산이 거절됐거나 응답을 잃어 판이 앞 값이어도 회원이 켠 줄을 버리지 않는다. 같으면 저장 없이 다음 단계로.
+   */
+  const continueBudget = (active: Session) => {
+    const keys = selectionRef.current.defer
+    if (sameKeys(keys, deferredKeysOf(active.saved))) goNext(active)
+    else savePoint({ kind: 'defer', keys }, {})
+  }
+
   /** 계산을 기다린 뒤 한다(판단 7). 그사이 단계가 바뀌었으면 하지 않는다. */
   const afterEvaluate = (act: (active: Session) => void) => {
     const flowAtPress = sessionRef.current?.flow
@@ -959,8 +989,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
             savePoint({ kind: 'start', key: step.key, start: chosen.when }, { focus: focusAfter(active.flow, focusItem) })
             return
           }
-          if (step.kind === 'budget' && active.view.budget.deferChanged) {
-            savePoint({ kind: 'defer', keys: chosen.defer }, {})
+          if (step.kind === 'budget') {
+            continueBudget(active)
             return
           }
           goNext(active)
@@ -1126,7 +1156,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
             afterEvaluate((active) => {
               const latest = active.view.budget
               if (!latest.deferChanged) {
-                if (latest.fits) goNext(active)
+                if (latest.fits) continueBudget(active)
                 else showBand({ tone: 'good', title: LABELS.budget.keepTitle, body: LABELS.budget.keepBody })
                 return
               }

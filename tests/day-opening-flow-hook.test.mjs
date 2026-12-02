@@ -213,6 +213,8 @@ const setup = (overrides = {}, storage = new Map()) => {
   /** 다음 R1 다시 읽기의 답(`serve`로 바꾼다). */
   let served = null
   const requests = []
+  /** R1 다시 읽기(`GET /today`)마다 쌓인다. */
+  const reads = []
   /** `PUT /today`와 `POST /today/evaluate`를 따로 쌓는다. */
   const puts = []
   const evaluates = []
@@ -257,7 +259,13 @@ const setup = (overrides = {}, storage = new Map()) => {
       STORAGE_KEYS: { dayOpeningAiDeclined: 'pinit.dayOpening.aiDeclined' },
     },
     '../api/dayOpeningApi': api,
-    '../api/dayOpeningQuery': { refreshToday: async () => served ?? read },
+    '../api/dayOpeningQuery': {
+      refreshToday: async () => {
+        reads.push(served ?? read)
+        if (served instanceof Error) throw served
+        return served ?? read
+      },
+    },
     '@contexts/ScheduleCacheContext': {
       useScheduleCache: () => ({ upsertSchedule: (schedule) => cached.push(schedule), setActiveSchedule: () => {} }),
     },
@@ -321,6 +329,7 @@ const setup = (overrides = {}, storage = new Map()) => {
     saved,
     start,
     requests,
+    reads,
     puts,
     evaluates,
     toasts,
@@ -1429,9 +1438,12 @@ const reopened = async () => {
   let flow = await hook.start()
   assert.equal(flow.finish.status, 'done')
   assert.equal(flow.finish.celebrate, false)
+  // 다시 정하기 뒤에는 서버가 달력에 맞춘 기록을 다시 읽는다. 그 뒤의 다시 읽기는 처음 기록(마친 날)으로 돌아간다.
+  hook.serve({ ...today, opening: { ...finished, finishedAt: null, version: 3 }, plan: planOf([itemView('t:1', { itemId: 10 })], { first: refView('t:1') }) })
   const reopening = flow.reopen()
   await hook.answer('POST', '/today/reopen', { version: 3 })
   await reopening
+  hook.serve(null)
   flow = hook.render()
   assert.equal(flow.session.finished, false)
   assert.equal(flow.step.kind, 'pick')
@@ -1569,4 +1581,103 @@ test('확인_단계를_떠나면_마무리_거절_문구를_지운다', async ()
   flow = hook.render()
   assert.equal(flow.step.kind, 'first')
   assert.equal(flow.rejection, null, '다음 단계로 문구를 가져가지 않는다')
+})
+
+/** 마친 날: t:1이 11:00부터 60분. */
+const finishedDay = () => ({
+  opening: { ...opening, finishedAt: '2026-11-28T00:20:00Z', firstTaskId: 1, version: 2 },
+  plan: planOf([itemView('t:1', { itemId: 10, plannedStart: '2026-11-28T11:00:00', plannedMinutes: 60, minutes: 60 })], { first: refView('t:1') }),
+})
+
+test('다시_정하기는_오늘을_다시_읽어_달력에_맞춘_계획으로_잇는다', async () => {
+  const hook = setup(finishedDay())
+  let flow = await hook.start()
+  assert.equal(flow.finish.status, 'done')
+  const aligned = planOf([itemView('t:1', { itemId: 10, plannedStart: '2026-11-28T14:00:00', plannedMinutes: 90, minutes: 90 })], { first: refView('t:1') })
+  const reread = { ...today, opening: { ...opening, firstTaskId: 1, version: 7 }, plan: aligned }
+  hook.serve(reread)
+  const before = hook.reads.length
+  const reopening = flow.reopen()
+  assert.equal(hook.render().busy, true)
+  await hook.answer('POST', '/today/reopen', { version: 3 })
+  await reopening
+  flow = hook.render()
+  assert.equal(hook.reads.length, before + 1, '다시 정하기 뒤 R1을 한 번 다시 읽는다')
+  assert.equal(flow.busy, false)
+  assert.equal(flow.session.finished, false)
+  assert.equal(flow.session.saved, aligned, '다시 읽은 계획')
+  assert.equal(flow.session.view, aligned)
+  assert.equal(flow.session.ctx.askConsent, false)
+  assert.equal(flow.step.kind, 'pick')
+  flow.cta.run()
+  const body = hook.puts[0].body
+  assert.equal(body.expectedVersion, 7, '다시 읽은 기록의 version')
+  assert.equal(body.items[0].plannedStart, '2026-11-28T14:00:00', '달력에 맞춘 시작을 에코한다')
+  assert.equal(body.items[0].plannedMinutes, 90)
+})
+
+test('다시_정하기_뒤_다시_읽기가_실패하면_옛_계획으로_잇지_않는다', async () => {
+  const hook = setup(finishedDay())
+  let flow = await hook.start()
+  const stale = flow.session.saved
+  hook.serve(apiError('Local QA fixture transport failed.', 503, {}))
+  const reopening = flow.reopen()
+  await hook.answer('POST', '/today/reopen', { version: 3 })
+  await reopening
+  await settle()
+  flow = hook.render()
+  assert.equal(flow.load.status, 'error', '불러오기 실패 화면으로(다시 시도는 R1을 새로 읽어 이어 하기로 세운다)')
+  assert.equal(flow.busy, false)
+  assert.notEqual(flow.step.kind, 'pick', '옛 계획으로 흐름을 세우지 않는다')
+  assert.equal(flow.session.saved, stale)
+  assert.equal(hook.puts.length, 0)
+  hook.serve({ ...today, opening: { ...opening, firstTaskId: 1, version: 3 }, plan: planOf([itemView('t:1', { itemId: 10 })], { first: refView('t:1'), resume: { key: null, step: 'FIRST' } }) })
+  await flow.reload()
+  flow = hook.render()
+  assert.equal(flow.load.status, 'ready')
+  assert.equal(flow.session.finished, false, '다시 시도하면 다시 연 기록으로 이어 한다')
+  assert.equal(flow.step.kind, 'first')
+})
+
+test('계산이_거절된_뒤의_계속도_켠_줄을_그대로_보내고_서버_거절을_보인다', async () => {
+  const items = [itemView('t:1', { itemId: 11 }), itemView('t:2', { itemId: 12 })]
+  const hook = setup({ plan: planOf(items, { resume: { key: null, step: 'BUDGET' }, budget: budgetOf(over) }) })
+  let flow = await hook.start()
+  flow.choose.defer('t:1')
+  await settle()
+  flow.choose.defer('t:2')
+  const reason = '모두 미룰 수는 없어요. 오늘 할 일을 하나 이상 남겨 주세요.'
+  const allDeferred = () => apiError(reason, 400, { errors: [{ field: 'items', rejectedValue: 'ALL_DEFERRED', reason }] })
+  flow = await hook.evaluated(allDeferred())
+  assert.equal(flow.rejection, reason)
+  // 단추 모양은 서버 막대(바뀌지 않음·넘침 → 그대로 해 보기 띠)이고, 띠의 계속이 켠 줄을 그대로 저장한다.
+  flow.cta.run()
+  flow = hook.render()
+  assert.ok(flow.band)
+  flow.cta.run()
+  flow = hook.render()
+  assert.equal(hook.puts.length, 1)
+  assert.deepEqual(plain(hook.puts[0].body.items.map((entry) => entry.deferred)), [true, true], '켠 줄을 그대로 보낸다')
+  flow = await hook.answer('PUT', '/today', allDeferred())
+  assert.equal(flow.step.kind, 'budget', '단계는 그대로')
+  assert.equal(flow.rejection, reason, '서버 문구')
+  assert.equal(flow.saving, false)
+  assert.deepEqual(plain(flow.selection.defer), ['t:1', 't:2'], '켠 줄을 두어 다시 끌 수 있다')
+  flow.choose.defer('t:2')
+  assert.deepEqual(plain(hook.render().selection.defer), ['t:1'])
+})
+
+test('계산_응답을_잃어도_계속은_켠_줄을_보낸다', async () => {
+  const hook = setup(atBudget())
+  let flow = await hook.start()
+  flow.choose.defer('t:1')
+  flow = await hook.evaluated(apiError('Local QA fixture transport failed.', 503, {}))
+  assert.equal(flow.cta.label, labels.LABELS.common.next, '단추 모양은 앞 서버 막대')
+  flow.cta.run()
+  flow = hook.render()
+  assert.equal(hook.puts.length, 1)
+  assert.deepEqual(plain(hook.puts[0].body.items.map((entry) => entry.deferred)), [true, false, false])
+  const items = atBudget().plan.items
+  flow = await hook.saved(planOf([{ ...items[0], deferred: true }, items[1], items[2]], { reask: [{ key: 't:2', step: 'WHEN' }] }))
+  assert.deepEqual(plain(flow.step), { kind: 'when', key: 't:2' }, '응답대로 간다')
 })
