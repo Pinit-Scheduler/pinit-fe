@@ -1,0 +1,160 @@
+# 하루 열기 규칙을 서버로 옮기기 A2 (FE, switch)
+
+2026-12-02 기능 변경 문서다. 하루 열기 FE에서 업무 규칙(설계 §5.3·§6·부록 A의 함수 전부와 오늘 화면의 카드·자동 열기·완료 대상 판단)을 지우고, A1 서버가 준 값을 그린다. 흐름과 화면의 전체 설명은 [day-opening.md](day-opening.md)이고, 이 문서는 A2에서 바뀐 것, 그 판단, 확인한 것과 하지 않은 것을 적는다.
+
+- 설계: pinit-docs `docs/superpowers/specs/2026-12-02-day-opening-server-rules-design.md`(승인 2026-12-02), `2026-12-02-day-opening-day-fill-design.md`(막대 숫자의 뜻·문구).
+- 계약 원본: BE `pinit-monolith` `docs/day-opening/server-rules-contract.md`(A1, ADR-0041). 이 브랜치는 계약을 바꾸지 않는다.
+- 브랜치: FE `claude/day-opening-server-rules-a2`(기준 `e161fef` = `origin/master`).
+
+## 바뀐 것
+
+- **두 계획.** 흐름은 `saved`(마지막 저장 응답 또는 `GET /today`의 `plan`)와 `view`(화면이 그리는 계획)를 든다. 다음 요청의 `items`·`first`는 늘 `saved`를 에코한다. 저장 전 변경(카드·칩·시각·미룸·첫 순서·답 확인)은 `POST /today/evaluate`만 부르고 그 응답은 `view`만 바꾼다.
+- **"계속" = 저장.** 저장 지점(고르기 계속, 왜·끝·얼마나·언제 띠의 계속, 오늘 가능한가 띠의 계속, 줄이기, 언제의 내일로 미루기, 첫 순서 확인)은 같은 본문을 `PUT /today`로 보내고 **응답을 기다린 뒤** `saved`를 바꾸고 응답의 `reask`를 지금 단계 뒤에 끼우고 다음 단계로 간다. 낙관적 다음 화면은 없다. 기다리는 동안 단추와 뒤로 가기는 막는다.
+- **계산 줄.** 디바운스 없이 누를 때마다 부르고, 새 요청이 앞 요청을 취소하며(`AbortController`) 마지막 요청의 응답만 그린다. 저장이 보내는 중이면 끝난 뒤 그 version으로 보낸다. 실패하면 앞 화면 값을 둔다.
+- **검색.** 고르기의 `다른 할 일 찾기`는 `GET /v2/day-openings/today/pickable-tasks?query&size`다. FE는 검색 조건(`status=OPEN` 따위)을 정하지 않는다. 결과는 키로 숨긴다(할 일 id가 아니다). 그래서 목록의 일정에 붙은 할 일을 검색하면 그 할 일이 결과에 나올 수 있다.
+- **마무리.** `plan.finish.ready`가 거짓이면 보내지 않고 `resume`의 단계로 간다. 409 `ANSWER_MISSING`이면 다시 읽어 세우고 서버 문구를 거절 줄에 보인다. 연속 숫자 연출은 `streakBumped`를 따른다.
+- **오늘 화면.** 카드 모양·줄은 `card`, 자동 열기는 `autoOpen.eligible`, 완료 확인 시트의 대상은 `outcomeTargets`, 동의 카드는 `suggestions.consent.ask`다. 완료 확인 뒤에는 `GET /today`를 다시 읽는다.
+- **문구 셋.** 시작 숫자 이름 `쓸 수 있는 시간`, 막대 오른쪽 `쓸 수 있는 시간 {fmt}`, 넘침 머리 `쓸 수 있는 시간보다 많아요`. 다른 문구는 그대로다.
+- **규칙 사본은 mock에만.** `src/mocks/dayOpeningPlan.ts`가 BE 계약 예시 파일을 그대로 통과하는 규칙 사본이다. `src/mocks/` 밖의 `src/`에 규칙 함수 이름·옛 칸 이름이 없음은 A2 Task 10이 더하는 `tests/day-opening-no-rules.test.mjs`가 고정한다(이 문서를 쓸 때는 아직 없다).
+- **서비스 워커 캐시** `pinit-cache-v48` → `pinit-cache-v49`(`public/sw.js`, `public/sw/constants.js`).
+
+## 서버 값이 그리는 곳
+
+| 화면 | 서버 값 |
+|---|---|
+| 시작 화면 숫자 | `pickCatalog.length`, `plan.budget.capacityMinutes`(`쓸 수 있는 시간`), `streak.current` |
+| 고르기 목록·미리 고름·진행 어림 | `pickCatalog`(차례·종류·기본 분), `pickInitial`, `pickCatalog[].preselected` 수 |
+| 고르기 눌림 정리·한도 | 계산 응답 `plan.picked`, `plan.limits.full` |
+| 검색 | `GET /today/pickable-tasks`의 `entries`·`empty` |
+| 단계 목록 | `plan.items[].asks`, `plan.reask`, `plan.resume` + 고정 꼬리(동의·오늘 가능한가·첫 순서·마무리) |
+| 판 | `plan.panel`(줄·`firstTime`·`untimedFrom`·`deferred`), `plan.budget` |
+| 얼마나 | `plan.focus.chips`, `plan.focus.calibration` |
+| 언제 | `plan.focus.options`, `selected`, `canDefer` |
+| 오늘 가능한가 | `plan.budget`, `plan.items[].{minutes, deferred, deferrable, asks}` |
+| 마무리 | `plan.finish.ready`, `plan.resume`, 409 `ANSWER_MISSING`, `streakBumped` |
+| 오늘 화면 | `card`, `autoOpen.eligible`, `outcomeTargets`, `suggestions.consent.ask` |
+
+## A1 계약의 빈 곳과 판단
+
+빈 곳(계약은 바꾸지 않고 FE 판단으로 메운다):
+
+- G1. `DayOpeningPlanView`에 세션 중 고르기에 다시 들어설 때의 처음 선택이 없다(`pickInitial`은 `GET /today`에만) → 판단 9.
+- G2. 미룬 항목이 있는 초안에서 `picking: []`로 계산하면 남는 것이 미룬 항목뿐이라 400 `ALL_DEFERRED`가 난다 → 판단 8.
+- G3. 마무리 `taskVersions`에 어떤 항목의 version을 실을지 계약이 말하지 않는다 → 판단 15.
+- G4. 칩은 `BASE ∪ {요청의 지금 분}`이라 칩을 누른 계산 응답의 칩 목록은 들어설 때와 다르다(누르기 전 분의 칩이 사라진다) → 판단 5.
+- G5. 계산의 `expectedVersion`은 저장이 보내는 중이면 곧 낡는다(자기 저장과 409) → 판단 2.
+
+판단(왜):
+
+1. 계산은 디바운스 없이 최신만 반영한다. 설계 §10의 기본안이고, 화면이 늦게 따라오는 것보다 호출이 느는 것이 낫다(설계 §4 "20회 안팎").
+2. 계산은 저장 줄이 비었을 때만 보내고 그때의 version을 쓴다. 자기 저장 뒤의 `VERSION_CONFLICT`를 막는다(G5).
+3. 계산 응답은 `view`만 바꾸고 `saved`·흐름(`reask`)은 저장 응답만 바꾼다. 칩을 눌렀다 되돌리면 계산이 비운 뒤 항목 시작이 살아 있어야 하고, 다시 묻기는 "계속 = 저장" 때 적용되던 지금 동작과 같다.
+4. 저장의 `focus`는 지금 단계의 항목(방금 바꾼 항목)이고, 흐름에서 다음 단계가 그 항목의 얼마나·언제면 `step`에 그 단계를, 아니면 `null`을 싣는다. 항목 없는 단계(고르기·오늘 가능한가·첫 순서)는 `focus`를 싣지 않는다. 계약상 `focus`는 겹침 정규화의 기준이자 보기의 대상이라, 둘이 같은 항목일 때만 다음 화면 값을 함께 받는다.
+5. 얼마나 칩과 언제 보기는 단계에 들어설 때 받은 `focus`의 것으로 단계 동안 고정한다. 그 단계 안의 계산은 판·막대·보정만 바꾼다(G4).
+6. 얼마나·언제에 들어설 때 맞는 `focus`(같은 `key`와 `step`)가 없으면 계산을 부르고 그동안 칩·보기 자리에 `LABELS.options.loading`을 보인다. 실패하면 `LABELS.todayCard.failed`와 `LABELS.common.retry` 단추다. 새 문구를 만들지 않는다. 이어 하기, 돌아가기, 다른 항목의 다시 묻기, `SLOT_TAKEN` 복구가 이 길을 탄다.
+7. 얼마나 "확인"은 보내는 계산을 기다린 뒤 `view.focus.calibration`(같은 `key`)의 `offer`로 띠의 보정 칩을 만든다. 계산이 실패했으면 보정 칩 없이 띠를 띄운다. 보정 권함은 서버 판단이다.
+8. 고르기에서 고른 것이 하나도 없으면 계산하지 않는다(단추는 이미 꺼져 있다)(G2).
+9. 고르기에 들어설 때의 눌림은 `saved.items`에 항목이 있으면 그 가운데 미루지 않은 것의 키(초안 차례), 없으면 `today.pickInitial`이다(G1). 서버 `pickInitial`과 같은 정의를 서버가 준 플래그로 읽는다.
+10. 계산 실패: 400은 서버 `reason`을 거절 줄(`rejection`)에 보이고 화면 값은 둔다. 409 `VERSION_CONFLICT`·`DAY_FINISHED`·`DAY_CHANGED`는 저장과 같이 서버 문구 토스트 한 번 + 다시 읽기다. 응답을 잃은 것은 조용히 둔다(설계 §7).
+11. 앞으로·뒤로 갈 때 `saved.items`에서 미뤘거나 없는 항목의 단계는 건너뛴다. 옛 `applyDeferrals`가 지우던 단계를 이동이 건너뛴다(규칙이 아니라 서버 `deferred` 읽기).
+12. `reask`는 지금 단계 바로 뒤에 차례대로 끼우고, 같은 `(key, step)`이 지금보다 뒤에 이미 있으면 그 하나를 건너뛴다. `BUDGET`은 오늘 가능한가, `FIRST`는 첫 순서 단계다(계약 `ReaskView`).
+13. 마무리에 들어설 때 `saved.finish.ready`가 거짓이면 마무리를 보내지 않고 `saved.resume`의 단계로 간다. 409 `ANSWER_MISSING`이 오면 다시 읽어 세우고(`resume`) 서버 문구를 거절 줄에 보인다. 옛 `hasUntimedTask` 대신 서버 판단이다.
+14. `SLOT_TAKEN` 복구는 다시 읽은 `plan.items[].itemId`로 키를 찾아 그 항목의 언제로 간다. FE가 시작을 비우지 않는다. 칸이 찼으면 서버가 `selected`를 내지 않는다.
+15. 마무리 `taskVersions`는 `saved.items` 가운데 `kind`가 `NEW`·`MOVE`이고 미루지 않았고 `taskVersion`이 있는 것의 `{taskId, expectedVersion: taskVersion}`이다. 지금 마무리 계약의 요청 모양을 서버 값으로 채운다(G3).
+16. 완료 확인 시트는 결과를 남긴 뒤 `GET /today`를 다시 읽는다(전에는 기록을 손으로 고쳤다). `card`·`outcomeTargets`를 FE가 다시 셈하지 않는다.
+17. 시작 화면의 후보 수는 `pickCatalog.length`, 시간은 `plan.budget.capacityMinutes`다. 처음 여는 날 `pickCatalog`는 두 후보 묶음과 같은 수이고, 막대 설계가 시작 숫자를 쓸 수 있는 시간으로 정했다.
+18. 진행 어림의 `preselectedCount`는 `pickCatalog`의 `preselected` 수다. 서버 플래그를 센다.
+19. 판에서 밝히는 줄과 "N번째 할 일"은 지금 단계의 키와 같은 `panel.rows`의 줄이다(`focused`를 기다리지 않는다). 왜·끝은 `focus` 없이도 바로 맞는다.
+20. 첫 일 시작하기의 대상은 `saved.first`, 없으면 `saved.panel.rows[0]`이고, 할 일 항목의 일정은 다시 읽은 `opening.items`에서 `itemId`로 찾는다. 순서를 FE가 다시 정하지 않는다.
+21. 줄이기 단추는 `asks`에 `TIME`이 있고 켜지 않은 줄에만 보인다. 일정 줄을 가리던 판단을 서버 `asks`로 읽는다.
+22. 마지막 한 줄 잠금은 `view.items[].deferrable`이 거짓인 켜지 않은 줄이다. 빠른 두 탭으로 모두 켠 계산은 400(판단 10)으로 서버 문구를 보이고, 저장 띠의 계속도 서버가 거절한다.
+23. mock은 Task 10에서 `GET /today`의 `candidates`·`scheduleCandidates`·`freeIntervals`·`remainingMinutes`를 더는 싣지 않는다. FE와 ui-design 시험이 A3 뒤의 모양으로 돌아 A3의 전제를 보인다.
+24. mock의 `setRemainingMinutes(n)`은 계산 맥락의 시간창을 `[지금, 지금 + n분)`로, 막힌 구간을 비운 것으로 바꾼다. QA 장면이 쓰는 "넘치는 날"을 그대로 둔다(아래 "QA 장면에서 바꾼 것"의 넘치는 날 참조).
+25. `qa/day-opening-real`의 `GET /today` 키 대조는 옛 네 칸을 "있어도 없어도 되는 키"(`LEGACY_TODAY_KEYS`)로 둔다. A1~A3 사이와 A3 뒤 모두 통과해야 한다.
+
+## 계획과 다르게 정한 것
+
+계획 글과 다르게 컨트롤러가 정한 것이다. 문서는 코드에 맞춘다.
+
+- **R2(예시 수).** BE 계약 예시 파일은 예시가 여덟이다(`schedules-only-day`, `overflow`, `defer`, `reopened-day`, `when-options`, `calibration-chips`, `shrink-reask`, `all-deferred`). 계획은 일곱이라 했다. fixture는 바이트 사본이라 손으로 고치지 않으므로, mock 시험이 여덟 이름을 본다(`…여덟_예시다`).
+- **R10(다시 정하기 뒤).** `POST /today/reopen` 뒤 훅은 `GET /today`를 다시 읽어 그 계획에서 이어 간다(계획은 가지고 있던 계획에서 이어 간다고 했다). 서버가 다시 연 항목을 달력 값에 맞추고 응답은 `{version}`뿐이라, 옛 계획을 에코하면 서버가 맞춘 값을 덮는다.
+- **R11(오늘 가능한가 저장).** 오늘 가능한가의 저장은 마지막 계산이 무엇을 답했든 회원이 켠 줄을 늘 싣는다. 단추 모양과 띠 글은 마지막으로 성공한 서버 막대(`view.budget`)를 따른다. 알려진 결과: 마지막 계산이 실패했으면 띠가 `그대로 해 보기`인데 그 계속이 켠 줄을 저장할 수 있다.
+- **잃은 저장 뒤의 계산.** 응답을 잃고 다시 시도하지 않은 저장 뒤의 계산은 409를 받을 수 있고, 그러면 보통의 충돌 길(토스트 한 번 + 다시 읽기)을 탄다. 다시 시도를 기다리면 화면이 언제 올지 모르는 재시도까지 멈추기 때문이다.
+- **R3(Task 10의 검사 범위).** "FE 검색 조건 없음" 검사의 `['status','OPEN']`은 `src/features/day-opening/` 안만 본다. 작업·작업 맵 기능은 그 조건을 정당하게 쓴다.
+
+## mock이 흉내 내지 않는 것
+
+`src/mocks/dayOpeningPlan.ts`(규칙 사본)와 `src/mocks/dayOpening.ts`(경로)는 BE 계약 예시 여덟을 그대로 통과한다. 그 밖에서 실제 서버와 다른 것:
+
+- `picking`이 있는 검사는 요청 항목과 고른 것을 하나씩 따로 본다. 서버는 고르기를 적용한 뒤의 목록을 검사한다. 그래서 할 일과 그 할 일의 일정을 함께 고른 것을 mock은 잡지 못한다.
+- `otherScheduleOf`는 전체 목록에서 찾는다. 서버는 고르기 목록의 바탕에서 찾는다. 앞 8개 밖에서만 다르다.
+- 시간창의 시작은 5분 올림이고 일정 길이는 `plannedDuration ?? 30`이다. 막대 숫자가 실제 서버와 몇 분 다를 수 있다.
+- `calibrationFactor`는 늘 `mockCalibrationFactor(difficulty)`다.
+- 검색에 `query`가 없으면 `errors []`인 일반 400이다.
+- 마무리 기록의 답이 비어 있으면 409 `ANSWER_MISSING`으로 답한다(의도한 것). 빈 답으로 마치던 QA 흐름은 답을 채우거나 서버의 거절을 기대해야 한다.
+- `slotTakenOnce()`는 다음 마무리 한 번에 409 `SLOT_TAKEN`만 답하고 칸을 실제로 채우지 않는다. 그래서 다시 읽은 "언제"에서 mock은 저장된 시각을 `selected`로 다시 낸다(실제 서버는 칸이 찼으니 내지 않는다). 실제로 칸이 찬 경우는 실제 BE 하네스의 `real-slot-taken`이 본다.
+- `setRemainingMinutes(n)`은 시간창 자체를 줄이므로 "언제" 보기도 그 안에서만 나온다(판단 24). 실제 서버도 같다.
+
+## QA 장면에서 바꾼 것
+
+`qa/day-opening/local.mjs`(mock):
+
+- 문구: 넘침 머리 `오늘 남은 시간보다 많아요` → `쓸 수 있는 시간보다 많아요`(다섯 줄). `flow`의 그대로 해 보기 띠 글은 `오늘 남은 일정 다시 짜기`에서 지금 문구 `하루 계획의 "오늘 일정 자동 배치"로 조정할 수 있어요`로(이 장면은 기준 `e161fef`에서도 이 글로 실패했다).
+- 기다림: "계속"·"N개로 시작"은 저장 응답 뒤에 다음 단계가 오므로 `pressContinue`가 단계 표지(제목·질문 줄의 일·진행 값)가 바뀔 때까지 기다린다. 이어 하기의 칩, `SLOT_TAKEN` 뒤의 보기, 잠긴 마지막 줄은 계산 응답을 기다린다.
+- 응답 칸: `reopen-own-slot`은 `GET /today`의 `freeIntervals` 대신 화면 보기가 서버 `plan.focus.options`와 같은지 본다. `slot-taken`은 고른 보기·보기 목록·판의 시각이 서버가 낸 `focus.selected`·`options`와 다시 읽은 `plan.panel`과 같은지 본다. `done-typed`는 답 전 판의 분이 `–`(계약: 판 줄 `minutes`는 답 전이면 `null`)이고 칩마다 판이 그 분이 되는지 본다. `defer-many`는 미룸을 푼 저장 응답의 `reask`가 `[BUDGET]`인지 보고 다시 물은 오늘 가능한가를 지난다.
+- 서버 판단으로 옮긴 것: `conflict`·`midnight`는 답 확인의 계산이 먼저 409(`VERSION_CONFLICT`·`DAY_CHANGED`)를 받는 것을 본다(저장은 보내지 않는다). `save-lost`는 실패한 저장 뒤 그 단계에 머물고 다시 시도가 저장된 뒤 다음 단계로 가는 것을 본다.
+- 넘치는 날(`flow`·`budget`·`shrink-twice`·`defer-many`): 서버는 "언제" 보기를 쓸 수 있는 시간창 안에서만 낸다. 그래서 시간창을 처음부터 좁히면 큰 할 일의 "언제"에 보기가 없어(`오늘은 들어갈 칸이 없어요`) 오늘 가능한가까지 가지 못한다. 장면은 "언제"를 고른 뒤 하루가 짧아진 날을 본다: `tightDay(page, n)`을 건 장면은 "언제"의 "계속" 직전에만 `setRemainingMinutes(n)`을 걸고 다른 문제에 들어서면 푼다.
+- 환경 허용: 계산·검색의 취소(AbortError)를 앱의 `httpClient`가 `Network Error`로 남기는 것은 모든 장면에서 기대한 것으로 센다(실제 BE 하네스의 `ENVIRONMENT`와 같은 이유).
+
+`qa/day-opening-real/local.mjs`(실제 BE): `KEYS.today`에 새 칸, `KEYS.plan`·`planItem`·`panel`·`panelRow`·`budget`·`focus`·`planResponse`·`pickEntry`·`pickable`·`card`·`cardRow`·`outcomeTarget`·`answerMissing`·`answerMissingItem`, `finish`에 `streakBumped`, 동의에 `ask`. 옛 네 칸은 `LEGACY_TODAY_KEYS`(판단 25). `seed`의 후보 단언은 `pickCatalog`로, 검색은 `pickable-tasks`로, "언제" 보기 대조는 계산·저장 응답의 `options`로, 막대 숫자는 `budget`으로 바꿨다. 첫 저장 뒤 하네스가 직접 부른 마무리로 409 `ANSWER_MISSING`을 본다. `failNext = 'lost'`는 저장(`PUT /today`)에만 건다. 자세한 장면은 [qa/day-opening-real/README.md](../qa/day-opening-real/README.md).
+
+## BE A1 의존과 병합 조건
+
+- **A1이 운영에 나간 뒤에 병합한다.** FE에 A1 없는 서버를 위한 분기를 두지 않는다. A1 전 서버에 이 FE가 붙으면 `plan`·`card`가 없어 흐름과 오늘 카드가 깨진다. 병합 조건은 ADR-0041의 A1·운영(A4 전 단계) 체크와 A1 evidence의 운영 확인 기록이다. FE `master` 병합은 Vercel 배포로 이어진다.
+- A1(`pinit-monolith` PR #275, `main` `5436224d`)은 2026-12-02 11:15Z에 운영에 나갔다(컨트롤러 기록). 이 문서는 그 기록을 옮겼을 뿐이고 운영 서버를 직접 확인하지 않았다.
+- 계약 예시 fixture `tests/fixtures/day-opening/plan-examples.json`은 BE `5436224d`(`pinit-monolith` `origin/main`, A1 병합)의 `docs/day-opening/contract/plan-examples.json`을 바이트 그대로 옮겼다(형식 `pinit.day-opening.plan-examples/1`).
+- 실제 BE 하네스도 같은 BE `5436224d`의 `:modules:task:replanBrowserFixture`에 붙여 돌렸다(소스를 바꾸지 않았다).
+
+## 확인한 것
+
+모두 이 브랜치(Task 9 작업 트리)에서 2026-12-02에 돌렸다.
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| 전체 시험 | `set -o pipefail; node --test --test-concurrency=1 2>&1 \| grep -E "^# (tests\|pass\|fail)\|^not ok"` | `# tests 1309`, `# pass 1309`, `# fail 0` |
+| lint | `npm run lint` | 오류 0 |
+| build | `npm run build`(기본 설정, 마지막 빌드) | 통과 |
+| 캐시 이름 | `node --test tests/service-worker-cache-version.test.mjs` | `# pass 1`, `# fail 0`(`v49`, 두 파일 같음). FE `master` `e161fef`는 `v48`(`git show e161fef:public/sw.js`) |
+| mock QA desktop(1280x860) | `QA_ORIGIN=… QA_VIEWPORT=desktop QA_SCENE=<장면> node qa/day-opening/local.mjs`를 장면 34개마다 | 32개 통과(통과 장면의 `ok` 58줄), 실패 2: `plan`, `defer-many` |
+| mock QA tablet(768x1024) | 같은 명령, `QA_VIEWPORT=tablet` | 32개 통과(`ok` 58줄), 실패 2: `plan`, `defer-many` |
+| mock QA mobile(390x800) | 같은 명령, `QA_VIEWPORT=mobile` | 32개 통과(`ok` 59줄), 실패 2: `plan`, `defer-many` |
+| 실제 BE desktop | `REAL_VIEWPORT=desktop node qa/day-opening-real/local.mjs`(새 fixture) | `day-opening real QA: 모든 단계 통과`, `ok` 29줄, `fallbacks`·`escaped` 빈 목록 |
+| 실제 BE tablet | `REAL_VIEWPORT=tablet …`(새 fixture) | 같다, `ok` 29줄 |
+| 실제 BE mobile | `REAL_VIEWPORT=mobile …`(새 fixture) | 같다, `ok` 29줄 |
+
+- mock QA는 하네스가 첫 실패에서 멈추므로 장면마다 따로 돌렸다(`QA_SCENE`). 개발 서버는 `VITE_USE_MOCK_API=true npx vite --port 5199`로 한 번 띄웠다. desktop의 `flow`는 첫 돌림에서 판 줄 수를 고르기 계산 응답 전에 세어 실패했고, 그 기다림을 고친 뒤 `flow`만 다시 돌려 통과했다(`ok` 14줄).
+- `plan`은 이 브랜치와 상관없는 기존 실패다. 하루 계획 화면의 `?taskIds=&minutes=` 처리는 하루 배치 A2(`e161fef`에 병합)에서 없어졌는데 장면이 남아 있다. 기준 `e161fef`를 따로 띄워 같은 장면이 같은 곳(`하루 열기에서 고른 3개만 …` 글 기다림)에서 실패하는 것을 봤다. 기준에서 desktop 34장면을 돌리면 실패는 `flow`(바뀐 띠 글)와 `plan` 둘이다.
+- `defer-many`의 실패는 아래 "확인하지 않은 것"의 첫 줄(화면 결함, 고치지 않음)이다. 장면은 맞는 동작을 기대한 채 두었다.
+- 실제 BE: `pinit-monolith` `5436224d`의 `LC_ALL=C.UTF-8 LANG=C.UTF-8 ./gradlew --no-daemon :modules:task:replanBrowserFixture --max-workers=2 --console=plain`(이 환경에는 Gradle 캐시가 없어 `--offline` 없이, 첫 받기는 Maven Central 429로 한 번 실패한 뒤 다시 돌려 받았다). FE는 README대로 로컬 서버 주소를 박아 빌드했고, 끝난 뒤 기본 설정으로 다시 빌드했다. `pinit-monolith`의 추적 파일은 바꾸지 않았다.
+- 실제 BE tablet·mobile은 `real-pick`의 오늘 일정 묶음을 차례 없이(집합으로) 견주던 하네스로 돌렸다. 그 단언을 서버 차례 그대로로 조인 뒤에는 desktop만 새 fixture로 다시 돌려 통과했다(`ok` 29줄).
+- 계약 예시: `tests/day-opening-plan-examples.test.mjs`(전체 시험 안)가 mock 규칙 사본이 BE 예시 여덟을 그대로 내는 것을 본다.
+
+## 확인하지 않은 것 / 미실행
+
+- **오늘 가능한가로 돌아오거나 다시 물을 때의 단추(화면 결함, 고치지 않음).** `PUT /today` 응답의 `budget.deferChanged`는 서버가 **저장 전** 초안과 견준 값이다(BE `DayOpeningService` 저장이 `DayOpeningPlanner.evaluate(…, world.savedDraft(), …)`를 부른다). 화면은 저장 응답을 `saved`로 두고 다음 단계에 그대로 그리므로, (1) 둘을 미룬 뒤 첫 순서에서 ←로 오늘 가능한가에 돌아오면 바뀐 것이 없는데 단추가 `계속`이 아니라 `2개 내일로 미루기`다, (2) 미룸을 둘 다 풀고 저장하면 서버가 `reask: [BUDGET]`으로 오늘 가능한가를 다시 묻는데, 넘치는 그 막대의 단추가 `그대로 해 보기`가 아니라 `확인`이고 누르면 같은 내용을 한 번 더 저장한다. mock과 실제 BE가 같다(mock 장면 `defer-many`가 세 폭에서 이것으로 실패한다). 기준 `e161fef`에서는 (1)이 `계속`이었다. 고치는 길(정하지 않았다): 오늘 가능한가에 들어설 때 편집 없는 계산을 불러 저장된 초안과 견준 막대를 받는 것, 또는 BE 계약에서 저장 응답의 `deferChanged` 뜻을 정하는 것. 계획·판단이 정하지 않은 동작이라 이 작업에서 바꾸지 않았다.
+- 운영 서버(A1 운영 반영은 컨트롤러 기록을 옮겼을 뿐이다), 운영 배포, 운영 MySQL.
+- mock `plan` 장면(하루 계획의 옛 `?taskIds=` 처리, 기존 실패).
+- 실제 BE의 넘치는 날(여러 줄 미루기·다시 넣기·줄이기의 다시 묻기, 마지막 줄 잠금), `TASK_CHANGED`·`NOT_SCHEDULABLE`, `MOVE`, 자정(`DAY_CHANGED` 화면), AI 동의·AI 선택지, `MEMBER_WITHDRAWN`: fixture가 보여 줄 수 없어 mock 장면으로만 봤다.
+- 실제 BE에서 화면이 마무리 409 `ANSWER_MISSING`을 받는 길: 하네스는 서버가 그 409와 본문을 내는 것만 직접 불러 봤다. 화면이 그 응답으로 다시 읽어 이어 하는 것은 단위 시험과 mock으로만 봤다.
+- 계산과 저장이 겹치는 빠르기(판단 2, 응답 잃은 뒤의 계산 409): 단위 시험으로만 봤다.
+- `pinit-ui-design`과의 바이트 같음: Task 11이 한다(이 문서를 쓸 때 맞추지 않았다).
+- `day-opening.md`의 옛 "확인하지 않았다" 목록(실제 한글 입력기, 실제 폰, 앱 안, Firefox·Safari 등)은 A2에서도 그대로다.
+
+## pinit-docs 갱신 필요
+
+이 브랜치는 pinit-docs와 BE를 바꾸지 않는다. 병합할 때 다음이 필요하다.
+
+- pinit-docs 하루 열기 프로젝트 문서: A2 상태(FE가 서버 규칙을 그린다, 캐시 `v49`, 병합 = 배포, A1 운영 뒤 병합)와 이 문서의 링크.
+- pinit-docs 설계 지도: 하루 열기 규칙의 소유가 FE에서 BE로 옮겨졌다(FE에는 단계 이동·화면 상태·형식·저장 줄·계산 줄만 남고 규칙 사본은 FE mock에만 있다).
+- BE 계약 문서(`pinit-monolith` `docs/day-opening/server-rules-contract.md`)의 예시 파일 절은 mock을 `src/mocks/dayOpening.ts`라 적는다. 규칙 사본은 이제 `src/mocks/dayOpeningPlan.ts`다.
+- BE 계약 문서에 `PUT /today` 응답의 `budget.deferChanged`가 저장 전 초안과 견준 값이라는 것(아래 확인하지 않은 것의 첫 줄)을 적거나, 그 뜻을 정하는 결정이 필요하다.

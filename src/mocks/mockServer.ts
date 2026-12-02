@@ -98,7 +98,8 @@ export const setupMockServer = () => {
       /**
        * 하루 열기. `setNow(ms)`, `setSuggestionSource('AI' | 'HISTORY' | 'NONE' | null)`, `setSuggestionDelay(ms)`,
        * `setAvailable(on)`, `setConsented(on)`, `setRemainingMinutes(n | null)`(옛 남은 시간과 계산의 시간창 `[지금, 지금 + n분)`,
-       * 막힌 구간 없음), `failNextSave('lost' | 'server' | null)`, `remoteSave()`(다른 화면이 저장한 것처럼), `resetToday()`.
+       * 막힌 구간 없음. "언제" 보기도 이 창 안에서만 나온다), `failNextSave('lost' | 'server' | null)`, `remoteSave()`(다른 화면이
+       * 저장한 것처럼), `slotTakenOnce()`(다음 마무리 한 번을 409 SLOT_TAKEN으로, 칸은 채우지 않는다), `setWithdrawn(on)`, `resetToday()`.
        * 계산(`POST /today/evaluate`)·검색(`GET /today/pickable-tasks`)·`plan`은 `dayOpeningPlan.ts`의 규칙 사본이 서버처럼 답한다.
        */
       dayOpening: mockDayOpeningControls,
