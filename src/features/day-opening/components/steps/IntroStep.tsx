@@ -19,7 +19,7 @@ const IntroStep = ({ date, candidateCount, capacityMinutes, streak }: IntroStepP
     </p>
     <dl className="day-opening__stats">
       <div>
-        <dt>{LABELS.intro.candidates}</dt>
+        <dt>{LABELS.intro.pickable}</dt>
         <dd>{candidateCount}</dd>
       </div>
       <div>

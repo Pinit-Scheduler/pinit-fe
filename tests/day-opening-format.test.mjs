@@ -86,7 +86,6 @@ test('인자가 있는 문구', () => {
   assert.equal(labels.CONFETTI_MS, 2400)
   assert.equal(labels.CONFETTI_PIECES, 110)
   assert.equal(labels.SUGGESTION_TIMEOUT_MS, 8000)
-  assert.deepEqual(plain(labels.TIME_CHIPS), [30, 45, 60, 90, 120, 150])
 })
 
 test('동의 안내는 아는 버전만', () => {

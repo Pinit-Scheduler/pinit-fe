@@ -15,7 +15,7 @@
 - **마무리.** `plan.finish.ready`가 거짓이면 보내지 않고 `resume`의 단계로 간다. 409 `ANSWER_MISSING`이면 다시 읽어 세우고 서버 문구를 거절 줄에 보인다. 연속 숫자 연출은 `streakBumped`를 따른다.
 - **오늘 화면.** 카드 모양·줄은 `card`, 자동 열기는 `autoOpen.eligible`, 완료 확인 시트의 대상은 `outcomeTargets`, 동의 카드는 `suggestions.consent.ask`다. 완료 확인 뒤에는 `GET /today`를 다시 읽는다.
 - **문구 셋.** 시작 숫자 이름 `쓸 수 있는 시간`, 막대 오른쪽 `쓸 수 있는 시간 {fmt}`, 넘침 머리 `쓸 수 있는 시간보다 많아요`. 다른 문구는 그대로다.
-- **규칙 사본은 mock에만.** `src/mocks/dayOpeningPlan.ts`가 BE 계약 예시 파일을 그대로 통과하는 규칙 사본이다. `src/mocks/` 밖의 `src/`에 규칙 함수 이름·옛 칸 이름이 없음은 A2 Task 10이 더하는 `tests/day-opening-no-rules.test.mjs`가 고정한다(이 문서를 쓸 때는 아직 없다).
+- **규칙 사본은 mock에만.** `src/mocks/dayOpeningPlan.ts`가 BE 계약 예시 파일을 그대로 통과하는 규칙 사본이다. `src/mocks/` 밖의 `src/`에 규칙 함수 이름·옛 칸 이름이 없음은 `tests/day-opening-no-rules.test.mjs`가 고정한다(규칙 이름 목록, 옛 R1 칸·FE 검색 조건·mock 규칙 사본 참조, 지운 파일).
 - **서비스 워커 캐시** `pinit-cache-v48` → `pinit-cache-v49`(`public/sw.js`, `public/sw/constants.js`).
 
 ## 서버 값이 그리는 곳
@@ -68,7 +68,7 @@
 20. 첫 일 시작하기의 대상은 `saved.first`, 없으면 `saved.panel.rows[0]`이고, 할 일 항목의 일정은 다시 읽은 `opening.items`에서 `itemId`로 찾는다. 순서를 FE가 다시 정하지 않는다.
 21. 줄이기 단추는 `asks`에 `TIME`이 있고 켜지 않은 줄에만 보인다. 일정 줄을 가리던 판단을 서버 `asks`로 읽는다.
 22. 마지막 한 줄 잠금은 `view.items[].deferrable`이 거짓인 켜지 않은 줄이다. 빠른 두 탭으로 모두 켠 계산은 400(판단 10)으로 서버 문구를 보이고, 저장 띠의 계속도 서버가 거절한다.
-23. mock은 Task 10에서 `GET /today`의 `candidates`·`scheduleCandidates`·`freeIntervals`·`remainingMinutes`를 더는 싣지 않는다. FE와 ui-design 시험이 A3 뒤의 모양으로 돌아 A3의 전제를 보인다.
+23. mock은 `GET /today`의 `candidates`·`scheduleCandidates`·`freeIntervals`·`remainingMinutes`를 더는 싣지 않는다(FE의 옛 타입 `CandidateView`·`ScheduleCandidateView`·`FreeInterval`과 옛 저장 줄 `SaveRequest`·`toSaveRequest`도 지웠다). FE와 ui-design 시험이 A3 뒤의 모양으로 돌아 A3의 전제를 보인다.
 24. mock의 `setRemainingMinutes(n)`은 계산 맥락의 시간창을 `[지금, 지금 + n분)`로, 막힌 구간을 비운 것으로 바꾼다. QA 장면이 쓰는 "넘치는 날"을 그대로 둔다(아래 "QA 장면에서 바꾼 것"의 넘치는 날 참조).
 25. `qa/day-opening-real`의 `GET /today` 키 대조는 옛 네 칸을 "있어도 없어도 되는 키"(`LEGACY_TODAY_KEYS`)로 둔다. A1~A3 사이와 A3 뒤 모두 통과해야 한다.
 
@@ -118,13 +118,14 @@
 
 ## 확인한 것
 
-모두 이 브랜치(Task 9 작업 트리)에서 2026-12-02에 돌렸다.
+모두 이 브랜치에서 2026-12-02에 돌렸다(Task 10 뒤).
 
 | 확인 | 명령 | 결과 |
 |---|---|---|
-| 전체 시험 | `set -o pipefail; node --test --test-concurrency=1 2>&1 \| tail -n 8` | `# tests 1313`, `# pass 1313`, `# fail 0`(R12 시험 넷 포함) |
+| 전체 시험 | `set -o pipefail; node --test --test-concurrency=1 2>&1 \| tail -n 8` | `# tests 1313`, `# pass 1313`, `# fail 0`(R12 시험 넷과 `day-opening-no-rules` 셋 포함, 지운 `toSaveRequest` 시험 셋 뺌) |
 | lint | `npm run lint` | 오류 0 |
 | build | `npm run build`(기본 설정, 마지막 빌드) | 통과 |
+| mock QA desktop(Task 10 뒤) | `QA_SCENE=flow`·`budget`·`commitments`, `QA_VIEWPORT=desktop`, `node qa/day-opening/local.mjs` | 셋 모두 `day-opening QA: 모든 단계 통과`(`GET /today`가 옛 네 칸을 싣지 않는 mock) |
 | 캐시 이름 | `node --test tests/service-worker-cache-version.test.mjs` | `# pass 1`, `# fail 0`(`v49`, 두 파일 같음). FE `master` `e161fef`는 `v48`(`git show e161fef:public/sw.js`) |
 | mock QA desktop(1280x860) | `QA_ORIGIN=… QA_VIEWPORT=desktop QA_SCENE=<장면> node qa/day-opening/local.mjs`를 장면 34개마다(R12 뒤) | 33개 통과(통과 장면의 `ok` 60줄), 실패 1: `plan`(기존) |
 | mock QA tablet(768x1024) | 같은 명령, `QA_VIEWPORT=tablet`(R12 뒤) | 33개 통과(`ok` 60줄), 실패 1: `plan`(기존) |

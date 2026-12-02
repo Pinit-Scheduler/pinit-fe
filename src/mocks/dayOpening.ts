@@ -457,13 +457,6 @@ const freeSpansOf = (actor: number, today: string, zoneId: string, now: number, 
   return free
 }
 
-/** 오늘 남은 분: 빈 구간 길이의 합을 5분 단위로 내린다(D1 `RemainingTime`). */
-const remainingMinutesOf = (free: Span[]) => {
-  if (remainingOverride !== null) return remainingOverride
-  const minutes = Math.floor(free.reduce((sum, span) => sum + (span.end - span.start), 0) / 60000)
-  return minutes - (minutes % MINUTE_STEP)
-}
-
 const usedKey = (actor: number, date: string) => `${actor}|${date}`
 
 /** 할 일 없는 일정 후보: 시작 순, 8개까지. */
@@ -733,8 +726,6 @@ const readToday = (actor: number, zoneId: string) => {
   const opening = openingOn(actor, today)
   const yesterday = openingOn(actor, shiftDate(today, -1))
   const scheduleCandidates = scheduleCandidatesOf(actor, today, zoneId)
-  const preselection = preselectionOf(ranked, scheduleCandidates.length)
-  const free = freeSpansOf(actor, today, zoneId, now)
   const view = opening ? openingView(actor, opening) : null
   const context = contextFor(actor, zoneId, now)
   const plan = savedPlanFor(context)
@@ -746,29 +737,6 @@ const readToday = (actor: number, zoneId: string) => {
     date: today,
     zoneId,
     opening: view,
-    candidates: ranked.map(({ task, deadline, kind, schedule }) => ({
-      taskId: task.id,
-      title: task.title,
-      deadlineDate: deadline,
-      importance: task.importance,
-      defaultMinutes: kind === 'NEW' || !schedule ? defaultMinutesOf(actor, task) : roundedMinutesOf(schedule),
-      preselected: preselection.taskIds.has(task.id),
-      calibrationFactor: mockCalibrationFactor(task.difficulty),
-      kind,
-      scheduleId: kind === 'NEW' || !schedule ? null : schedule.id,
-      scheduleStart: kind === 'NEW' || !schedule ? null : instantText(scheduleStartOf(schedule)),
-      taskVersion: placementOf('task', task.id).version,
-    })),
-    scheduleCandidates: scheduleCandidates.map((schedule, index) => ({
-      scheduleId: schedule.id,
-      title: schedule.title,
-      start: instantText(scheduleStartOf(schedule)),
-      plannedMinutes: roundedMinutesOf(schedule),
-      state: schedule.state === 'COMPLETED' ? 'NOT_STARTED' : schedule.state,
-      preselected: index < preselection.schedules,
-    })),
-    freeIntervals: free.map((span) => ({ start: instantText(span.start), end: instantText(span.end) })),
-    remainingMinutes: remainingMinutesOf(free),
     streak: streakOf(actor, today),
     warmup: warmupFor(facts, today),
     yesterdayPending: yesterday

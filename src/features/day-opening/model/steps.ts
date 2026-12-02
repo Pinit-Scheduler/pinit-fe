@@ -83,7 +83,7 @@ export const stepOf = (key: string | null, step: PlanStep): Step => {
 const sameStep = (a: Step, b: Step): boolean => a.kind === b.kind && (!hasKey(a) || (hasKey(b) && a.key === b.key))
 
 /** 고르기 뒤 꼬리: [동의] + 미루지 않은 항목의 `asks` + 오늘 가능한가·첫 순서·마무리. */
-const tailFor = (plan: PlanItems, askConsent: boolean): Step[] => {
+const stepsAfterPick = (plan: PlanItems, askConsent: boolean): Step[] => {
   const steps: Step[] = askConsent ? [{ kind: 'consent' }] : []
   for (const item of plan.items) {
     if (!item.deferred) steps.push(...item.asks.map((ask) => stepOf(item.key, ask)))
@@ -98,7 +98,7 @@ export const afterPick = (flow: Flow, plan: PlanItems, ctx: FlowContext): Flow =
   const head = flow.steps.slice(0, pickAt + 1)
   return withProgress({
     ...flow,
-    steps: [...head, ...tailFor(plan, ctx.askConsent)],
+    steps: [...head, ...stepsAfterPick(plan, ctx.askConsent)],
     at: pickAt + 1,
     picked: true,
   })

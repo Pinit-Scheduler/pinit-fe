@@ -301,7 +301,7 @@ const IntroStep = load('components/steps/IntroStep.tsx', { '../../model/format':
 
 test('시작_화면은_고르기_목록_수와_쓸_수_있는_시간을_보인다', () => {
   const out = html(IntroStep, { date: '2026-11-28', candidateCount: 7, capacityMinutes: 370, streak: 3 })
-  assert.ok(out.includes(`<dt>${labels.LABELS.intro.candidates}</dt><dd>7</dd>`))
+  assert.ok(out.includes(`<dt>${labels.LABELS.intro.pickable}</dt><dd>7</dd>`))
   assert.ok(out.includes('<dt>쓸 수 있는 시간</dt><dd>6시간 10분</dd>'))
   assert.ok(out.includes('<dd>3일</dd>'))
 })

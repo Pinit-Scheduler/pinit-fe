@@ -9,7 +9,6 @@ import { formatFactor, formatMinutes } from './format'
 export const DAY_OPENING_DISCLOSURE_VERSION = '2'
 export const CONFETTI_MS = 2400
 export const CONFETTI_PIECES = 110
-export const TIME_CHIPS = [30, 45, 60, 90, 120, 150] as const
 export const SUGGESTION_TIMEOUT_MS = 8000
 
 export const LABELS = {
@@ -24,7 +23,7 @@ export const LABELS = {
     title: '오늘 하루를 열어 볼까요?',
     lead: '문제 몇 개로 오늘 할 일을 정리해요.',
     leadTime: '3분이면 끝나요.',
-    candidates: '오늘 후보',
+    pickable: '오늘 후보',
     remaining: '쓸 수 있는 시간',
     streak: '연속',
     cta: '시작하기',

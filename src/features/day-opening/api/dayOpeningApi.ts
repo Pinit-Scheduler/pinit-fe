@@ -10,7 +10,6 @@ export type OutcomeVia = 'COMPLETION' | 'TODAY_SHARE' | 'NEXT_MORNING'
 export type AnswerSource = 'AI' | 'HISTORY' | 'TYPED'
 export type SuggestionSource = 'AI' | 'HISTORY' | 'NONE'
 export type TaskState = 'ACTIVE' | 'TRASHED' | 'NOT_ASSIGNED' | 'GONE'
-export type CandidateKind = 'NEW' | 'MOVE' | 'TODAY_SCHEDULE'
 export type ScheduleState = 'NOT_STARTED' | 'IN_PROGRESS' | 'SUSPENDED' | 'COMPLETED' | 'GONE'
 export type ScheduleOrigin = 'EXISTING' | 'CREATED' | 'MOVED'
 
@@ -168,32 +167,6 @@ export type DayOpeningView = {
   items: DayOpeningItemView[]
 }
 
-export type CandidateView = {
-  taskId: number
-  title: string
-  deadlineDate: string | null
-  importance: number
-  defaultMinutes: number
-  preselected: boolean
-  calibrationFactor: number | null
-  kind: CandidateKind
-  scheduleId: number | null
-  scheduleStart: string | null
-  taskVersion: number
-}
-
-/** 할 일 없는 일정 후보. */
-export type ScheduleCandidateView = {
-  scheduleId: number
-  title: string
-  start: string
-  plannedMinutes: number
-  state: 'NOT_STARTED' | 'IN_PROGRESS' | 'SUSPENDED'
-  preselected: boolean
-}
-
-export type FreeInterval = { start: string; end: string }
-
 export type WarmupQuestion = {
   kind: 'NEAREST_DEADLINE_DDAY' | 'SCHEDULED_TODAY' | 'DUE_THIS_WEEK_COUNT' | string
   prompt: string
@@ -214,10 +187,6 @@ export type DayOpeningToday = {
   date: string
   zoneId: string
   opening: DayOpeningView | null
-  candidates: CandidateView[]
-  scheduleCandidates: ScheduleCandidateView[]
-  freeIntervals: FreeInterval[]
-  remainingMinutes: number
   streak: Streak
   warmup: WarmupQuestion | null
   yesterdayPending: DayOpeningItemView[]
@@ -228,25 +197,6 @@ export type DayOpeningToday = {
   autoOpen: { eligible: boolean }
   card: { state: 'START' | 'RESUME' | 'DONE'; rows: CardRowView[] }
   outcomeTargets: OutcomeTargetView[]
-}
-
-/** 할 일 항목(`taskId`)이거나 일정 항목(`scheduleId`)이다. 둘을 함께 싣지 않는다. */
-export type SaveItem = {
-  taskId?: number
-  scheduleId?: number
-  impact: string | null
-  impactSource: AnswerSource | null
-  doneCondition: string | null
-  doneConditionSource: AnswerSource | null
-  plannedMinutes?: number | null
-  plannedStart?: string | null
-  deferred: boolean
-}
-
-/** R2 `PUT /v2/day-openings/today`. 처음 저장의 `expectedVersion`은 0이다. */
-export type SaveRequest = { date: string; expectedVersion: number; items: SaveItem[]
-  firstTaskId: number | null
-  firstScheduleId: number | null
 }
 
 export type FocusRequest = Ref & { step: 'TIME' | 'WHEN' | null }
@@ -336,8 +286,7 @@ const SAVE_FAILED = LABELS.common.saveFailedMessage
 
 export const fetchDayOpeningToday = (signal?: AbortSignal) => httpClient<DayOpeningToday>(url('/today'), { signal })
 
-/** 옛 저장 줄(`SaveRequest`)은 Task 10까지 같은 함수로 보낸다. 응답의 `plan`은 옛 줄이 읽지 않는다. */
-export const saveDayOpening = (request: PlanRequest | SaveRequest) =>
+export const saveDayOpening = (request: PlanRequest) =>
   httpClient<PlanResponse>(url('/today'), { method: 'PUT', json: request })
 
 /** 계산(읽기 전용). 저장과 같은 본문을 보내고 version을 올리지 않는다. */
@@ -380,50 +329,6 @@ export const saveDayOpeningConsent = (disclosureVersion: string) =>
     method: 'PUT',
     json: { disclosureVersion },
   })
-
-const keyId = (key: string | null, prefix: 't' | 's'): number | null => {
-  if (!key?.startsWith(`${prefix}:`)) return null
-  const id = Number(key.slice(2))
-  return Number.isInteger(id) ? id : null
-}
-
-/** 옛 저장 요청의 초안: 항목은 할 일 `taskId` 또는 일정 `scheduleId` 하나를 가리키고, 첫 일은 항목 키(`t:`·`s:`)다. */
-type SaveDraftSource = {
-  items: (Pick<SaveItem, 'impact' | 'impactSource' | 'doneCondition' | 'doneConditionSource' | 'deferred'> & {
-    taskId: number | null
-    scheduleId: number | null
-    plannedMinutes: number | null
-    plannedStart: string | null
-  })[]
-  firstKey: string | null
-}
-
-/**
- * 초안을 저장 요청으로. 항목은 목록 차례로, 서버가 받는 칸만 싣는다(제목·기본값은 싣지 않는다).
- * 일정 항목은 `scheduleId`와 글만, 할 일 항목은 `taskId`와 분·시각을 싣는다. 첫 일은 `firstKey`에서 나눈다.
- */
-export const toSaveRequest = (draft: SaveDraftSource, date: string, expectedVersion: number): SaveRequest => ({
-  date,
-  expectedVersion,
-  items: draft.items.map((item): SaveItem => {
-    const answers = {
-      impact: item.impact,
-      impactSource: item.impactSource,
-      doneCondition: item.doneCondition,
-      doneConditionSource: item.doneConditionSource,
-    }
-    if (item.scheduleId !== null) return { scheduleId: item.scheduleId, ...answers, deferred: item.deferred }
-    return {
-      taskId: item.taskId as number,
-      ...answers,
-      plannedMinutes: item.plannedMinutes,
-      plannedStart: item.plannedStart,
-      deferred: item.deferred,
-    }
-  }),
-  firstTaskId: keyId(draft.firstKey, 't'),
-  firstScheduleId: keyId(draft.firstKey, 's'),
-})
 
 /**
  * 에코 규칙: SCHEDULE은 `{scheduleId}`만, 아니면 `{taskId}`만 참조로 싣는다. 답 넷·plannedMinutes·plannedStart·deferred는 그대로,
