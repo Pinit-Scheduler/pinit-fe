@@ -1681,3 +1681,139 @@ test('계산_응답을_잃어도_계속은_켠_줄을_보낸다', async () => {
   flow = await hook.saved(planOf([{ ...items[0], deferred: true }, items[1], items[2]], { reask: [{ key: 't:2', step: 'WHEN' }] }))
   assert.deepEqual(plain(flow.step), { kind: 'when', key: 't:2' }, '응답대로 간다')
 })
+
+// ── 저장과 계산이 겹칠 때, 다시 읽기의 실패, 돌아간 뒤의 다시 시도 ─────────────
+
+test('보내는_중인_계산은_계속의_저장이_버려_자기_저장의_충돌로_다시_읽지_않는다', async () => {
+  const conflict = '다른 화면에서 하루 열기를 바꿨어요. 최신 내용으로 다시 불러올게요.'
+  const answered = blankView('t:1', { itemId: 10, impact: '왜', impactSource: 'TYPED', missing: ['DONE', 'TIME', 'WHEN'] })
+  // 왜의 확인이 보낸 계산이 남은 채 띠의 계속을 누른다.
+  const hook = setup(blankTwo())
+  let flow = await hook.start()
+  flow.choose.choice({ text: '왜', source: 'TYPED' })
+  hook.render().cta.run()
+  await settle()
+  const inFlight = hook.evaluates.at(-1)
+  assert.ok(inFlight && !inFlight.done)
+  hook.render().cta.run()
+  assert.equal(hook.puts.length, 1)
+  const reads = hook.reads.length
+  await hook.reply(inFlight, apiError(conflict, 409, { code: 'VERSION_CONFLICT', message: conflict, latestVersion: 2 }))
+  await settle()
+  assert.deepEqual(hook.toasts, [], '자기 저장 때문에 난 충돌은 알리지 않는다')
+  assert.equal(hook.reads.length, reads, '다시 읽지 않는다')
+  flow = await hook.saved(planOf([answered, blankView('t:2', { itemId: 11 })]))
+  assert.deepEqual(plain(flow.step), { kind: 'done', key: 't:1' }, '저장 응답으로 다음 단계로 간다')
+
+  // 고르기 카드를 누르고 바로 계속.
+  const picking = setup(newDay())
+  flow = await toPick(picking)
+  flow.choose.pick('t:2')
+  await settle()
+  const card = picking.evaluates.at(-1)
+  picking.render().cta.run()
+  await picking.reply(card, apiError(conflict, 409, { code: 'VERSION_CONFLICT', message: conflict, latestVersion: 1 }))
+  await settle()
+  assert.deepEqual(picking.toasts, [])
+  flow = await picking.saved(planOf([blankView('t:1', { itemId: 10 }), blankView('t:2', { itemId: 11 })]))
+  assert.deepEqual(plain(flow.step), { kind: 'why', key: 't:1' })
+})
+
+/** 이 시험 동안 난 처리되지 않은 거절을 모은다. */
+const watchUnhandled = () => {
+  const seen = []
+  const listener = (reason) => seen.push(reason)
+  process.on('unhandledRejection', listener)
+  return { seen, stop: () => process.off('unhandledRejection', listener) }
+}
+const unsound = () => ({ ...today, opening: { ...opening, version: 5 }, plan: planOf([itemView('x:1')], { resume: { key: null, step: 'BUDGET' } }) })
+
+test('다시_읽은_계획을_그릴_수_없으면_알리고_처리되지_않은_거절을_남기지_않는다', async () => {
+  const watch = watchUnhandled()
+  try {
+    // 계산 충돌 → 다시 읽기(restartFrom).
+    const hook = setup(newDay())
+    await toPick(hook)
+    const message = '다른 화면에서 하루 열기를 바꿨어요. 최신 내용으로 다시 불러올게요.'
+    hook.serve(unsound())
+    await hook.evaluated(apiError(message, 409, { code: 'VERSION_CONFLICT', message, latestVersion: 5 }))
+    await settle()
+    assert.deepEqual(hook.toasts, [[message, 'info'], [labels.LABELS.todayCard.failed, 'error']])
+    assert.equal(hook.render().step.kind, 'pick', '앞 화면을 둔다')
+
+    // 저장 충돌 → 저장 줄의 다시 읽기.
+    const saving = setup()
+    let flow = await saving.start()
+    flow.cta.run()
+    await chooseFirst(saving, 't:1')
+    saving.serve(unsound())
+    await saving.answer('PUT', '/today', apiError(message, 409, { code: 'VERSION_CONFLICT', message, latestVersion: 5 }))
+    await settle()
+    assert.deepEqual(saving.toasts, [[message, 'info'], [labels.LABELS.todayCard.failed, 'error']])
+
+    // 마무리 ANSWER_MISSING → 다시 읽기(recoverAnswer).
+    const missing = setup({ opening: twoTimed(), plan: twoPlan() })
+    const reason = '아직 답하지 않은 단계가 있어요.'
+    flow = await finishWith(
+      missing,
+      apiError(reason, 409, { code: 'ANSWER_MISSING', message: reason, latestVersion: 2, items: [] }),
+      twoPlan(),
+      unsound(),
+    )
+    assert.equal(flow.finish.status, 'failed')
+    assert.equal(flow.finish.message, labels.LABELS.todayCard.failed)
+
+    // 마무리 SLOT_TAKEN → 다시 읽기(recoverFinish).
+    const slot = setup({ opening: twoTimed(), plan: twoPlan() })
+    flow = await finishWith(
+      slot,
+      apiError(reason, 409, { code: 'SLOT_TAKEN', message: reason, latestVersion: 2, items: [{ itemId: 11, reason: 'NO_FREE_SLOT', message: '' }] }),
+      twoPlan(),
+      unsound(),
+    )
+    assert.equal(flow.finish.status, 'failed')
+    assert.equal(flow.finish.message, labels.LABELS.todayCard.failed)
+    await settle()
+    assert.deepEqual(watch.seen, [], '처리되지 않은 거절이 없다')
+  } finally {
+    watch.stop()
+  }
+})
+
+test('돌아간_뒤_다시_시도한_저장은_저장된_계획이_되고_그_자리에_머문다', async () => {
+  const hook = setup(blankTwo())
+  let flow = await hook.start()
+  flow.choose.choice({ text: '첫째 왜', source: 'TYPED' })
+  hook.render().cta.run()
+  await hook.evaluated(planOf(blankTwo().plan.items))
+  hook.render().cta.run()
+  flow = await hook.answer('PUT', '/today', apiError('Local QA fixture transport failed.', 503, {}))
+  assert.equal(flow.saveFailed, true)
+  assert.equal(flow.canGoBack, true)
+  flow.goBack()
+  flow = hook.render()
+  assert.equal(flow.step.kind, 'pick')
+  assert.equal(flow.saveFailed, true, '다시 시도 줄은 남는다')
+  await settle()
+  const picking = hook.evaluates.at(-1)
+  assert.ok(picking && !picking.done, '돌아간 고르기의 계산이 보내는 중')
+  flow.retrySave()
+  assert.equal(hook.puts.length, 2)
+  assert.equal(picking.signal.aborted, true, '다시 보내는 저장도 보내는 중인 계산을 버린다')
+  const conflict = '다른 화면에서 하루 열기를 바꿨어요. 최신 내용으로 다시 불러올게요.'
+  await hook.reply(picking, apiError(conflict, 409, { code: 'VERSION_CONFLICT', message: conflict, latestVersion: 4 }))
+  assert.deepEqual(hook.toasts, [], '자기 저장과의 충돌을 알리지 않는다')
+  const landed = planOf(
+    [blankView('t:1', { itemId: 10, impact: '첫째 왜', impactSource: 'TYPED', missing: ['DONE', 'TIME', 'WHEN'] }), blankView('t:2', { itemId: 11 })],
+    { resume: { key: 't:1', step: 'DONE' } },
+  )
+  flow = await hook.saved(landed, 4)
+  assert.equal(flow.session.saved, landed, '다시 시도한 저장의 응답이 저장된 계획이 된다')
+  assert.equal(flow.session.view, landed)
+  assert.equal(flow.step.kind, 'pick', '돌아간 단계에 머문다')
+  assert.equal(flow.saveFailed, false)
+  flow.cta.run()
+  assert.equal(hook.puts.length, 3)
+  assert.equal(hook.puts[2].body.items[0].impact, '첫째 왜', '다음 저장은 새 저장된 계획을 에코한다')
+  assert.equal(hook.puts[2].body.expectedVersion, 4)
+})

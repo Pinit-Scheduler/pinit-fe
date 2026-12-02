@@ -183,7 +183,14 @@ type LoadState = { status: 'loading' } | { status: 'error'; message: string } | 
 type AfterSave = (saved: Session, plan: DayOpeningPlanView) => Session
 
 /** 응답을 잃은 저장 지점. 다시 시도가 되면 이어서 다음 단계로 간다. */
-type PendingSave = { saver: DayOpeningSaver; body: object; after: AfterSave; then?: (next: Session) => void }
+type PendingSave = {
+  saver: DayOpeningSaver
+  body: object
+  /** 보낼 때의 흐름. 응답이 왔을 때 흐름이 다르면(잃은 뒤 돌아가 다시 시도) 저장된 계획만 바꾸고 그 자리에 머문다. */
+  flow: Flow
+  after: AfterSave
+  then?: (next: Session) => void
+}
 
 const STARTABLE = new Set(['NOT_STARTED', 'SUSPENDED'])
 
@@ -464,7 +471,6 @@ export const useDayOpeningFlow = (dayKey: string) => {
   const enter = useCallback(
     (next: Session) => {
       evaluator.reset()
-      pendingSaveRef.current = null
       evaluateFailedRef.current = false
       evaluateRejectionRef.current = null
       const step = current(next.flow)
@@ -550,10 +556,12 @@ export const useDayOpeningFlow = (dayKey: string) => {
   const restartFrom = useCallback(
     (message: string) => {
       addToast(message, 'info')
-      refreshToday(dayKey).then(
-        (today) => begin(today),
-        (error: unknown) => addToast(getRequestFailureMessage(error, LABELS.todayCard.failed), 'error'),
-      )
+      // `begin`이 그릴 수 없는 계획으로 던져도 같은 길로 알린다(then의 두 번째 인자는 첫 처리기의 throw를 받지 않는다).
+      refreshToday(dayKey)
+        .then((today) => {
+          begin(today)
+        })
+        .catch((error: unknown) => addToast(getRequestFailureMessage(error, LABELS.todayCard.failed), 'error'))
     },
     [addToast, dayKey, begin],
   )
@@ -564,10 +572,12 @@ export const useDayOpeningFlow = (dayKey: string) => {
     if (!saver) return
     saver.setOnEffect((effect) => {
       addToast(effect.message, 'info')
-      refreshToday(dayKey).then(
-        (today) => begin(today),
-        (error: unknown) => addToast(getRequestFailureMessage(error, LABELS.todayCard.failed), 'error'),
-      )
+      // `begin`이 그릴 수 없는 계획으로 던져도 같은 길로 알린다(then의 두 번째 인자는 첫 처리기의 throw를 받지 않는다).
+      refreshToday(dayKey)
+        .then((today) => {
+          begin(today)
+        })
+        .catch((error: unknown) => addToast(getRequestFailureMessage(error, LABELS.todayCard.failed), 'error'))
     })
     const sync = () => {
       const state = saver.state()
@@ -659,7 +669,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
   /** 저장 지점의 응답을 기다린다. 이 본문의 응답이 오면 저장된 계획을 바꾸고 다음 단계로, 잃으면 다시 시도를 기다린다. */
   const awaitSave = useCallback(
     async (pending: PendingSave) => {
-      const { saver, body, after, then } = pending
+      const { saver, body, flow, after, then } = pending
       markSaving(true)
       await saver.whenIdle()
       // 그사이 다시 읽어 새 줄로 세웠으면 그 흐름을 건드리지 않는다.
@@ -677,13 +687,18 @@ export const useDayOpeningFlow = (dayKey: string) => {
         restartFrom(LABELS.todayCard.failed)
         return
       }
+      if (active.flow !== flow) {
+        // 응답을 잃은 뒤 돌아가 다시 시도한 저장: 저장된 계획은 이 응답이 되고(다음 요청이 에코한다), 회원은 지금 단계에 머문다.
+        commit({ ...active, saved: state.plan, view: state.plan })
+        return
+      }
       setRejection(null)
       setNotes({})
       const next = after({ ...active, saved: state.plan }, state.plan)
       enter(next)
       then?.(next)
     },
-    [markSaving, restartFrom, enter],
+    [markSaving, restartFrom, enter, commit],
   )
 
   /** 저장 지점(R2): 같은 편집을 저장하고, 응답을 기다린 뒤 `after`로 흐름을 세운다(낙관적 다음 화면 없음). */
@@ -700,16 +715,26 @@ export const useDayOpeningFlow = (dayKey: string) => {
     savedAtRef.current = active.flow.at
     setRejection(null)
     setNotes({})
+    // 판단 2: 보내는 중인 계산은 이 저장 앞의 version이라 저장이 먼저 닿으면 자기 저장과 부딪친다(G5). 저장 응답이 판을 바꾸므로 버린다.
+    evaluator.reset()
+    evaluateRejectionRef.current = null
+    pendingSaveRef.current = null
     saver.change(body)
-    void awaitSave({ saver, body, after, then })
+    void awaitSave({ saver, body, flow: active.flow, after, then })
   }
 
   const retrySave = () => {
     const saver = saverRef.current
     if (!saver) return
     saver.retry()
+    if (saver.state().inFlight === null) return
+    // 다시 보내는 저장도 보내는 중인 계산을 앞지를 수 있다(판단 2). 계산을 버리고, 들어설 보기를 기다리던 단계면 저장 뒤 version으로 다시 묻는다.
+    evaluator.reset()
+    evaluateRejectionRef.current = null
+    const active = sessionRef.current
+    if (active?.entryState === 'loading') requestEntry(active)
     const pending = pendingSaveRef.current
-    if (pending && pending.saver === saver && saver.state().inFlight !== null) void awaitSave(pending)
+    if (pending && pending.saver === saver) void awaitSave(pending)
   }
 
   const goNext = useCallback(
@@ -725,13 +750,12 @@ export const useDayOpeningFlow = (dayKey: string) => {
   /** 마무리 409 `ANSWER_MISSING`(판단 13): 다시 읽어 서버가 준 이어 할 단계로 가고 서버 문구를 거절 줄에 보인다. */
   const recoverAnswer = useCallback(
     (message: string) => {
-      refreshToday(dayKey).then(
-        (today) => {
+      refreshToday(dayKey)
+        .then((today) => {
           begin(today)
           setRejection(message)
-        },
-        (error: unknown) => setFinish({ status: 'failed', message: getRequestFailureMessage(error, LABELS.todayCard.failed) }),
-      )
+        })
+        .catch((error: unknown) => setFinish({ status: 'failed', message: getRequestFailureMessage(error, LABELS.todayCard.failed) }))
     },
     [dayKey, begin],
   )
@@ -744,8 +768,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
    */
   const recoverFinish = useCallback(
     (failure: Extract<FinishFailure, { kind: 'schedule' }>) => {
-      refreshToday(dayKey).then(
-        (today) => {
+      refreshToday(dayKey)
+        .then((today) => {
           let keys = new Map<string, string>()
           begin(today, (next) => {
             keys = failedKeysOf(next.saved, failure.items)
@@ -762,9 +786,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
           }
           setRejection(failure.message)
           if (failure.code === 'NOT_SCHEDULABLE') setNotes(Object.fromEntries(keys))
-        },
-        (error: unknown) => setFinish({ status: 'failed', message: getRequestFailureMessage(error, LABELS.todayCard.failed) }),
-      )
+        })
+        .catch((error: unknown) => setFinish({ status: 'failed', message: getRequestFailureMessage(error, LABELS.todayCard.failed) }))
     },
     [dayKey, begin, addToast],
   )
