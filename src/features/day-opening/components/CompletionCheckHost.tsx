@@ -5,7 +5,7 @@ import { readFailureMessage } from '@shared/api/errorMessage'
 import Modal from '@shared/components/common/Modal'
 import { usePresence } from '@shared/motion/usePresence'
 import { saveOutcome, type Outcome } from '../api/dayOpeningApi'
-import { refreshToday, rememberToday } from '../api/dayOpeningQuery'
+import { refreshToday } from '../api/dayOpeningQuery'
 import {
   clearCompletionCheck,
   currentCompletionCheck,
@@ -14,7 +14,7 @@ import {
 } from '../completionCheckStore'
 import { useDayKey } from '../hooks/useDayOpeningToday'
 import { LABELS } from '../model/labels'
-import { completionTarget } from '../model/today'
+import { outcomeTargetFor } from '../model/today'
 import './day-opening-card.css'
 
 type Target = { itemId: number; title: string; doneCondition: string | null; via: CompletionCheckRequest['via'] }
@@ -27,8 +27,8 @@ const CHOICES: [Choice, string][] = [
 ]
 
 /**
- * 완료 확인 시트(ADR-0038 §6). 앱 셸에 한 번만 둔다. 요청을 받으면 R1을 새로 읽어, 그 할 일이 오늘 기록에 있고
- * 결과가 없고 미루지 않았을 때만 띄운다. `나중에`·닫기는 아무것도 보내지 않는다.
+ * 완료 확인 시트(ADR-0038 §6). 앱 셸에 한 번만 둔다. 요청을 받으면 R1을 새로 읽어, 서버가 준 outcomeTargets에
+ * 그 할 일(일정)이 있을 때만 띄운다. `나중에`·닫기는 아무것도 보내지 않는다.
  */
 const CompletionCheckHost = () => {
   const request = useSyncExternalStore(subscribeCompletionCheck, currentCompletionCheck)
@@ -49,7 +49,7 @@ const CompletionCheckHost = () => {
     refreshToday(dayKey).then(
       (today) => {
         if (!live) return
-        const found = completionTarget(today, request)
+        const found = outcomeTargetFor(today, request)
         if (found) {
           setError(null)
           setTarget({ ...found, via: request.via })
@@ -75,19 +75,8 @@ const CompletionCheckHost = () => {
     setError(null)
     try {
       await saveOutcome(target.itemId, { outcome, via: target.via })
-      rememberToday(dayKey, (previous) =>
-        previous?.opening
-          ? {
-              ...previous,
-              opening: {
-                ...previous.opening,
-                items: previous.opening.items.map((item) =>
-                  item.id === target.itemId ? { ...item, outcome, outcomeVia: target.via } : item,
-                ),
-              },
-            }
-          : undefined,
-      )
+      // 결과를 남기면 오늘을 서버에서 다시 읽는다(판단 16). 읽기 실패는 저장 성공을 뒤집지 않는다.
+      refreshToday(dayKey).catch(() => {})
       addToast(LABELS.completionSheet.saved, 'success')
       setTarget(null)
     } catch (failure) {
