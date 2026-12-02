@@ -214,7 +214,8 @@ const DayOpeningPage = () => {
             today={today.date}
             zone={today.zoneId}
             preselectedCount={session.ctx.preselectedCount}
-            full={session.view.limits.full}
+            // 다 빼면 계산하지 않아 판은 저장된 초안(가득일 수 있다)이다. 고른 것이 없으면 가득으로 그리지 않는다(R15).
+            full={selection.pick.length > 0 && session.view.limits.full}
             onToggle={choose.pick}
             onAdd={choose.addSearched}
           />

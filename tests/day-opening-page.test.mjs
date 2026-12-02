@@ -256,6 +256,30 @@ test('고르기는_여덟_개까지_고르고_더는_막고_알린다', () => {
   assert.ok(eight.includes(LABELS.pick.full), '짧게 알린다')
 })
 
+test('고른_것을_모두_빼면_저장된_초안이_가득이어도_고르기를_막지_않고_다시_고르면_서버_답이_정한다', () => {
+  const { LABELS } = loadPage({}).model('labels')
+  const catalog = Array.from({ length: 9 }, (_, i) => ({
+    key: `t:${i + 1}`, kind: 'NEW', taskId: i + 1, scheduleId: null, taskVersion: 1, scheduleStart: null, title: `고를 일 ${i + 1}`,
+    importance: 5, deadlineDate: null, defaultMinutes: 30, calibrationFactor: null, preselected: false,
+  }))
+  const cards = (html) => [...html.matchAll(/<button[^>]*day-opening__opt--pick[^>]*>/g)].map((m) => m[0])
+  // 이어 하거나 다시 연 흐름의 고르기: 저장된 초안이 여덟 개라 판(`view = saved`)은 가득이다.
+  const eightActive = Array.from({ length: 8 }, (_, i) => item(i + 1))
+  const sevenAndDeferred = [...eightActive.slice(0, 7), item(8, { deferred: true })]
+  for (const items of [eightActive, sevenAndDeferred]) {
+    const plan = planOf({ items, limits: { max: 8, count: 8, full: true } })
+    const cleared = render({ kind: 'pick' }, { catalog, plan, selection: selectionOf({ pick: [] }) })
+    assert.ok(cards(cleared).every((tag) => !tag.includes('disabled')), '아무것도 고르지 않았으면 모든 카드를 고를 수 있다')
+    assert.ok(!cleared.includes(LABELS.pick.full), '가득 찼다고 알리지 않는다')
+    // 하나를 누르면 서버 답의 `limits.full`이 다시 정한다.
+    const tapped = render({ kind: 'pick' }, { catalog, plan, selection: selectionOf({ pick: ['t:9'] }) })
+    const tags = cards(tapped)
+    assert.ok(!tags[8].includes('disabled'), '고른 것은 뺄 수 있다')
+    assert.ok(tags.slice(0, 8).every((tag) => tag.includes('disabled')), '서버가 가득이라 하면 고르지 않은 것은 막는다')
+    assert.ok(tapped.includes(LABELS.pick.full))
+  }
+})
+
 test('시작_화면은_서버의_고르기_목록_수와_쓸_수_있는_시간을_그린다', () => {
   const catalog = Array.from({ length: 5 }, (_, i) => ({ key: `t:${i + 1}`, kind: 'NEW', title: `${i}` }))
   const plan = planOf({ budget: { ...planOf().budget, capacityMinutes: 370 } })
