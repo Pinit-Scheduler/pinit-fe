@@ -116,7 +116,7 @@ export const mockTasks: Task[] = [
     completed: true,
     inboundDependencyCount: 0,
   },
-  // 하루 계획(/app/plan) 확인용 후보 작업
+  // 일정 자동 배치(/app/plan)와 하루 열기 확인용 작업
   {
     id: 4,
     title: '발표 자료 만들기',

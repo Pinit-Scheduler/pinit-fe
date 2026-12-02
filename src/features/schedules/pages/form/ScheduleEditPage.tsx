@@ -43,7 +43,9 @@ const LABELS = {
   date: '날짜·시간',
   scheduleType: '유형',
   plannedDurationMinutes: '계획 시간(분)',
+  timePinned: '시각 고정',
 }
+const pinLabel = (pinned: boolean | undefined) => (pinned ? '켜짐' : '꺼짐')
 
 const ScheduleEditPage = () => {
   const { scheduleId } = useParams()
@@ -71,6 +73,7 @@ const ScheduleEditPage = () => {
       scheduleType: show(schedule.scheduleType ?? 'DEEP_WORK'),
       plannedDurationMinutes:
         parseIsoDurationMinutes(schedule.plannedDuration) ?? '',
+      timePinned: pinLabel(schedule.timePinned === true),
     }
     const mine = {
       title: values.title,
@@ -78,6 +81,7 @@ const ScheduleEditPage = () => {
       date: toDisplayDayjs(values.date).format('YYYY-MM-DD HH:mm'),
       scheduleType: show(values.scheduleType),
       plannedDurationMinutes: values.plannedDurationMinutes ?? '',
+      timePinned: pinLabel(pinToSave(values)),
     }
     // 이전 충돌 상태는 이번 시도의 입력으로 바꾼다.
     setConflict({ rows: changedInput(server, mine, LABELS) })
@@ -101,6 +105,13 @@ const ScheduleEditPage = () => {
       })
     }
   }
+  /**
+   * 저장할 시각 고정. 반복 회차에는 토글이 없어 회원이 본 적 없는 값을 보내지 않도록 원래 값을 그대로 둔다.
+   */
+  const pinToSave = (values: ScheduleFormValues) =>
+    schedule?.recurrence
+      ? schedule.timePinned === true
+      : values.timePinned === true
   const seriesRef = (values: ScheduleFormValues) => ({
     ...schedule!.recurrence!,
     version: values.recurrenceVersion ?? schedule!.recurrence!.version,
@@ -148,6 +159,8 @@ const ScheduleEditPage = () => {
         description: values.description,
         date: toApiDateTimeWithZone(values.date),
         scheduleType: values.scheduleType,
+        // 시작 시간을 건드리지 않으면 폼 값은 원래 값 그대로다. 반복 회차는 늘 원래 값이다.
+        timePinned: pinToSave(values),
         // 바꾸지 않았거나 비워 두면 보내지 않는다: 서버가 기존 계획 길이를 유지한다.
         // (값이 저장되지 않은 예전 일정이 수정만으로 대체값을 저장하지 않게 한다.)
         ...(plannedDuration.kind === 'value' &&
@@ -267,6 +280,7 @@ const ScheduleEditPage = () => {
           description: schedule.description,
           date: toDateFromApi(schedule.date),
           scheduleType: schedule.scheduleType ?? 'DEEP_WORK',
+          timePinned: schedule.timePinned === true,
           plannedDurationMinutes: (() => {
             const minutes = parseIsoDurationMinutes(schedule.plannedDuration)
             return minutes ? String(minutes) : ''
@@ -309,6 +323,7 @@ const ScheduleEditPage = () => {
             initialValues={initialValues}
             onSubmit={handleSubmit}
             submitLabel="일정 수정"
+            recurring={Boolean(schedule.recurrence)}
             plannedDurationHint="비워 두면 지금 계획 길이를 그대로 둬요."
           />
         </>

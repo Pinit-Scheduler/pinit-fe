@@ -699,7 +699,7 @@ test('the schedules list, week total and form page never replay a mount animatio
 
 test('under reduced motion, staggered planner arrivals drop their delay instead of waiting', () => {
   const css = Object.fromEntries(featureCss)
-  for (const file of ['features/planner/pages/PlanPage.css', 'features/planner/components/DayReplanningPanel.css']) {
+  for (const file of ['features/planner/components/DayReplanningPanel.css']) {
     const reduced = css[file].slice(css[file].indexOf('@media (prefers-reduced-motion: reduce)'))
     assert.match(reduced, /animation-delay: 0ms;/, file)
   }

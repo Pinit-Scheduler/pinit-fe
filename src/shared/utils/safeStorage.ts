@@ -34,10 +34,6 @@ export const NUDGE_KEYS = {
   recurrencesNewBadgeSeen: 'pinit.recurrences.newBadgeSeen',
   /** 계획 화면 상단 생활 시간 안내 카드를 닫았다 */
   planRoutinesCardDismissed: 'pinit.plan.routinesCardDismissed',
-  /** 계획 화면 블록의 식사 시간 안내를 닫았다 */
-  planMealHintDismissed: 'pinit.plan.mealHintDismissed',
-  /** 계획 화면 시간창 기본값 안내를 닫았다 */
-  planWindowHintDismissed: 'pinit.plan.windowHintDismissed',
   /** 계획 화면 상단 예상 대비 실제 보정 안내 카드를 닫았다(ADR-0018) */
   planCalibrationCardDismissed: 'pinit.plan.calibrationCardDismissed',
   /** 오늘 화면의 홈 화면 설치 안내를 닫았거나 설치했다 */

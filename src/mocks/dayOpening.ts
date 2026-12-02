@@ -1046,7 +1046,7 @@ const applyFinish = (actor: number, zoneId: string, plan: Exclude<ReturnType<typ
       item.plannedStart = start as number
       continue
     }
-    // 하루 계획 적용과 같다: 남의 연결을 끊고 할 일의 담당자를 나로 바꾼다. 일정은 내 것이다.
+    // 다른 회원 일정이 이 할 일에 붙어 있으면 그 연결을 끊고 할 일의 담당자를 나로 바꾼다. 새 일정은 내 것이다.
     const task = mockTasks.find((candidate) => candidate.id === item.taskId) as Task
     const taken = mockSchedules.find((schedule) => schedule.taskId === task.id)
     if (taken) {

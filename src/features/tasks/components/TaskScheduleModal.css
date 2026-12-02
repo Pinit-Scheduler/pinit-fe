@@ -160,3 +160,14 @@
 .task-sched-modal__body [role='alert'] {
   animation: motion-rise-in var(--motion-enter) var(--motion-ease) both;
 }
+
+.task-sched-modal__pin-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.task-sched-modal__pin-label .workspace-icon {
+  width: 16px;
+  height: 16px;
+}

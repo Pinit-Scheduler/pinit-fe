@@ -16,12 +16,6 @@
   gap: 4px;
 }
 
-.plan-page__eyebrow {
-  color: var(--c-slate-500);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-}
-
 .plan-page__title {
   font-size: 20px;
   margin: 0;
@@ -34,51 +28,26 @@
   margin: 0;
 }
 
-.plan-page__controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.plan-page__control {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
+/* 마감 위험 예보로 가는 조용한 텍스트 링크(오늘 화면의 "달력 보기 →"와 같은 모양). */
+.plan-page__forecast {
+  align-self: flex-start;
+  font-size: 13px;
   color: var(--c-slate-500);
-}
-
-.plan-page__control input,
-.plan-page__control select,
-.plan-page__block-fields input,
-.plan-page__block-fields select {
-  border: 1px solid var(--c-slate-200);
-  border-radius: 8px;
-  padding: 6px 8px;
-  font-size: 14px;
-  background: var(--c-surface);
-  color: var(--c-slate-900);
-}
-
-.plan-page__refresh {
-  border: none;
-  background: none;
-  color: var(--c-blue-600);
-  font-weight: 600;
-  padding: 8px 4px;
-}
-
-.plan-page__refresh {
+  text-decoration: none;
   transition: color var(--motion-fast) var(--motion-ease);
 }
+.plan-page__forecast:hover {
+  color: var(--c-blue-600);
+}
 
-.plan-page__refresh:disabled {
-  color: var(--c-slate-400);
+/* 온보딩 기준점(plan.controls). 자동 배치 패널을 감싼다. */
+.plan-page__controls {
+  display: flex;
+  flex-direction: column;
 }
 
 .plan-page__calibration-option {
-  padding: 14px 16px;
+  padding: 16px;
   border: 1px solid var(--c-slate-200);
   border-radius: 10px;
   background: var(--c-surface);
@@ -96,8 +65,8 @@
 .plan-page__calibration-option-head label {
   display: flex;
   align-items: center;
-  gap: 9px;
-  min-height: 34px;
+  gap: 8px;
+  min-height: 36px;
   color: var(--c-slate-800);
   font-size: 14px;
   font-weight: 600;
@@ -122,21 +91,21 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 9px 11px;
+  padding: 8px 12px;
   background: var(--c-red-50);
-  border-radius: 7px;
+  border-radius: 8px;
   color: var(--c-red-700);
   font-size: 13px;
   line-height: 1.6;
 }
 .plan-page__calibration-error button {
   flex-shrink: 0;
-  min-height: 38px;
+  min-height: 40px;
   border: 1px solid var(--c-slate-200);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--c-surface);
   color: var(--c-slate-700);
-  padding: 7px 10px;
+  padding: 8px 12px;
 }
 @media (max-width: 760px) {
   .plan-page__calibration-option-head label {
@@ -148,342 +117,17 @@
   }
 }
 
-.plan-page__content,
-.plan-page__result {
+.plan-page__content {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.plan-page__refresh-error {
-  margin: 0;
-  font-size: 13px;
-  color: var(--c-red-700);
-  animation: motion-fade-in var(--motion-base) var(--motion-ease) both;
-}
-
-.plan-page__section {
-  padding: 12px;
-  border: 1px solid var(--c-slate-200);
-  border-radius: 12px;
-  background: var(--c-surface);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.plan-page__section h2 {
-  font-size: 15px;
-  margin: 0;
-}
-
-.plan-page__section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.plan-page__bulk {
-  display: flex;
-  gap: 8px;
-}
-
-.plan-page__bulk button,
-.plan-page__reset {
-  border: 1px solid var(--c-slate-200);
-  background: var(--c-slate-50);
-  border-radius: 8px;
-  padding: 4px 8px;
-  font-size: 12px;
-  color: var(--c-slate-700);
-  transition:
-    background-color var(--motion-fast) var(--motion-ease),
-    border-color var(--motion-fast) var(--motion-ease);
-}
-
-.plan-page__bulk button:hover,
-.plan-page__reset:hover {
-  background: var(--c-slate-100);
-  border-color: var(--c-slate-300);
-}
-
-/* "제안대로" appears as soon as a block is edited. */
-.plan-page__reset {
-  animation: motion-fade-in var(--motion-fast) var(--motion-ease) both;
-}
-
-.plan-page__objective {
-  font-size: 14px;
-  margin: 0;
-}
-
-.plan-page__placeholder {
-  padding: 16px;
-  border: 1px dashed var(--c-slate-300);
-  border-radius: 12px;
-  background: var(--c-slate-50);
-  color: var(--c-slate-500);
-  font-size: 13px;
-}
-
-.plan-page__banner {
-  padding: 12px;
-  border-radius: 12px;
-  font-size: 13px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.plan-page__banner ul {
-  margin: 0;
-  padding-left: 18px;
-}
-
-.plan-page__banner--success {
-  animation: motion-rise-in var(--motion-enter) var(--motion-ease) both;
-  background: var(--c-emerald-50);
-  border: 1px solid var(--c-emerald-500);
-  color: var(--c-emerald-800);
-}
-
-.plan-page__banner--success a {
-  color: var(--c-emerald-700);
-  font-weight: 600;
-}
-
-.plan-page__blocks,
-.plan-page__unplaced,
-.plan-page__issues {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.plan-page__block {
-  border: 1px solid var(--c-slate-200);
-  border-radius: 10px;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  background: var(--c-slate-50);
-  transition:
-    border-color var(--motion-base) var(--motion-ease),
-    background-color var(--motion-base) var(--motion-ease),
-    color var(--motion-base) var(--motion-ease);
-}
-
-.plan-page__block.is-selected {
-  border-color: var(--c-blue-300);
-  background: var(--c-surface);
-}
-
-.plan-page__block.has-issue {
-  border-color: var(--c-red-500);
-}
-
-/* Applied: the block became a schedule. It settles into the success tone and strikes its title
-   until the next proposal takes it off the list. */
-.plan-page__block.is-applied {
-  border-color: var(--c-emerald-500);
-  background: var(--c-emerald-50);
-  color: var(--c-slate-500);
-}
-
-.plan-page__block.is-applied .plan-page__block-meta,
-.plan-page__block.is-applied .plan-page__block-fields label {
-  color: var(--c-slate-400);
-}
-
-/* A block whose suggestion moved after a new proposal, or the one picked on the timeline. */
-.plan-page__block[data-flash] {
-  animation: plan-page-block-flash var(--motion-flash) var(--motion-ease) both;
-}
-
-@keyframes plan-page-block-flash {
-  0%,
-  25% {
-    background-color: var(--c-blue-50);
-    border-color: var(--c-blue-600);
-  }
-}
-
-/* First proposal for a request: sections fade in and the blocks rise one after another. */
-.plan-page__result[data-arrive] > .plan-page__section,
-.plan-page__result[data-arrive] > .plan-page__refresh-error {
-  animation: motion-fade-in var(--motion-base) var(--motion-ease) both;
-  animation-delay: calc(var(--plan-order, 0) * var(--motion-stagger-section));
-}
-
-.plan-page__result[data-arrive] .plan-page__block:not([data-presence]):not([data-flash]) {
-  animation: motion-rise-in var(--motion-enter) var(--motion-ease) both;
-  animation-delay: calc(80ms + var(--plan-stagger, 0) * var(--motion-stagger));
-}
-
-.plan-page__block-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.plan-page__block-head input {
-  width: 18px;
-  height: 18px;
-}
-
-.plan-page__block-head input:disabled {
-  accent-color: var(--c-emerald-600);
-}
-
-.plan-page__block-title {
-  font-weight: 600;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.plan-page__calibration {
-  margin: 0;
-  color: var(--c-slate-600);
-  font-size: 0.8rem;
-}
-
-.plan-page__block-meta {
-  margin: 0;
-  font-size: 12px;
-  color: var(--c-slate-500);
-}
-
-.plan-page__block-fields {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.plan-page__block-fields label {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
-  color: var(--c-slate-500);
-}
-
-.plan-page__badge {
-  font-size: 11px;
-  font-weight: 600;
-  border-radius: 999px;
-  padding: 2px 8px;
-}
-
-.plan-page__badge--must {
-  background: var(--c-red-100);
-  color: var(--c-red-700);
-}
-
-.plan-page__issues,
-.plan-page__meal-hint {
-  animation: motion-fade-in var(--motion-base) var(--motion-ease) both;
-}
-
-.plan-page__issues li {
-  font-size: 12px;
-  color: var(--c-red-700);
-  display: flex;
-  flex-direction: column;
-}
-
-.plan-page__issues small {
-  color: var(--c-slate-400);
-  word-break: break-all;
-}
-
-.plan-page__unplaced li {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 13px;
-}
-
-.plan-page__unplaced li > div {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.plan-page__unplaced p {
-  margin: 0;
-  color: var(--c-slate-500);
-  font-size: 12px;
-}
-
-.plan-page__unplaced-title {
-  color: var(--c-slate-900);
-  font-weight: 600;
-}
-
-.plan-page__footer {
-  animation: motion-fade-in var(--motion-base) var(--motion-ease) both;
-  position: sticky;
-  bottom: -16px;
-  margin: 0 -16px -16px;
-  padding: 10px 16px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  border-top: 1px solid var(--c-slate-200);
-  background: var(--c-slate-100);
-}
-
-.plan-page__footer-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--c-slate-700);
-  font-variant-numeric: tabular-nums;
-}
-
-.plan-page__apply {
-  border: none;
-  border-radius: 10px;
-  padding: 10px 14px;
-  background: var(--c-blue-600);
-  color: #fff;
-  font-weight: 600;
-  transition:
-    background-color var(--motion-base) var(--motion-ease),
-    transform var(--motion-fast) var(--motion-ease);
-}
-
-.plan-page__apply:not(:disabled):active {
-  transform: scale(var(--motion-press-scale));
-}
-
-.plan-page__apply:disabled {
-  background: var(--c-slate-400);
-}
-
-.plan-page__apply-error {
-  margin: 0;
-  font-size: 12px;
-  color: var(--c-red-700);
-  animation: motion-fade-in var(--motion-base) var(--motion-ease) both;
 }
 
 .plan-page__nudge {
   animation: motion-fade-in var(--motion-base) var(--motion-ease) both;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   padding: 12px;
   border-radius: 12px;
   background: var(--c-blue-50);
@@ -500,83 +144,33 @@
 .plan-page__nudge-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
 }
 
-.plan-page__nudge-actions a {
+.plan-page__nudge-actions a,
+.plan-page__nudge-action {
   color: var(--c-blue-700);
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
 }
 
-.plan-page__nudge-actions button,
-.plan-page__dismiss {
+.plan-page__nudge-action {
+  border: none;
+  background: none;
+  padding: 0;
+}
+
+.plan-page__nudge-action:disabled {
+  opacity: 0.55;
+}
+
+.plan-page__nudge-close {
+  margin-left: auto;
   border: none;
   background: none;
   color: var(--c-slate-400);
   font-size: 12px;
-  padding: 2px 6px;
-}
-
-.plan-page__hint--nudge a,
-.plan-page__meal-hint a {
-  color: var(--c-blue-600);
-  font-weight: 600;
-}
-
-.plan-page__meal-hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--c-amber-800);
-  background: var(--c-amber-50);
-  border-radius: 8px;
-  padding: 6px 8px;
-}
-
-.plan-page__issues--warning li {
-  color: var(--c-amber-700);
-}
-
-/* Reduced motion: nothing travels and nothing waits; the arrival and the row highlight keep a plain fade. */
-@media (prefers-reduced-motion: reduce) {
-  .plan-page__result[data-arrive] > .plan-page__section,
-  .plan-page__result[data-arrive] > .plan-page__refresh-error,
-  .plan-page__result[data-arrive] .plan-page__block:not([data-presence]):not([data-flash]) {
-    animation-name: motion-fade-in;
-    animation-delay: 0ms;
-    --motion-keep-animation: var(--motion-base);
-  }
-  .plan-page__block[data-flash] {
-    --motion-keep-animation: var(--motion-flash);
-  }
-}
-
-/* 하루 열기에서 고른 일만 보일 때의 띠. */
-.plan-page__focus {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  margin-bottom: 16px;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: var(--workspace-blue-soft);
-  color: var(--workspace-ink);
-  animation: motion-rise-in var(--motion-enter) var(--motion-ease) both;
-}
-.plan-page__focus p {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-.plan-page__focus-reset {
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--workspace-blue);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
+  padding: 4px 8px;
 }

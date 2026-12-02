@@ -31,7 +31,7 @@ import {
   setActiveScheduleId,
   vapidPublicKey,
 } from './db'
-import { effectiveExpectedMinutes, handlePlans } from './planner'
+import { effectiveExpectedMinutes, handleRoutinesRoute } from './planner'
 import { handleReplanning } from './replanning'
 import { formatIsoMinutes, toTaskResponse } from './taskResponse'
 import { handleWorkspace } from './workspace'
@@ -906,8 +906,8 @@ export const handleMockRequest = async (
   const replanning = await handleReplanning(path, method, request, mockProfileSettings.zoneId)
   if (replanning) return replanning
 
-  const plans = await handlePlans(path, method, searchParams, request)
-  if (plans) return plans
+  const routines = await handleRoutinesRoute(path, method, request)
+  if (routines) return routines
 
   const recurrences = await handleRecurrences(
     path,

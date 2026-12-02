@@ -334,6 +334,8 @@ const day = (id, dateTime, extra = {}) => ({
 
 const tabHarness = () => {
   const h = {
+    selectedKey: '2026-11-10',
+    todayKey: '2026-11-10',
     list: null,
     presence: { presenceMap: {}, error: null, refetch: () => h.refetched.push('presence') },
     overdue: { hasOverdue: false },
@@ -357,9 +359,9 @@ const tabHarness = () => {
     },
     '../../hooks/useScheduleViewState.ts': () => ({
       currentWeekStart: dayjs('2026-11-09'),
-      selectedDate: dayjs('2026-11-10'),
+      selectedDate: dayjs(h.selectedKey),
       selectedDateLabel: '11월 10일',
-      selectedDateKey: '2026-11-10',
+      selectedDateKey: h.selectedKey,
       goToWeek() {},
       selectDate() {},
     }),
@@ -402,7 +404,7 @@ const tabHarness = () => {
     './SchedulesTabPage.css': {},
     '@shared/utils/datetime': {
       addDays: (date, offset) => dayjs(date.dateTime).add(offset, 'day'),
-      getTodayWithOffset: () => dayjs('2026-11-10'),
+      getTodayWithOffset: () => dayjs(h.todayKey),
       toApiDateTimeWithZone: (value) => ({ dateTime: value.format('YYYY-MM-DDTHH:mm:ss'), zoneId: 'UTC' }),
       toDateKey: (value) => (typeof value.format === 'function' ? value.format('YYYY-MM-DD') : value.dateTime.slice(0, 10)),
       toDisplayDayjs: (value) => dayjs(typeof value === 'string' ? value : value.dateTime),
@@ -457,6 +459,22 @@ const tabHarness = () => {
   }
   return h
 }
+
+test('the schedules tab links to the automatic arrangement only while looking at today', () => {
+  const h = tabHarness()
+  h.selectedKey = '2026-11-10'
+  h.todayKey = '2026-11-10'
+  let html = h.render({ data: [] })
+  assert.match(html, /<a href="\/app\/plan" class="schedules-tab__refresh">자동 배치<\/a>/)
+  assert.doesNotMatch(html, /\/app\/plan\?/)
+  assert.doesNotMatch(html, /자동 계획/)
+  h.selectedKey = '2026-11-11'
+  html = h.render({ data: [] })
+  assert.doesNotMatch(html, /\/app\/plan/)
+  h.selectedKey = '2026-11-09'
+  html = h.render({ data: [] })
+  assert.doesNotMatch(html, /\/app\/plan/)
+})
 
 test('the schedules tab keeps the day list through a refresh and through failures that leave rows', () => {
   const h = tabHarness()
@@ -524,13 +542,14 @@ test('moving or shifting a schedule dispatches one change and refetches nothing 
 
   h.updated = { ...morning, version: 2, date: { dateTime: '2026-11-11T09:00:00', zoneId: 'UTC' } }
   await h.drag.onMove(morning, 1)
-  assert.deepEqual(plain(h.updates.at(-1)), [1, { date: { dateTime: '2026-11-11T09:00:00', zoneId: 'UTC' }, expectedVersion: 1 }])
+  assert.deepEqual(plain(h.updates.at(-1)), [1, { date: { dateTime: '2026-11-11T09:00:00', zoneId: 'UTC' }, expectedVersion: 1, timePinned: true }], 'a drag to another day pins the time')
   assert.deepEqual(plain(h.dispatched).map(({ reason, previousDateKey }) => [reason, previousDateKey]), [['moved', '2026-11-10']])
   assert.deepEqual(Array.from(h.dayUpdate([morning, late]), ({ id }) => id), [2], 'the moved card leaves this day at once')
 
   h.updated = { ...morning, version: 3, date: { dateTime: '2026-11-10T09:30:00', zoneId: 'UTC' } }
   h.commits['일정 1'](30)
   await settle()
+  assert.deepEqual(plain(h.updates.at(-1)), [1, { date: { dateTime: '2026-11-10T09:30:00', zoneId: 'UTC' }, expectedVersion: 1, timePinned: true }], 'a time shift pins the time')
   assert.deepEqual(Array.from(h.dayUpdate([morning, late])), [h.updated, late], 'a shift within the day keeps the card in place')
 
   h.updated = { ...late, version: 2, date: { dateTime: '2026-11-11T00:00:00', zoneId: 'UTC' } }

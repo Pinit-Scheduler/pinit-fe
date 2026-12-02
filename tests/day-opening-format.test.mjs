@@ -75,7 +75,6 @@ test('인자가 있는 문구', () => {
   assert.equal(labels.sourceLabel('AI'), 'AI 제안')
   assert.equal(labels.sourceLabel('HISTORY'), '지난 답')
   assert.equal(labels.sourceLabel('TYPED'), null)
-  assert.equal(labels.planFocusBand(2), '하루 열기에서 고른 2개만 오늘 몫 시간으로 보여 줘요.')
   assert.equal(labels.reviewOpenedDays(5), '하루를 연 날 5/7일')
   assert.equal(labels.reviewMeasured(2, 150, 165), '실제 시간을 아는 2개: 예상 2시간 30분 · 실제 2시간 45분')
   assert.equal(labels.DAY_OPENING_DISCLOSURE_VERSION, '2')

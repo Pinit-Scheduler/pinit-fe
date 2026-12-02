@@ -1,5 +1,7 @@
 # Replanning and deadline-risk FE integration — 2026-11-09
 
+> 2026-12-02 갱신: 아래 병합 기록은 2026-11-09 시점의 이력이다. 이후 A2 변경으로 PlanPage의 재배치 패널은 공간·프로젝트 없는 "오늘 일정 자동 배치" 화면이 되었고, 마감 위험 화면의 개인 스페이스 하루 계획 이동 버튼은 없어졌다. 현재 동작은 [day-arrangement.md](day-arrangement.md)와 [day-replanning.md](day-replanning.md)를 본다. 아래 문단의 "replanning uses the selected accessible space/project"와 forecast의 개인 공간 하루 계획 이동은 더 이상 사실이 아니다.
+
 The isolated release preparation combines the two feature HEADs without changing their refs or merging master. Production publication is coordinated separately after the BE deployment.
 
 | Source | Full revision |

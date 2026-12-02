@@ -14,7 +14,7 @@ export default function DeadlineRiskPage() {
   const navigate = useNavigate()
   const spaces = useSpaces()
   const personalSpace = spaces.spaces.find((space) => space.id === spaces.defaultSpaceId && space.personal && !space.deleted)
-  const openPersonal = (path: '/app/plan' | '/app/tasks') => {
+  const openPersonal = (path: '/app/tasks') => {
     if (!personalSpace) return
     // A local view preference only; clear a selected team/project before navigation.
     spaces.selectSpace(personalSpace.id)
@@ -44,9 +44,8 @@ export default function DeadlineRiskPage() {
           </select>
         </label>
         <button type="button" onClick={refresh} disabled={isLoading}>다시 조회</button>
-        <button type="button" disabled={!personalSpace} onClick={() => openPersonal('/app/plan')}>개인 스페이스에서 하루 계획 열기</button>
       </div>
-      {!personalSpace ? <p className="deadline-risk__hint" role="status">개인 스페이스를 불러온 뒤 작업과 계획 화면을 열 수 있어요. {spaces.error ? <button type="button" onClick={() => void spaces.reload().catch(() => {})}>스페이스 다시 조회</button> : null}</p> : null}
+      {!personalSpace ? <p className="deadline-risk__hint" role="status">개인 스페이스를 불러온 뒤 작업 화면을 열 수 있어요. {spaces.error ? <button type="button" onClick={() => void spaces.reload().catch(() => {})}>스페이스 다시 조회</button> : null}</p> : null}
       {isLoading ? <p className="deadline-risk__loading" role="status">마감과 남은 시간을 계산하고 있어요.</p> : null}
       {error ? <p className="deadline-risk__error" role="alert">{error}</p> : null}
       {forecast && counts ? (
@@ -69,7 +68,7 @@ export default function DeadlineRiskPage() {
               </p>
               <p className="deadline-risk__hint">필요 시간은 미완료 선행 작업까지 포함해요. 같은 선행 작업이 여러 예보에 나올 수 있어 항목별 시간을 합산하지 마세요.</p>
               <ul className="deadline-risk__list" aria-label="작업별 마감 위험">
-                {rows.map(({ key, item, phase }) => <DeadlineRiskItem key={key} item={item} zoneId={forecast.zoneId} canOpenPlan={Boolean(personalSpace)} onOpenPlan={() => openPersonal('/app/plan')} presence={presenceProps(phase)} />)}
+                {rows.map(({ key, item, phase }) => <DeadlineRiskItem key={key} item={item} zoneId={forecast.zoneId} presence={presenceProps(phase)} />)}
               </ul>
             </>
           )}

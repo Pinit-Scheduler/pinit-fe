@@ -107,4 +107,6 @@ export type TaskScheduleRequest = {
   description?: string
   date: DateTimeWithZone
   scheduleType: 'DEEP_WORK' | 'QUICK_TASK' | 'ADMIN_TASK'
+  /** 사용자가 시각을 직접 골랐으면 true. 보내지 않으면 false로 만든다 */
+  timePinned?: boolean
 }

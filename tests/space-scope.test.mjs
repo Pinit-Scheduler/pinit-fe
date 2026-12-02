@@ -32,7 +32,8 @@ test('route scope follows the screen, not the selection', () => {
   const { routeScope } = load('features/spaces/scope.ts')
   assert.equal(routeScope('/app/tasks'), 'selected')
   assert.equal(routeScope('/app/task-map'), 'selected')
-  assert.equal(routeScope('/app/plan'), 'selected')
+  // 오늘 일정 자동 배치는 내 하루 전체라 스페이스를 고르지 않는다.
+  assert.equal(routeScope('/app/plan'), 'all')
   assert.equal(routeScope('/app/settings/recurrences'), 'selected')
   assert.equal(routeScope('/app/tasks/'), 'selected')
   assert.equal(routeScope('/app/deadline-risk'), 'personal')
@@ -55,8 +56,9 @@ test('the mind map and the schedules are mine alone: no space scope is shown on 
   assert.equal(isSpaceFreeScreen('/app/schedules/'), true)
   assert.equal(isSpaceFreeScreen('/app/mind-map'), true)
   assert.equal(isSpaceFreeScreen('/app/day-opening'), true, 'the day opening picks tasks from every space')
+  assert.equal(isSpaceFreeScreen('/app/plan'), true, 'the automatic arrangement moves my whole day')
   // 통계와 오늘은 모든 스페이스를 모아 보여 주므로 범위를 말한다. 작업은 고른 스페이스의 것이다.
-  for (const path of ['/app/statistics', '/app/today', '/app/tasks', '/app/plan', '/app/spaces', '/app/schedules/5'])
+  for (const path of ['/app/statistics', '/app/today', '/app/tasks', '/app/spaces', '/app/schedules/5'])
     assert.equal(isSpaceFreeScreen(path), false, path)
 })
 test('the top bar names a scope everywhere except on the screens that belong to no space', () => {
@@ -67,6 +69,7 @@ test('the top bar names a scope everywhere except on the screens that belong to 
   assert.equal(scopeLabelFor('/app/schedules', mine, team, project), null, 'a schedule belongs to no space')
   assert.equal(scopeLabelFor('/app/mind-map', mine, team, project), null)
   assert.equal(scopeLabelFor('/app/day-opening', mine, team, project), null)
+  assert.equal(scopeLabelFor('/app/plan', mine, team, project), null)
   assert.equal(scopeLabelFor('/app/tasks', mine, team, project), '핀잇 개선 › 작업 카드 개선')
   assert.equal(scopeLabelFor('/app/statistics', mine, team, project), '모든 스페이스')
   assert.equal(scopeLabelFor('/app/deadline-risk', mine, team, project), '나의 스페이스')
@@ -76,7 +79,7 @@ test('choosing a project stays on scoped lists and leaves detail screens', () =>
   assert.equal(projectSelectionTarget('/app/schedules'), '/app/tasks')
   assert.equal(projectSelectionTarget('/app/task-map'), null)
   assert.equal(projectSelectionTarget('/app/tasks'), null)
-  assert.equal(projectSelectionTarget('/app/plan'), null)
+  assert.equal(projectSelectionTarget('/app/plan'), '/app/tasks')
   assert.equal(projectSelectionTarget('/app/settings/recurrences'), null)
   assert.equal(projectSelectionTarget('/app/tasks/'), null)
   assert.equal(projectSelectionTarget('/app/today'), '/app/tasks')
@@ -244,10 +247,10 @@ test('a new item starts in the space and project of the screen behind the form',
     '/app/tasks',
     '/app/tasks/',
     '/app/task-map',
-    '/app/plan',
     '/app/settings/recurrences',
   ])
     assert.deepEqual(from(path, 7), { spaceId: 22, categoryId: 7 }, path)
+  assert.deepEqual(from('/app/plan', 7), {}, 'the arrangement screen belongs to no space')
   assert.deepEqual(from('/app/tasks', null), {}, 'whole space: no project')
   assert.deepEqual(from('/app/tasks', 8), {}, 'completed project')
   assert.deepEqual(from('/app/tasks', 9), {}, 'deleted project')

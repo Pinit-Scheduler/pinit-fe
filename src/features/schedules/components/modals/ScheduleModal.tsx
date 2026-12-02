@@ -45,6 +45,7 @@ const ScheduleModal = ({ mode, schedule, onClose, closing = false }: ScheduleMod
         description: values.description,
         date: toApiDateTimeWithZone(values.date),
         scheduleType: values.scheduleType,
+        timePinned: values.timePinned === true,
       }
       let result: ScheduleResponse | null = null
       if (mode === 'create') {
@@ -79,6 +80,7 @@ const ScheduleModal = ({ mode, schedule, onClose, closing = false }: ScheduleMod
         description: schedule.description,
         date: toDateFromApi(schedule.date),
         scheduleType: schedule.scheduleType ?? 'DEEP_WORK',
+        timePinned: schedule.timePinned === true,
       }
     : undefined
 
@@ -103,6 +105,7 @@ const ScheduleModal = ({ mode, schedule, onClose, closing = false }: ScheduleMod
           initialValues={initialValues}
           onSubmit={handleSubmit}
           submitLabel={mode === 'create' ? '일정 추가' : '일정 수정'}
+          recurring={mode === 'edit' && Boolean(schedule?.recurrence)}
         />
       </div>
     </Modal>

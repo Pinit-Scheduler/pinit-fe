@@ -7,7 +7,8 @@ import { errorMessage } from './support/errors.mjs'
 
 // BE ADR-0037 §8: a schedule is personal. The edit page sends only its content and never waits for
 // project data; '@features/categories' is left out of the stubs so importing it again fails here.
-const createHarness = ({ recurring = false } = {}) => {
+const createHarness = ({ recurring = false, timePinned = false, conflict = false, scope = 'ALL' } = {}) => {
+  const compared = []
   const saved = [],
     exits = [],
     seriesUpdated = [],
@@ -22,6 +23,7 @@ const createHarness = ({ recurring = false } = {}) => {
     date: { dateTime: '2026-11-03T10:00:00', zoneId: 'Asia/Seoul' },
     scheduleType: 'DEEP_WORK',
     plannedDuration: 'PT30M',
+    timePinned,
     // The read-time display place and owner (ADR-0037 §7); the form must not echo them back.
     spaceId: 31,
     projectId: 7,
@@ -68,6 +70,7 @@ const createHarness = ({ recurring = false } = {}) => {
     '../../api/schedules': {
       updateSchedule: async (id, payload) => {
         if (failContent) throw new Error('content failed')
+        if (conflict) throw new Error('409')
         saved.push([id, payload])
         return { ...schedule, ...payload }
       },
@@ -81,7 +84,7 @@ const createHarness = ({ recurring = false } = {}) => {
       minutesToIsoDuration: (value) => `PT${value}M`,
     },
     '@features/recurrence/components/RecurrenceScopeDialog': {
-      useRecurrenceScope: () => ({ dialog: null, ask: async () => 'ALL' }),
+      useRecurrenceScope: () => ({ dialog: null, ask: async () => scope }),
     },
     '@features/recurrence/utils/seriesMutations': {
       confirmAndUpdateSeries: async (...args) => {
@@ -150,7 +153,13 @@ const createHarness = ({ recurring = false } = {}) => {
       if (name === '@features/spaces/MyInputDisclosure')
         return { default: () => null }
       if (name === '@features/spaces/conflicts')
-        return { changedInput: () => [], isEditConflict: () => false }
+        return {
+          changedInput: (server, mine, labels) => {
+            compared.push({ server, mine, labels })
+            return []
+          },
+          isEditConflict: () => conflict,
+        }
       if (name === '@constants/schedules' && !(name in dependencies))
         return { scheduleTypeLabel: {} }
       assert.ok(name in dependencies, `Unexpected dependency ${name}`)
@@ -173,6 +182,7 @@ const createHarness = ({ recurring = false } = {}) => {
       failContent = value
     },
     saved,
+    compared,
     exits,
     seriesUpdated,
     events,
@@ -275,4 +285,55 @@ test('a failed recurring save keeps the draft; the retry commits content only', 
   assert.equal(h.seriesUpdated[0][1], 'ALL')
   assert.equal(h.seriesUpdated[0].length, 4)
   assert.deepEqual(h.exits, ['/app/schedules'])
+})
+
+test('the editor starts from the schedule pin; a title-only save keeps it as it was', async () => {
+  for (const timePinned of [false, true]) {
+    const h = createHarness({ timePinned })
+    const form = h.render()
+    assert.equal(form.props.initialValues.timePinned, timePinned)
+    await form.props.onSubmit({ ...form.props.initialValues, title: 'only the title' })
+    assert.equal(h.saved[0][1].timePinned, timePinned, 'untouched start time leaves the pin alone')
+  }
+})
+
+test('a start time the user changed saves the pin the form carries', async () => {
+  const h = createHarness()
+  const form = h.render()
+  // The form turns the pin on in the same call as the date change.
+  await form.props.onSubmit({ ...form.props.initialValues, date: new Date('2026-11-03T02:00:00Z'), timePinned: true })
+  assert.equal(h.saved[0][1].timePinned, true)
+  await form.props.onSubmit({ ...form.props.initialValues, date: new Date('2026-11-03T02:00:00Z'), timePinned: false })
+  assert.equal(h.saved[1][1].timePinned, false, 'turned off before saving')
+})
+
+test('the form hides 시각 고정 only when the schedule is a recurring one', () => {
+  assert.equal(createHarness().render().props.recurring, false)
+  assert.equal(createHarness({ recurring: true }).render().props.recurring, true)
+})
+
+test('a conflict keeps a changed 시각 고정 in "내 입력" so a reload does not lose it silently', async () => {
+  const h = createHarness({ conflict: true, timePinned: false })
+  const form = h.render()
+  assert.equal(await form.props.onSubmit({ ...form.props.initialValues, timePinned: true }), false)
+  assert.equal(h.compared.length, 1)
+  const { server, mine, labels } = h.compared[0]
+  assert.equal(labels.timePinned, '시각 고정')
+  assert.equal(server.timePinned, '꺼짐')
+  assert.equal(mine.timePinned, '켜짐')
+})
+
+test('a recurring occurrence keeps its pin as it was, even if the values carry a changed one', async () => {
+  // 반복 일정에는 토글이 없다. 날짜를 바꿔도 보이지 않는 고정을 보내거나 "내 입력"에 띄우지 않는다.
+  for (const timePinned of [false, true]) {
+    const h = createHarness({ recurring: true, scope: 'THIS', timePinned })
+    const form = h.render()
+    await form.props.onSubmit({ ...form.props.initialValues, date: new Date('2026-11-03T02:00:00Z'), timePinned: !timePinned })
+    assert.equal(h.saved.length, 1)
+    assert.equal(h.saved[0][1].timePinned, timePinned)
+  }
+  const h = createHarness({ recurring: true, scope: 'THIS', conflict: true, timePinned: false })
+  const form = h.render()
+  await form.props.onSubmit({ ...form.props.initialValues, date: new Date('2026-11-03T02:00:00Z'), timePinned: true })
+  assert.equal(h.compared[0].mine.timePinned, h.compared[0].server.timePinned, 'no 시각 고정 row the member never saw')
 })

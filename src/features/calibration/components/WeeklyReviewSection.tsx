@@ -69,7 +69,7 @@ const WeeklyReviewSection = ({ weekStart }: Props) => {
     try {
       const calibration = await updateTimeCalibration(enabled)
       setReview({ ...review, calibration })
-      addToast(enabled ? '이제 하루 계획에 보정을 적용해요.' : '하루 계획 보정을 껐어요.', 'success')
+      addToast(enabled ? '이제 자동 배치에 보정을 적용해요.' : '자동 배치 보정을 껐어요.', 'success')
     } catch (err) {
       addToast(getRequestFailureMessage(err, '보정 설정을 바꾸지 못했어요.'), 'error')
     } finally {
@@ -191,7 +191,7 @@ const WeeklyReviewSection = ({ weekStart }: Props) => {
           />
           <span>
             플래너에 보정 적용
-            <small>켜면 하루 계획 블록 길이에 이 계수를 곱해요. 직접 만드는 일정에는 영향이 없어요.</small>
+            <small>켜면 오늘 일정 자동 배치에서 작업에 연결된 일정이 짧으면 (계수 × 작업 예상 시간)까지 늘려요. 직접 만드는 일정에는 영향이 없어요.</small>
           </span>
         </label>
       </div>

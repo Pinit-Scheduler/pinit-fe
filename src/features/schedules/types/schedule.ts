@@ -32,6 +32,8 @@ export type ScheduleResponse = {
   scheduleType: ScheduleTaskType
   state: ScheduleState
   taskId?: number
+  /** 켜 두면 자동 배치가 이 일정을 옮기지 않는다. 서버는 항상 보내지만 목업 데이터는 빠뜨릴 수 있어 없으면 false로 본다 */
+  timePinned?: boolean
   /** 계획 길이(ISO-8601). v2 응답에는 항상 있다 */
   plannedDuration?: string
   /** 반복 회차이면 시리즈와 회차 날짜(ADR-0019). 아니면 null */
@@ -49,6 +51,7 @@ export type ScheduleRequest = {
   date: DateTimeWithZone
   scheduleType: ScheduleTaskType
   taskId?: number
+  timePinned?: boolean
 }
 
 export type ScheduleFormValues = {
@@ -61,6 +64,8 @@ export type ScheduleFormValues = {
   /** 계획 길이(분) 입력칸 값. 비우면 서버 기본값(새 일정 30분)이나 기존 값 */
   plannedDurationMinutes?: string
   taskId?: number
+  /** 시각 고정. 시작 시간을 직접 바꾸면 폼이 켠다 */
+  timePinned: boolean
 }
 
 export type ScheduleSummary = {
@@ -81,6 +86,7 @@ export type ScheduleSummary = {
   /** 계획 길이(ISO-8601) */
   plannedDuration?: string
   taskId?: number
+  timePinned?: boolean
   /** 반복 회차이면 시리즈와 회차 날짜(ADR-0019) */
   recurrence?: RecurrenceRef | null
   // optional legacy fields

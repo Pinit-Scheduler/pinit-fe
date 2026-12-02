@@ -249,3 +249,32 @@
   color: var(--c-slate-500);
   font-size: 12px;
 }
+
+.schedule-form__pin {
+  align-items: flex-start;
+}
+
+.schedule-form__pin-toggle {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--border-color, currentColor);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+}
+
+.schedule-form__pin-toggle[aria-pressed='true'] {
+  font-weight: 600;
+  border-width: 2px;
+}
+
+.schedule-form__pin-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.schedule-form__pin-label .workspace-icon {
+  width: 16px;
+  height: 16px;
+}

@@ -1,59 +1,87 @@
 .day-replan {
   padding: 16px;
   border: 1px solid var(--c-slate-200);
-  border-left: 3px solid var(--c-blue-600);
   border-radius: 10px;
   background: var(--c-surface);
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.day-replan h2, .day-replan h3, .day-replan p { margin: 0; }
-.day-replan h2 { font-size: 17px; }
-.day-replan h3 { font-size: 14px; }
-.day-replan__heading, .day-replan__summary, .day-replan__apply { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.day-replan__heading p, .day-replan__policy, .day-replan__hint, .day-replan__date, .day-replan__summary > span { font-size: 12px; color: var(--c-slate-600); line-height: 1.65; }
-.day-replan__heading p { margin-top: 4px; }
-.day-replan__scope { color: var(--c-slate-700); font-size: 12px; font-weight: 600; line-height: 1.65; }
-.day-replan__date { flex-shrink: 0; }
-.day-replan__controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
-.day-replan__delay { display: flex; align-items: center; gap: 6px; }
-.day-replan__delay input { width: 78px; min-height: 40px; padding: 8px; border: 1px solid var(--c-slate-300); border-radius: 7px; color: var(--c-slate-900); background: var(--c-surface); }
-.day-replan__primary { min-height: 40px; padding: 9px 12px; border: 0; border-radius: 8px; background: var(--c-blue-600); color: var(--workspace-on-accent, #fff); font-size: 13px; font-weight: 600; }
+.day-replan h2, .day-replan p { margin: 0; }
+.day-replan h2 { font-size: 14px; font-weight: 600; }
+.day-replan__summary, .day-replan__apply { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.day-replan__hint, .day-replan__date, .day-replan__summary > span { font-size: 12px; color: var(--c-slate-500); line-height: 1.6; }
+.day-replan__task { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--c-slate-600); font-size: 12px; line-height: 1.6; }
+.day-replan__task small { color: var(--c-slate-500); }
+/* 입력 줄: 라벨, 여유 입력과 단위, 미리보기 버튼. 날짜는 오른쪽 끝에 조용히 둔다. */
+.day-replan__controls { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--c-slate-700); }
+.day-replan__date { margin-left: auto; flex-shrink: 0; }
+.day-replan__controls > .day-replan__error { flex-basis: 100%; }
+.day-replan__delay { display: flex; align-items: center; gap: 8px; color: var(--c-slate-600); }
+.day-replan__delay input { width: 72px; min-height: 40px; padding: 8px; border: 1px solid var(--c-slate-300); border-radius: 8px; color: var(--c-slate-900); background: var(--c-surface); font-variant-numeric: tabular-nums; }
+.day-replan__primary { min-height: 40px; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--c-blue-600); color: var(--workspace-on-accent, #fff); font-size: 13px; font-weight: 600; }
 .day-replan__primary { transition: opacity var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease); }
 .day-replan__primary:not(:disabled):active { transform: scale(var(--motion-press-scale)); }
 .day-replan__primary:disabled { opacity: .55; cursor: default; }
-.day-replan input:focus-visible, .day-replan button:focus-visible, .day-replan summary:focus-visible { outline: 2px solid var(--c-blue-600); outline-offset: 3px; }
-.day-replan__preview { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--c-slate-200); padding-top: 12px; animation: motion-rise-in var(--motion-enter) var(--motion-ease) both; }
+.day-replan input:focus-visible, .day-replan button:focus-visible, .day-replan__row:focus-visible, .day-replan h2:focus-visible { outline: 2px solid var(--c-blue-600); outline-offset: 4px; }
+.day-replan__preview { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--c-slate-200); padding-top: 12px; animation: motion-rise-in var(--motion-enter) var(--motion-ease) both; }
 /* A preview that is replaced or applied fades out where it was. */
 .day-replan__preview[data-state='closing'] { animation: motion-fade-out var(--motion-exit) var(--motion-ease-exit) both; pointer-events: none; }
 /* The proposed moves arrive one after another, a little after the preview itself. */
 .day-replan__changes > li { animation: motion-rise-in var(--motion-enter) var(--motion-ease) both; animation-delay: calc(60ms + var(--replan-stagger, 0) * var(--motion-stagger)); }
 .day-replan__changes, .day-replan__reasons ul { list-style: none; padding: 0; margin: 0; }
-.day-replan__changes > li + li { border-top: 1px solid var(--c-slate-200); }
-.day-replan__change { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0; cursor: pointer; }
-.day-replan__change > input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--c-blue-600); }
-.day-replan__change-content { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.day-replan__title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-.day-replan__times { display: flex; align-items: center; gap: 16px; font-size: 14px; font-variant-numeric: tabular-nums; }
-.day-replan__times > span { display: flex; flex-direction: column; gap: 3px; }
-.day-replan__times small { font-size: 11px; color: var(--c-slate-500); }
-.day-replan__times > span:last-child time { color: var(--c-blue-600); font-weight: 600; }
-.day-replan__error, .day-replan__success, .day-replan__empty { font-size: 13px; line-height: 1.65; }
+.day-replan__changes > li + li, .day-replan__reasons li + li { border-top: 1px solid var(--c-slate-200); }
+/* The timetable: the slot on the left is where the schedule sits once applied as chosen. */
+.day-replan__row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 8px 0 12px; }
+/* 시각은 제목 줄(핀 단추 높이 36px)의 가운데에 맞춘다. */
+.day-replan__slot { font-size: 13px; line-height: 36px; font-variant-numeric: tabular-nums; color: var(--c-slate-500); }
+/* 색은 옮겨질 줄의 새 시각에만 쓴다. */
+.day-replan__row[data-moved] .day-replan__slot { color: var(--c-blue-600); font-weight: 600; }
+.day-replan__change-content, .day-replan__reasons li { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.day-replan__change { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.day-replan__change > input { width: 16px; height: 16px; margin: 0; flex-shrink: 0; accent-color: var(--c-blue-600); }
+.day-replan__title { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--c-slate-900); overflow-wrap: anywhere; }
+/* 줄의 꼬리표: 원래 시각, 기록 기반 길이, 유지·못 옮김 이유. 흐린 작은 글씨로 점(·)을 사이에 둔다. */
+.day-replan__meta { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 12px; line-height: 1.6; color: var(--c-slate-500); font-variant-numeric: tabular-nums; }
+.day-replan__meta > span + span::before { content: '·'; margin-right: 8px; }
+/* 제목 줄: 제목(과 체크) 왼쪽, 시각 고정 핀 오른쪽 끝. */
+.day-replan__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
+/* 시각 고정: 글자 없는 핀 단추. 꺼지면 흐리고, 켜지면 강조색. */
+.day-replan__pin { display: inline-grid; place-items: center; flex-shrink: 0; position: relative; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--c-slate-400); cursor: pointer; transition: color var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease); }
+.day-replan__pin .workspace-icon { width: 20px; height: 20px; }
+.day-replan__pin:not(:disabled):hover { background: var(--c-slate-100); color: var(--c-slate-600); }
+.day-replan__pin[aria-checked='true'] { color: var(--c-blue-600); background: var(--c-blue-50); }
+.day-replan__pin:disabled { opacity: .55; cursor: default; }
+/* 툴팁: 단추 위 오른쪽 끝에 붙는다. 이름은 aria-label이 따로 갖고 있어 이 글자는 읽히지 않는다. */
+.day-replan__pin::after { content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 4px); padding: 4px 8px; border-radius: 8px; background: var(--c-slate-800); color: var(--c-surface); font-size: 12px; line-height: 1.6; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity var(--motion-fast) var(--motion-ease); }
+.day-replan__pin:focus-visible::after { opacity: 1; }
+@media (hover: hover) { .day-replan__pin:hover::after { opacity: 1; } }
+/* 고정 때문에 남는 줄의 꼬리표: 토글과 같은 핀 아이콘. */
+.day-replan__tag { display: inline-flex; align-items: center; gap: 4px; }
+.day-replan__tag .workspace-icon { width: 16px; height: 16px; }
+.day-replan__error, .day-replan__success, .day-replan__empty { font-size: 13px; line-height: 1.6; }
 .day-replan__error, .day-replan__success { animation: motion-fade-in var(--motion-base) var(--motion-ease) both; }
 .day-replan__error { color: var(--c-red-700); }
 .day-replan__success { color: var(--c-emerald-800); }
 .day-replan__empty { color: var(--c-slate-600); padding: 8px 0; }
-.day-replan__reasons { font-size: 13px; }
-.day-replan__reasons summary { cursor: pointer; min-height: 36px; padding: 8px 0; font-weight: 600; }
-.day-replan__reasons li { display: flex; flex-direction: column; gap: 3px; padding: 8px 0; }
-.day-replan__reasons li span { color: var(--c-slate-600); font-size: 12px; line-height: 1.65; }
-.day-replan__apply { border-top: 1px solid var(--c-slate-200); padding-top: 12px; font-size: 13px; }
+.day-replan__reasons { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--c-slate-200); padding-top: 12px; }
+.day-replan__reasons li { padding: 8px 0; }
+.day-replan__apply { justify-content: flex-end; border-top: 1px solid var(--c-slate-200); padding-top: 12px; }
 @media (max-width: 760px) {
   .day-replan { padding: 12px; }
   .day-replan__primary, .day-replan__delay input { min-height: 44px; }
-  .day-replan__times { gap: 10px; font-size: 13px; }
-  .day-replan__heading { align-items: flex-start; }
+  .day-replan__row { grid-template-columns: 1fr; gap: 4px; }
+  .day-replan__pin { width: 44px; height: 44px; margin-right: -8px; }
+  /* 폰에서는 시각이 위 줄이라 맞출 필요가 없다. 핀이 없는 줄은 제목 높이만큼만. */
+  .day-replan__head { min-height: 0; }
+  .day-replan__slot { line-height: 20px; padding-top: 4px; }
+  .day-replan__apply .day-replan__primary { flex: 1; }
+  /* 폰: 첫 줄은 라벨과 날짜, 둘째 줄은 여유 입력과 미리보기 버튼. */
+  .day-replan__controls > label { order: 0; flex: 1 0 60%; }
+  .day-replan__date { order: 1; }
+  .day-replan__delay { order: 2; }
+  .day-replan__controls > .day-replan__primary { order: 3; }
+  .day-replan__controls > .day-replan__error { order: 4; }
 }
 
 /* Reduced motion: keep the fades, drop the travel and the stagger wait. */

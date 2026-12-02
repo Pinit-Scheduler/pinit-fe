@@ -88,7 +88,7 @@ test('fixture keys and anchors match the ADR contract', () => {
   const planner = fixture.features.find((feature) => feature.key === 'planner')
   assert.deepEqual(
     planner.guide.principle.map((group) => group.heading),
-    ['후보', '우선순위', '시간창과 기존 일정', '하루 목표', '배치 방법', '승인과 재검사', '배치하지 못한 이유'],
+    ['순서', '그대로 두는 일정', '시각 고정'],
   )
 
   const strings = JSON.stringify(fixture)

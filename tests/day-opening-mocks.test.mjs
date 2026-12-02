@@ -762,3 +762,19 @@ test('R3는 scheduleIds도 받는다', async () => {
   assert.deepEqual(asTask.body.items.map((i) => [i.taskId, i.scheduleId]), [[carrying.taskId, null]], '그 할 일은 taskIds로 받는다')
   assert.equal((await api(TODAY + '/suggestions', 'POST', { taskIds: [], scheduleIds: 'x' })).status, 400)
 })
+
+test('마무리가 남의 일정이 붙은 할 일에 내 일정을 만들면 그 연결을 끊고 담당자를 나로 바꾼다', async () => {
+  const { api, load } = start()
+  const { mockSchedules } = load('src/mocks/db.ts')
+  const { placementOf } = load('src/mocks/workspaceState.ts')
+  const { today } = await firstSave(api, [timed(4, '11:30', 60)])
+  const other = { ...mockSchedules[0], id: 9001, ownerId: 2, taskId: 4, state: 'NOT_STARTED' }
+  mockSchedules.push(other)
+  placementOf('task', 4).assigneeId = 2
+  const done = await api(TODAY + '/finish', 'POST', finishBody(load, today.date, 1, [4]))
+  assert.equal(done.status, 200)
+  assert.equal(other.taskId, undefined, '다른 회원 일정은 할 일과의 연결이 끊긴다')
+  assert.equal(placementOf('task', 4).assigneeId, 1, '담당자는 마무리한 나')
+  const made = mockSchedules.find((s) => s.taskId === 4 && s.ownerId === 1)
+  assert.deepEqual([made.date.dateTime, made.plannedDuration], [at('11:30'), 'PT1H'])
+})
