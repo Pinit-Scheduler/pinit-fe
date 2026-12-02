@@ -17,6 +17,126 @@ export type ScheduleOrigin = 'EXISTING' | 'CREATED' | 'MOVED'
 
 export type Streak = { current: number; todayDone: boolean }
 
+/** 서버 규칙 계약(`server-rules-contract.md`)의 이름 그대로. 화면은 서버가 준 계획 값을 그린다. */
+export type DraftKind = 'NEW' | 'MOVE' | 'SCHEDULE'
+export type PlanStep = 'WHY' | 'DONE' | 'TIME' | 'WHEN' | 'BUDGET' | 'FIRST'
+export type Ref = { taskId: number | null; scheduleId: number | null }
+export type RefView = Ref & { key: string }
+/** `reask`·`resume`의 원소. `key`는 `BUDGET`일 때만 `null`. */
+export type StepRef = { key: string | null; step: PlanStep }
+
+export type PlanItemView = {
+  key: string
+  itemId: number | null
+  kind: DraftKind
+  taskId: number | null
+  scheduleId: number | null
+  taskVersion: number | null
+  title: string
+  importance: number | null
+  deadlineDate: string | null
+  impact: string | null
+  impactSource: AnswerSource | null
+  doneCondition: string | null
+  doneConditionSource: AnswerSource | null
+  plannedMinutes: number | null
+  defaultMinutes: number
+  minutes: number
+  plannedStart: string | null
+  scheduleStart: string | null
+  deferred: boolean
+  deferrable: boolean
+  asks: PlanStep[]
+  missing: PlanStep[]
+}
+
+export type PanelRowView = {
+  key: string
+  n: number
+  title: string
+  time: string | null
+  impact: string | null
+  doneCondition: string | null
+  minutes: number | null
+  focused: boolean
+}
+
+export type PlanBudget = {
+  selectedMinutes: number
+  capacityMinutes: number
+  overMinutes: number
+  fits: boolean
+  deferChanged: boolean
+  showList: boolean
+}
+
+export type FocusView = {
+  key: string
+  step: 'TIME' | 'WHEN' | null
+  chips: number[] | null
+  calibration: { factor: number; suggestedMinutes: number; offer: boolean } | null
+  options: string[] | null
+  selected: string | null
+  canDefer: boolean
+}
+
+export type DayOpeningPlanView = {
+  items: PlanItemView[]
+  first: RefView | null
+  picked: RefView[] | null
+  panel: {
+    rows: PanelRowView[]
+    firstTime: string | null
+    untimedFrom: number | null
+    focusIndex: number | null
+    deferred: { key: string; title: string }[]
+  }
+  budget: PlanBudget
+  focus: FocusView | null
+  finish: { ready: boolean; blocking: { itemId: number | null; key: string; steps: PlanStep[] }[] }
+  reask: StepRef[]
+  resume: StepRef | null
+  limits: { max: number; count: number; full: boolean }
+}
+
+export type PlanResponse = { version: number; plan: DayOpeningPlanView }
+
+export type PickEntryView = {
+  key: string
+  kind: DraftKind
+  taskId: number | null
+  scheduleId: number | null
+  taskVersion: number | null
+  title: string
+  importance: number | null
+  deadlineDate: string | null
+  defaultMinutes: number
+  calibrationFactor: number | null
+  scheduleStart: string | null
+  preselected: boolean
+}
+
+export type CardRowView = {
+  itemId: number
+  taskId: number | null
+  scheduleId: number | null
+  time: string | null
+  title: string
+  doneCondition: string | null
+  plannedMinutes: number | null
+  available: boolean
+  outcome: Outcome
+  taskState: TaskState | null
+}
+
+export type OutcomeTargetView = {
+  itemId: number
+  taskId: number | null
+  scheduleId: number | null
+  title: string
+  doneCondition: string | null
+}
+
 export type DayOpeningItemView = {
   id: number
   taskId: number | null
@@ -85,7 +205,7 @@ export type WarmupQuestion = {
 
 export type SuggestionAvailability = {
   available: boolean
-  consent: { currentVersion: string; consented: boolean; provider: string }
+  consent: { currentVersion: string; consented: boolean; provider: string; ask: boolean }
   dailyLimit: number
   usedToday: number
 }
@@ -103,6 +223,12 @@ export type DayOpeningToday = {
   warmup: WarmupQuestion | null
   yesterdayPending: DayOpeningItemView[]
   suggestions: SuggestionAvailability
+  plan: DayOpeningPlanView
+  pickCatalog: PickEntryView[]
+  pickInitial: RefView[]
+  autoOpen: { eligible: boolean }
+  card: { state: 'START' | 'RESUME' | 'DONE'; rows: CardRowView[] }
+  outcomeTargets: OutcomeTargetView[]
 }
 
 /** 할 일 항목(`taskId`)이거나 일정 항목(`scheduleId`)이다. 둘을 함께 싣지 않는다. */
@@ -123,6 +249,33 @@ export type SaveRequest = { date: string; expectedVersion: number; items: SaveIt
   firstTaskId: number | null
   firstScheduleId: number | null
 }
+
+export type FocusRequest = Ref & { step: 'TIME' | 'WHEN' | null }
+
+export type PlanItemRequest = Ref & {
+  impact: string | null
+  impactSource: AnswerSource | null
+  doneCondition: string | null
+  doneConditionSource: AnswerSource | null
+  plannedMinutes: number | null
+  plannedStart: string | null
+  deferred: boolean
+}
+
+/** `PUT /today`와 `POST /today/evaluate`의 같은 본문. */
+export type PlanRequest = {
+  date: string
+  expectedVersion: number
+  items: PlanItemRequest[]
+  firstTaskId: number | null
+  firstScheduleId: number | null
+  picking?: Ref[]
+  focus?: FocusRequest
+  shrink?: Ref
+}
+
+/** version 없는 본문. 저장 줄·계산 줄이 그때의 version을 붙인다. */
+export type PlanDraft = Omit<PlanRequest, 'expectedVersion'>
 
 export type SuggestionsResponse = {
   source: SuggestionSource
@@ -167,6 +320,12 @@ export type ScheduleFailureCode = 'SLOT_TAKEN' | 'TASK_CHANGED' | 'NOT_SCHEDULAB
 export type FinishFailure =
   | SaveFailure
   | {
+      kind: 'answer-missing'
+      message: string
+      latestVersion: number | null
+      items: { itemId: number | null; key: string; steps: PlanStep[] }[]
+    }
+  | {
       kind: 'schedule'
       code: ScheduleFailureCode
       message: string
@@ -178,8 +337,20 @@ const SAVE_FAILED = LABELS.common.saveFailedMessage
 
 export const fetchDayOpeningToday = (signal?: AbortSignal) => httpClient<DayOpeningToday>(url('/today'), { signal })
 
-export const saveDayOpening = (request: SaveRequest) =>
-  httpClient<{ version: number }>(url('/today'), { method: 'PUT', json: request })
+/** 옛 저장 줄(`SaveRequest`)은 Task 10까지 같은 함수로 보낸다. 응답의 `plan`은 옛 줄이 읽지 않는다. */
+export const saveDayOpening = (request: PlanRequest | SaveRequest) =>
+  httpClient<PlanResponse>(url('/today'), { method: 'PUT', json: request })
+
+/** 계산(읽기 전용). 저장과 같은 본문을 보내고 version을 올리지 않는다. */
+export const evaluateDayOpening = (request: PlanRequest, signal?: AbortSignal) =>
+  httpClient<PlanResponse>(url('/today/evaluate'), { method: 'POST', json: request, signal })
+
+/** 고르기 검색. `query`는 서버가 앞뒤 공백을 뺀 1~50자, `size`는 1~20이다. */
+export const searchPickableTasks = (query: string, size: number, signal?: AbortSignal) =>
+  httpClient<{ query: string; entries: PickEntryView[]; empty: boolean }>(
+    `${url('/today/pickable-tasks')}?${new URLSearchParams({ query, size: String(size) })}`,
+    { signal },
+  )
 
 /** R3. `taskIds`는 할 일이 있는 항목(할 일이 붙은 오늘 일정 포함)의 할 일, `scheduleIds`는 할 일 없는 일정만이다. */
 export const requestSuggestions = (taskIds: number[], scheduleIds: number[], signal?: AbortSignal) =>
@@ -190,7 +361,7 @@ export const finishDayOpening = (body: {
   expectedVersion: number
   taskVersions: { taskId: number; expectedVersion: number }[]
 }) =>
-  httpClient<{ version: number; streak: Streak }>(url('/today/finish'), { method: 'POST', json: body })
+  httpClient<{ version: number; streak: Streak; streakBumped: boolean }>(url('/today/finish'), { method: 'POST', json: body })
 
 export const reopenDayOpening = (body: { date: string; expectedVersion: number }) =>
   httpClient<{ version: number }>(url('/today/reopen'), { method: 'POST', json: body })
@@ -242,6 +413,34 @@ export const toSaveRequest = (draft: Draft, date: string, expectedVersion: numbe
   }),
   firstTaskId: keyId(draft.firstKey, 't'),
   firstScheduleId: keyId(draft.firstKey, 's'),
+})
+
+/**
+ * 에코 규칙: SCHEDULE은 `{scheduleId}`만, 아니면 `{taskId}`만 참조로 싣는다. 답 넷·plannedMinutes·plannedStart·deferred는 그대로,
+ * `first`는 firstTaskId/firstScheduleId로. extras는 준 칸만 싣는다(없는 칸은 키째 싣지 않는다).
+ */
+export const toPlanRequest = (
+  plan: Pick<DayOpeningPlanView, 'items' | 'first'>,
+  date: string,
+  extras: { picking?: Ref[]; focus?: FocusRequest; shrink?: Ref } = {},
+): PlanDraft => ({
+  date,
+  items: plan.items.map((item): PlanItemRequest => ({
+    taskId: item.kind === 'SCHEDULE' ? null : item.taskId,
+    scheduleId: item.kind === 'SCHEDULE' ? item.scheduleId : null,
+    impact: item.impact,
+    impactSource: item.impactSource,
+    doneCondition: item.doneCondition,
+    doneConditionSource: item.doneConditionSource,
+    plannedMinutes: item.plannedMinutes,
+    plannedStart: item.plannedStart,
+    deferred: item.deferred,
+  })),
+  firstTaskId: plan.first?.taskId ?? null,
+  firstScheduleId: plan.first?.scheduleId ?? null,
+  ...(extras.picking !== undefined ? { picking: extras.picking } : {}),
+  ...(extras.focus !== undefined ? { focus: extras.focus } : {}),
+  ...(extras.shrink !== undefined ? { shrink: extras.shrink } : {}),
 })
 
 /** 서버가 답한 실패(ApiError)의 상태와 본문. ApiError는 다른 vm 컨텍스트에서 올 수 있어 `name`으로 가린다. */
@@ -307,9 +506,28 @@ const failedItemsOf = (items: unknown) =>
       })
     : []
 
-/** 마무리 실패를 가른다. 409 `SLOT_TAKEN`·`TASK_CHANGED`·`NOT_SCHEDULABLE`은 일정 실패(서버 문구와 항목별 사유 그대로), 나머지는 `classifySaveError`와 같다. */
+const blockingOf = (items: unknown) =>
+  Array.isArray(items)
+    ? items.flatMap((entry: unknown) => {
+        if (!entry || typeof entry !== 'object') return []
+        const { itemId, key, steps } = entry as Record<string, unknown>
+        if (typeof key !== 'string' || !Array.isArray(steps) || (itemId !== null && typeof itemId !== 'number')) return []
+        return [{ itemId: itemId as number | null, key, steps: steps.filter((step): step is PlanStep => typeof step === 'string') }]
+      })
+    : []
+
+/** 마무리 실패를 가른다. 409 `ANSWER_MISSING`은 답 없는 항목(서버 문구와 `finish.blocking` 그대로), 409 `SLOT_TAKEN`·`TASK_CHANGED`·`NOT_SCHEDULABLE`은 일정 실패(서버 문구와 항목별 사유 그대로), 나머지는 `classifySaveError`와 같다. */
 export const classifyFinishError = (error: unknown): FinishFailure => {
   const response = answered(error)
+  if (response?.status === 409 && response.body.code === 'ANSWER_MISSING') {
+    const { latestVersion } = response.body
+    return {
+      kind: 'answer-missing',
+      message: readFailureMessage(error) ?? SAVE_FAILED,
+      latestVersion: typeof latestVersion === 'number' ? latestVersion : null,
+      items: blockingOf(response.body.items),
+    }
+  }
   if (response?.status === 409 && SCHEDULE_CODES.has(String(response.body.code))) {
     return {
       kind: 'schedule',
