@@ -202,7 +202,9 @@
 
 ## pinit-docs 갱신 필요
 
-이 브랜치는 pinit-docs와 BE를 바꾸지 않는다. 병합할 때 다음이 필요하다.
+이 브랜치는 pinit-docs와 BE를 바꾸지 않는다. 병합할 때 다음 네 가지가 필요하다.
+
+2026-12-03: 아래 네 가지는 다른 브랜치에 준비해 두었고 둘 다 병합 전이다. pinit-docs `claude/dreamy-thompson-mhrpo5`(하루 열기 프로젝트 문서의 상태와 API 절, `docs/start-here.md`의 하루 열기 행, 설계 지도 `docs/design/README.md`·`frontend.md`·`task.md`의 "하루 열기와 규칙의 소유"), pinit-monolith `claude/dreamy-thompson-mhrpo5` `f5933bf7`(계약 문서: 저장 응답의 `deferChanged`·`showList` 기준과 mock 규칙 사본의 위치). 이 FE를 병합할 때 그 두 브랜치도 함께 병합한다.
 
 - pinit-docs 하루 열기 프로젝트 문서: A2 상태(FE가 서버 규칙을 그린다, 캐시 `v49`, 병합 = 배포, A1 운영 뒤 병합)와 이 문서의 링크.
 - pinit-docs 설계 지도: 하루 열기 규칙의 소유가 FE에서 BE로 옮겨졌다(FE에는 단계 이동·화면 상태·형식·저장 줄·계산 줄만 남고 규칙 사본은 FE mock에만 있다).
