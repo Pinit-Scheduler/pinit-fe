@@ -3,6 +3,7 @@ import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
 import type { Task } from '../features/tasks/types/task'
 import type { ScheduleResponse, ScheduleTaskType } from '../features/schedules/types/schedule'
+import type { AnswerSource, FocusRequest, PickEntryView, PlanItemRequest, Ref } from '../features/day-opening/api/dayOpeningApi'
 import { normalizeText, textLength } from '../features/mind-map/model/text'
 import { mockCalibrationFactor } from './calibration'
 import { mockCategoryOwnerId } from './categories'
@@ -24,6 +25,7 @@ import {
   type MockOpening,
   type MockScheduleOrigin,
 } from './dayOpeningRecords'
+import { planFor, savedPlanFor, type OwnSlotInput, type PlanContextInput, type SavedItemInput } from './dayOpeningPlan'
 import { effectiveExpectedMinutes, planningWindow } from './planner'
 import { moveScheduleToTrash, trashedTaskOf } from './trash'
 import { bumpVersion, canSee, personalSpaceId, placementOf } from './workspaceState'
@@ -34,6 +36,8 @@ dayjs.extend(timezone)
 // 개발용 모크. 하루 열기 경로(ADR-0038 §3·§4·§6, D1·D2 계획). 규칙의 최종 판정은 서버(D1 DayOpeningPolicy)다.
 // 문구는 D1 `DayOpeningErrorMessages`와 `RequestErrorMessages`의 것을 그대로 쓰고, 검사 차례와 400의 field·규칙 이름은
 // `DayOpeningControllerV2`·`DayOpeningControllerAdvice`·`DayOpeningService`를 따른다.
+// A1(ADR-0041)의 계산(`plan`, 계산·검색 경로, 새 거절)은 `dayOpeningPlan.ts`의 규칙 사본이 하고, 여기서는 그 맥락을 만들어
+// (`contextFor`, BE `DayOpeningPlanReader.read`) 검사·저장·응답 모양만 맡는다.
 
 const BASE = '/v2/day-openings'
 const MAX_ITEMS = 8
@@ -45,6 +49,10 @@ const MINUTE_STEP = 5
 const MAX_RANGE_DAYS = 62
 const MAX_CANDIDATES = 8
 const PRESELECTED = 3
+const FALLBACK_MINUTES = 60
+const SEARCH_MAX_QUERY = 50
+const SEARCH_DEFAULT_SIZE = 10
+const SEARCH_MAX_SIZE = 20
 const AI_DAILY_LIMIT = 10
 const HISTORY_DAYS = 62
 /** ADR-0039 §5: 모델에 일정의 제목·설명·시작·길이도 가므로 안내 버전을 올렸다. */
@@ -68,9 +76,10 @@ const MESSAGES = {
   START_NOT_TODAY: '시작 시각은 오늘 안으로 정해 주세요.',
   START_NOT_STEP: '시작 시각은 5분 단위로 정해 주세요.',
   FIRST_REF_INVALID: '가장 먼저 할 일은 하나만 정할 수 있어요. 다시 골라 주세요.',
-  FIRST_TASK_NOT_PICKED: '가장 먼저 할 일은 오늘 하기로 고른 할 일이어야 해요. 다시 골라 주세요.',
   TASK_NOT_PICKABLE: '고를 수 없는 할 일이 들어 있어요. 최신 내용을 불러온 뒤 다시 골라 주세요.',
   WITHDRAWN: '탈퇴한 회원의 하루 열기는 쓸 수 없어요.',
+  ALL_DEFERRED: '모두 미룰 수는 없어요. 오늘 할 일을 하나 이상 남겨 주세요.',
+  ANSWER_MISSING: '아직 답하지 않은 질문이 있어요. 표시된 일의 답을 채운 뒤 다시 마쳐 주세요.',
   CONCURRENT_CHANGE: '다른 화면에서 오늘의 하루 열기가 먼저 바뀌었어요. 최신 내용을 불러온 뒤 다시 골라 주세요.',
   DAY_CHANGED: '날짜가 바뀌었어요. 오늘의 하루 열기를 새로 시작해 주세요.',
   DAY_FINISHED: '오늘의 하루 열기는 이미 마쳤어요. 다시 정하기를 누른 뒤 고쳐 주세요.',
@@ -157,13 +166,17 @@ const errorBody = (status: number, error: string, path: string, errors: FieldErr
   json({ timestamp: new Date().toISOString(), status, error, message, path: `uri=${path}`, errors }, status)
 const badRequest = (path: string, field: string, rejectedValue: unknown, reason: string) =>
   errorBody(400, 'Bad Request', path, [{ field, rejectedValue: rejectedValue ?? null, reason }])
-/** `DayOpeningRequestException.shape`: 빠진 값·틀린 종류. 일반 문구로 답하고 어떻게 틀렸는지는 알리지 않는다. */
-const shapeError = (path: string, fields: { field: string; rejectedValue?: unknown }[]) =>
+type ShapeField = { field: string; rejectedValue?: unknown; reason?: string }
+/**
+ * `DayOpeningRequestException.shape`: 빠진 값·틀린 종류. 일반 문구로 답하고 어떻게 틀렸는지는 알리지 않는다. 다만 하나를 가리키지
+ * 않는 참조(`picking[j]`·`focus`·`shrink`)는 그 칸에 `ITEM_REF_INVALID` 문구를 싣는다(봉투의 message는 일반 문구).
+ */
+const shapeError = (path: string, fields: ShapeField[]) =>
   errorBody(
     400,
     'Bad Request',
     path,
-    fields.map(({ field, rejectedValue }) => ({ field, rejectedValue: rejectedValue ?? null, reason: MESSAGES.INVALID_REQUEST })),
+    fields.map(({ field, rejectedValue, reason }) => ({ field, rejectedValue: rejectedValue ?? null, reason: reason ?? MESSAGES.INVALID_REQUEST })),
     MESSAGES.INVALID_REQUEST,
   )
 /** JSON이 아닌 본문, 읽지 못한 주소 값: 다른 V2 경로와 같은 일반 400(`errors` 비움). */
@@ -444,14 +457,266 @@ const freeSpansOf = (actor: number, today: string, zoneId: string, now: number, 
   return free
 }
 
-/** 오늘 남은 분: 빈 구간 길이의 합을 5분 단위로 내린다(D1 `RemainingTime`). */
-const remainingMinutesOf = (free: Span[]) => {
-  if (remainingOverride !== null) return remainingOverride
-  const minutes = Math.floor(free.reduce((sum, span) => sum + (span.end - span.start), 0) / 60000)
-  return minutes - (minutes % MINUTE_STEP)
+const usedKey = (actor: number, date: string) => `${actor}|${date}`
+
+/** 할 일 없는 일정 후보: 시작 순, 8개까지. */
+const scheduleCandidatesOf = (actor: number, today: string, zoneId: string) =>
+  pickableSchedules(actor, today, zoneId)
+    .filter((schedule) => schedule.taskId === undefined)
+    .sort((a, b) => scheduleStartOf(a) - scheduleStartOf(b) || a.id - b.id)
+    .slice(0, MAX_CANDIDATES)
+
+/** 미리 고르기(D1 `Candidates.preselect`): 일정 후보를 먼저 채우고, 남은 자리에 오늘 일정이 붙은 할 일은 모두, 나머지는 순위대로 셋까지. */
+const preselectionOf = (ranked: Fact[], scheduleCount: number) => {
+  const schedules = Math.min(scheduleCount, MAX_ITEMS)
+  const room = MAX_ITEMS - schedules
+  const taskIds = new Set<number>()
+  let others = 0
+  for (const fact of ranked) {
+    if (taskIds.size >= room) break
+    if (fact.kind === 'TODAY_SCHEDULE') taskIds.add(fact.task.id)
+    else if (others < PRESELECTED) {
+      others += 1
+      taskIds.add(fact.task.id)
+    }
+  }
+  return { schedules, taskIds }
 }
 
-const usedKey = (actor: number, date: string) => `${actor}|${date}`
+// ---- 계산 맥락(A1 `DayOpeningPlanReader.read`) ----
+
+const scheduleStateOf = (schedule: ScheduleResponse | undefined): SavedItemInput['scheduleState'] => {
+  if (schedule === undefined) return 'GONE'
+  const { state } = schedule
+  return state === 'COMPLETED' || state === 'IN_PROGRESS' || state === 'SUSPENDED' ? state : 'NOT_STARTED'
+}
+
+/**
+ * 기록 행 한 줄(`DayOpeningPlanReader.savedItem`). 일정이 있으면 그 지금 시작을, 만들거나 옮긴 일정이면 분도 그 지금 길이를 쓴다.
+ * 다만 만들거나 옮긴 일정이 시작 전이면(다시 정하는 칸) 행에 저장한 시작·분을 쓰고, 없을 때만 일정의 값을 쓴다.
+ */
+const savedItemOf = (actor: number, row: MockItem): SavedItemInput => {
+  const schedule = row.scheduleId === null ? undefined : mineScheduleById(actor, row.scheduleId)
+  const state = row.scheduleId === null ? null : scheduleStateOf(schedule)
+  const follows = schedule !== undefined && madeByOpening(row.scheduleOrigin)
+  const keepsRow = follows && state === 'NOT_STARTED'
+  const start = !schedule ? row.plannedStart : keepsRow && row.plannedStart !== null ? row.plannedStart : scheduleStartOf(schedule)
+  const minutes = !follows
+    ? row.plannedMinutes
+    : keepsRow && row.plannedMinutes !== null
+      ? row.plannedMinutes
+      : roundedMinutesOf(schedule as ScheduleResponse)
+  return {
+    itemId: row.id,
+    taskId: row.taskId,
+    scheduleId: row.scheduleId,
+    position: row.position,
+    title: row.taskTitle,
+    impact: row.impact,
+    impactSource: row.impactSource as AnswerSource | null,
+    doneCondition: row.doneCondition,
+    doneConditionSource: row.doneConditionSource as AnswerSource | null,
+    plannedMinutes: minutes,
+    plannedStart: start === null ? null : instantText(start),
+    origin: row.scheduleOrigin,
+    scheduleState: state,
+    deferred: row.deferred,
+  }
+}
+
+/** 다시 정하는 칸(`SavedDraft.SavedItem.reschedulable`): 만들거나 옮긴 일정이 시작 전이거나 사라졌다. */
+const reschedulable = (item: SavedItemInput) =>
+  madeByOpening(item.origin) && (item.scheduleState === 'NOT_STARTED' || item.scheduleState === 'GONE')
+
+/** 이 기록이 만들거나 옮긴 일정이 아직 있고 시작 전이면 그 칸(`DayOpeningPlanReader.ownSlot`). */
+const ownSlotOf = (actor: number, row: MockItem): OwnSlotInput | null => {
+  const schedule = row.scheduleId === null ? undefined : mineScheduleById(actor, row.scheduleId)
+  if (!schedule || schedule.state !== 'NOT_STARTED' || (row.scheduleOrigin !== 'CREATED' && row.scheduleOrigin !== 'MOVED')) return null
+  const start = scheduleStartOf(schedule)
+  const end = start + (parseMinutes(schedule.plannedDuration) ?? 30) * 60000
+  return { scheduleId: schedule.id, taskId: row.taskId, origin: row.scheduleOrigin, start: instantText(start), end: instantText(end) }
+}
+
+/**
+ * 할 일 항목의 종류(`DayOpeningPlanReader.draftKindOf`): 후보 종류가 MOVE이면 MOVE, 이 기록이 옮긴 일정을 되돌리는 할 일이면 MOVE
+ * (오늘 일정이 붙은 할 일은 그 일정이 바로 옮긴 것일 때), 아니면 NEW.
+ */
+const draftKindOf = (taskId: number, kind: CandidateKind | null, linked: ScheduleResponse | undefined, saved: SavedItemInput[]) => {
+  if (kind === 'MOVE') return 'MOVE'
+  const moved = saved.some(
+    (item) =>
+      item.origin === 'MOVED' &&
+      item.taskId === taskId &&
+      (kind === 'TODAY_SCHEDULE' ? linked !== undefined && item.scheduleId === linked.id : reschedulable(item)),
+  )
+  return moved ? 'MOVE' : 'NEW'
+}
+
+/** 고를 수 있는 할 일 하나의 할 일 항목. 기본 분은 NEW·후보 아님이면 최근 기록 분이나 예상 시간, 아니면 붙은 일정 길이(§규칙 2). */
+const taskEntryOf = (actor: number, task: Task, today: string, zoneId: string, saved: SavedItemInput[]): PickEntryView => {
+  const schedule = linkedScheduleOf(actor, task.id)
+  const kind = kindOf(schedule, today, zoneId)
+  return {
+    key: `t:${task.id}`,
+    kind: draftKindOf(task.id, kind, schedule, saved),
+    taskId: task.id,
+    scheduleId: null,
+    taskVersion: placementOf('task', task.id).version,
+    title: task.title,
+    importance: task.importance,
+    deadlineDate: task.dueDate?.date ?? null,
+    defaultMinutes: kind === null || kind === 'NEW' || !schedule ? defaultMinutesOf(actor, task) : roundedMinutesOf(schedule),
+    calibrationFactor: mockCalibrationFactor(task.difficulty),
+    scheduleStart: null,
+    preselected: false,
+  }
+}
+
+/** 고를 수 있는 일정 하나의 일정 항목(`DayOpeningPlanReader.scheduleEntry`). 보이는 할 일이 붙었으면 그 제목·version·배수다. */
+const scheduleEntryOf = (actor: number, schedule: ScheduleResponse): PickEntryView => {
+  const task = schedule.taskId === undefined ? undefined : mockTasks.find((candidate) => candidate.id === schedule.taskId)
+  const visible = task && canSee(actor, placementOf('task', task.id)) ? task : undefined
+  return {
+    key: `s:${schedule.id}`,
+    kind: 'SCHEDULE',
+    taskId: schedule.taskId ?? null,
+    scheduleId: schedule.id,
+    taskVersion: visible ? placementOf('task', visible.id).version : null,
+    title: visible?.title ?? schedule.title,
+    importance: visible?.importance ?? null,
+    deadlineDate: visible?.dueDate?.date ?? null,
+    defaultMinutes: roundedMinutesOf(schedule),
+    calibrationFactor: visible ? mockCalibrationFactor(visible.difficulty) : null,
+    scheduleStart: instantText(scheduleStartOf(schedule)),
+    preselected: false,
+  }
+}
+
+/**
+ * 기록 행(뺀 항목 포함)이 가리키는 할 일·일정 두 참조의 저장값 항목(`SavedDraft.fallbackEntries`, `otherRefs`). 저장은 그 기록에 있던
+ * 할 일·일정을 늘 받으므로 `validate`가 받는 참조는 모두 항목이 있어야 한다.
+ */
+const fallbackEntriesOf = (rows: SavedItemInput[]): PickEntryView[] =>
+  rows.flatMap((row) => {
+    const base = { taskVersion: null, title: row.title, importance: null, deadlineDate: null, calibrationFactor: null, preselected: false }
+    const minutes = row.plannedMinutes ?? FALLBACK_MINUTES
+    const entries: PickEntryView[] = []
+    if (row.taskId !== null) {
+      const kind = row.origin === 'MOVED' ? 'MOVE' : 'NEW'
+      entries.push({ ...base, key: `t:${row.taskId}`, kind, taskId: row.taskId, scheduleId: null, defaultMinutes: minutes, scheduleStart: null })
+    }
+    if (row.scheduleId !== null) {
+      const ref = { taskId: row.taskId, scheduleId: row.scheduleId }
+      entries.push({ ...base, ...ref, key: `s:${row.scheduleId}`, kind: 'SCHEDULE', defaultMinutes: minutes, scheduleStart: row.plannedStart })
+    }
+    return entries
+  })
+
+/**
+ * 오늘의 계산 맥락. `window`는 오늘 시간창, `ownSlots`는 이 기록이 만들거나 옮긴 시작 전 일정(뺀 만든 일정 포함), `blocked`는 그 밖의
+ * 바쁜 일정과 생활 시간, `catalog`는 고를 수 있는 일정·할 일 전부와 기록 행의 저장값 항목, `saved`는 오늘 기록(뺀 항목 제외)이다.
+ * `setRemainingMinutes(n)`이 켜져 있으면 시간창은 `[지금, 지금 + n분)`이고 막힌 구간은 없다(판단 24).
+ */
+const contextFor = (actor: number, zoneId: string, now: number): PlanContextInput => {
+  const today = todayIn(zoneId, now)
+  const opening = openingOn(actor, today)
+  const rows = opening ? [...opening.items].sort((a, b) => a.position - b.position) : []
+  const kept = rows.filter((row) => !row.dropped)
+  const saved = kept.map((row) => savedItemOf(actor, row))
+  const ownSlots = [...kept, ...rows.filter((row) => row.dropped && row.scheduleOrigin === 'CREATED')]
+    .map((row) => ownSlotOf(actor, row))
+    .filter((slot): slot is OwnSlotInput => slot !== null)
+  const { windowStart, windowEnd, occupied } = planningWindow(today, zoneId, actor, now, new Set(ownSlots.map((slot) => slot.scheduleId)))
+  const span = ({ start, end }: Span) => ({ start: instantText(start), end: instantText(end) })
+  const overridden = remainingOverride !== null
+  const catalog = new Map<string, PickEntryView>()
+  const add = (entry: PickEntryView) => {
+    if (!catalog.has(entry.key)) catalog.set(entry.key, entry)
+  }
+  pickableSchedules(actor, today, zoneId).forEach((schedule) => add(scheduleEntryOf(actor, schedule)))
+  mockTasks.filter((task) => pickable(actor, task)).forEach((task) => add(taskEntryOf(actor, task, today, zoneId, saved)))
+  fallbackEntriesOf([...saved, ...rows.filter((row) => row.dropped).map((row) => savedItemOf(actor, row))]).forEach(add)
+  return {
+    now: instantText(now),
+    zoneId,
+    date: today,
+    window: overridden ? span({ start: now, end: now + (remainingOverride as number) * 60000 }) : span({ start: windowStart, end: windowEnd }),
+    blocked: overridden ? [] : occupied.map(span),
+    ownSlots,
+    catalog: [...catalog.values()],
+    saved: opening
+      ? { version: opening.version, firstTaskId: opening.firstTaskId, firstScheduleId: opening.firstScheduleId, items: saved }
+      : null,
+  }
+}
+
+const entryIn = (context: PlanContextInput, key: string): PickEntryView => {
+  const entry = context.catalog.find((candidate) => candidate.key === key)
+  if (!entry) throw new Error(`참조의 항목이 없어요: ${key}`)
+  return entry
+}
+
+/**
+ * 후보 하나의 고르기 참조(`PickCatalog.refOf`): 오늘 일정이 붙은 후보는 그 일정이지만, 다시 연 날 저장된 되돌리는 항목의 바로 그
+ * 일정이면 다시 정하는 칸이라 할 일이다. 나머지는 할 일이다.
+ */
+const pickKeyOf = (fact: Fact, context: PlanContextInput) => {
+  if (fact.kind !== 'TODAY_SCHEDULE' || !fact.schedule) return `t:${fact.task.id}`
+  const scheduleId = fact.schedule.id
+  const back = (context.saved?.items ?? []).some((item) => item.taskId === fact.task.id && item.scheduleId === scheduleId && reschedulable(item))
+  return back ? `t:${fact.task.id}` : `s:${scheduleId}`
+}
+
+/** Instant 글의 ms. 없으면 맨 뒤로 가게 Infinity. */
+const timeOf = (instant: string | null) => (instant === null ? Infinity : Date.parse(instant))
+
+/**
+ * 고르기 목록(`PickCatalog.base` → `withDraft`): 일정(할 일이 붙은 오늘 일정 후보와 할 일 없는 일정 후보)을 시작 순으로 먼저, 그다음
+ * 할 일 후보 차례, 그 뒤에 되살린 초안의 목록 밖 항목을 초안 차례로.
+ */
+const pickCatalogOf = (actor: number, zoneId: string, context: PlanContextInput, draftKeys: string[]): PickEntryView[] => {
+  const ranked = rankedFacts(actor, context.date, zoneId).slice(0, MAX_CANDIDATES)
+  const scheduleCandidates = scheduleCandidatesOf(actor, context.date, zoneId)
+  const preselection = preselectionOf(ranked, scheduleCandidates.length)
+  const schedules: PickEntryView[] = []
+  const tasks: PickEntryView[] = []
+  for (const fact of ranked) {
+    const entry = { ...entryIn(context, pickKeyOf(fact, context)), preselected: preselection.taskIds.has(fact.task.id) }
+    ;(entry.kind === 'SCHEDULE' ? schedules : tasks).push(entry)
+  }
+  scheduleCandidates.forEach((schedule, index) =>
+    schedules.push({ ...entryIn(context, `s:${schedule.id}`), preselected: index < preselection.schedules }),
+  )
+  // 정렬은 안정적이라 시작이 같으면 들어온 차례다. 시작이 없으면 뒤.
+  schedules.sort((a, b) => timeOf(a.scheduleStart) - timeOf(b.scheduleStart))
+  const base = [...schedules, ...tasks]
+  const known = new Set(base.map((entry) => entry.key))
+  return [...base, ...draftKeys.filter((key) => !known.has(key)).map((key) => entryIn(context, key))]
+}
+
+const hhmm = (instant: string | null, zoneId: string) => (instant === null ? null : dayjs(Date.parse(instant)).tz(zoneId).format('HH:mm'))
+
+/** 오늘 화면 카드(`TodayCard.of`): 기록 없음 START, 마치지 않음 RESUME, 마침 DONE(미루지 않은 항목을 회원 시각 순, 시각 없는 것은 뒤). */
+const cardOf = (view: ReturnType<typeof openingView> | null, zoneId: string) => {
+  if (!view) return { state: 'START', rows: [] }
+  if (!view.finishedAt) return { state: 'RESUME', rows: [] }
+  const rows = view.items
+    .filter((item) => !item.deferred)
+    .sort((a, b) => timeOf(a.plannedStart) - timeOf(b.plannedStart) || a.position - b.position)
+    .map((item) => ({
+      itemId: item.id,
+      taskId: item.taskId,
+      scheduleId: item.scheduleId,
+      time: hhmm(item.plannedStart, zoneId),
+      title: item.taskTitle,
+      doneCondition: item.doneCondition,
+      plannedMinutes: item.plannedMinutes,
+      available: item.taskId === null ? item.scheduleState !== 'GONE' : item.taskState === 'ACTIVE',
+      outcome: item.outcome,
+      taskState: item.taskState,
+    }))
+  return { state: 'DONE', rows }
+}
 
 const readToday = (actor: number, zoneId: string) => {
   const now = dayOpeningNow()
@@ -460,51 +725,18 @@ const readToday = (actor: number, zoneId: string) => {
   const ranked = facts.slice(0, MAX_CANDIDATES)
   const opening = openingOn(actor, today)
   const yesterday = openingOn(actor, shiftDate(today, -1))
-  const scheduleCandidates = pickableSchedules(actor, today, zoneId)
-    .filter((schedule) => schedule.taskId === undefined)
-    .sort((a, b) => scheduleStartOf(a) - scheduleStartOf(b) || a.id - b.id)
-    .slice(0, MAX_CANDIDATES)
-  // 미리 고르기(D1 `Candidates.preselect`): 일정 후보를 먼저 채우고, 남은 자리에 오늘 일정이 붙은 할 일은 모두, 나머지는 순위대로 셋까지.
-  const preselectedSchedules = Math.min(scheduleCandidates.length, MAX_ITEMS)
-  const room = MAX_ITEMS - preselectedSchedules
-  const preselectedTasks = new Set<number>()
-  let others = 0
-  for (const fact of ranked) {
-    if (preselectedTasks.size >= room) break
-    if (fact.kind === 'TODAY_SCHEDULE') preselectedTasks.add(fact.task.id)
-    else if (others < PRESELECTED) {
-      others += 1
-      preselectedTasks.add(fact.task.id)
-    }
-  }
-  const free = freeSpansOf(actor, today, zoneId, now)
+  const scheduleCandidates = scheduleCandidatesOf(actor, today, zoneId)
+  const view = opening ? openingView(actor, opening) : null
+  const context = contextFor(actor, zoneId, now)
+  const plan = savedPlanFor(context)
+  const pickCatalog = pickCatalogOf(actor, zoneId, context, plan.items.map((item) => item.key))
+  const refOf = ({ key, taskId, scheduleId }: { key: string; taskId: number | null; scheduleId: number | null }) =>
+    key.startsWith('s:') ? { key, taskId: null, scheduleId } : { key, taskId, scheduleId: null }
+  const consented = consents.has(actor)
   return json({
     date: today,
     zoneId,
-    opening: opening ? openingView(actor, opening) : null,
-    candidates: ranked.map(({ task, deadline, kind, schedule }) => ({
-      taskId: task.id,
-      title: task.title,
-      deadlineDate: deadline,
-      importance: task.importance,
-      defaultMinutes: kind === 'NEW' || !schedule ? defaultMinutesOf(actor, task) : roundedMinutesOf(schedule),
-      preselected: preselectedTasks.has(task.id),
-      calibrationFactor: mockCalibrationFactor(task.difficulty),
-      kind,
-      scheduleId: kind === 'NEW' || !schedule ? null : schedule.id,
-      scheduleStart: kind === 'NEW' || !schedule ? null : instantText(scheduleStartOf(schedule)),
-      taskVersion: placementOf('task', task.id).version,
-    })),
-    scheduleCandidates: scheduleCandidates.map((schedule, index) => ({
-      scheduleId: schedule.id,
-      title: schedule.title,
-      start: instantText(scheduleStartOf(schedule)),
-      plannedMinutes: roundedMinutesOf(schedule),
-      state: schedule.state === 'COMPLETED' ? 'NOT_STARTED' : schedule.state,
-      preselected: index < preselectedSchedules,
-    })),
-    freeIntervals: free.map((span) => ({ start: instantText(span.start), end: instantText(span.end) })),
-    remainingMinutes: remainingMinutesOf(free),
+    opening: view,
     streak: streakOf(actor, today),
     warmup: warmupFor(facts, today),
     yesterdayPending: yesterday
@@ -515,10 +747,21 @@ const readToday = (actor: number, zoneId: string) => {
       : [],
     suggestions: {
       available,
-      consent: { currentVersion: DISCLOSURE_VERSION, consented: consents.has(actor), provider: PROVIDER },
+      consent: { currentVersion: DISCLOSURE_VERSION, consented, provider: PROVIDER, ask: available && !consented },
       dailyLimit: AI_DAILY_LIMIT,
       usedToday: aiUsed.get(usedKey(actor, today)) ?? 0,
     },
+    plan,
+    pickCatalog,
+    pickInitial:
+      plan.items.length > 0
+        ? plan.items.filter((item) => !item.deferred).map(refOf)
+        : pickCatalog.filter((entry) => entry.preselected).map(refOf),
+    autoOpen: { eligible: !opening && (ranked.length > 0 || scheduleCandidates.length > 0) },
+    card: cardOf(view, zoneId),
+    outcomeTargets: (view?.items ?? [])
+      .filter((item) => !item.deferred && item.outcome === 'NONE')
+      .map((item) => ({ itemId: item.id, taskId: item.taskId, scheduleId: item.scheduleId, title: item.taskTitle, doneCondition: item.doneCondition })),
   })
 }
 
@@ -576,13 +819,17 @@ const allowedFor = (actor: number, today: string, zoneId: string, saved: MockIte
 
 type FirstRef = { taskId: number | null; scheduleId: number | null }
 
+const NO_ITEMS: FieldError = { field: 'items', rejectedValue: 'NO_ITEMS', reason: MESSAGES.NO_ITEMS }
+
 /**
  * D1 `DayOpeningPolicy.normalizeAndValidate`: 개수는 하나만, 나머지는 항목 차례로 모두 모은다. 한 항목 안에서는 가리키는 일, 시작 시각,
  * 글(임팩트, 완료 조건), 분 순서다. 가리키는 일이 틀린 항목(`ITEM_REF_INVALID`)은 중복·허용 검사를 하지 않는다.
+ * `minItems`는 저장 1, 계산 0이고, 고르기가 있어 고르기를 적용한 뒤에 셀 때는 null(여기서 세지 않는다).
+ * 첫 순서는 할 일·일정을 함께 준 것만 막는다. 고른 항목이 아니면 계산이 비운다(A1, `FIRST_TASK_NOT_PICKED`는 더 나지 않는다).
  */
-const validate = (items: Submitted[], first: FirstRef, allowed: Allowed, today: string, zoneId: string) => {
-  if (items.length < MIN_ITEMS) return { errors: [{ field: 'items', rejectedValue: 'NO_ITEMS', reason: MESSAGES.NO_ITEMS }], items }
-  if (items.length > MAX_ITEMS)
+const validate = (items: Submitted[], first: FirstRef, allowed: Allowed, today: string, zoneId: string, minItems: number | null) => {
+  if (minItems !== null && items.length < minItems) return { errors: [NO_ITEMS], items }
+  if (minItems !== null && items.length > MAX_ITEMS)
     return { errors: [{ field: 'items', rejectedValue: 'TOO_MANY_ITEMS', reason: MESSAGES.TOO_MANY_ITEMS }], items }
   const errors: FieldError[] = []
   const add = (field: string, rule: keyof typeof MESSAGES) => errors.push({ field, rejectedValue: rule, reason: MESSAGES[rule] })
@@ -643,18 +890,40 @@ const validate = (items: Submitted[], first: FirstRef, allowed: Allowed, today: 
       add(`${at}.plannedMinutes`, 'MINUTES_REQUIRED_WITH_START')
     return { ...item, impact, doneCondition }
   })
-  // 첫 순서는 미루지 않은 항목 하나를 가리킨다. 할 일과 일정을 함께 줄 수 없다.
+  // 첫 순서는 할 일과 일정을 함께 줄 수 없다.
   if (first.taskId !== null && first.scheduleId !== null) add('firstScheduleId', 'FIRST_REF_INVALID')
-  else if (first.taskId !== null || first.scheduleId !== null) {
-    const picked = items.some(
-      (item) => !item.deferred && (first.taskId !== null ? item.taskId === first.taskId : item.scheduleId === first.scheduleId),
-    )
-    if (!picked) add(first.scheduleId !== null ? 'firstScheduleId' : 'firstTaskId', 'FIRST_TASK_NOT_PICKED')
-  }
   return { errors, items: normalized }
 }
 
-type SaveBody = { date: string; expectedVersion: number; items: Submitted[]; firstTaskId: number | null; firstScheduleId: number | null }
+/**
+ * 고르기의 규칙(`picking[j]`): 새로 고른 것은 시각 없는 항목이라 할 일은 고를 수 있는 할 일, 일정은 고를 수 있는 일정이어야 한다.
+ * 서버는 고르기를 적용한 목록을 검사하고 고르기에서 온 위반을 `picking[j]`로 옮긴다. 규칙 사본(`planFor`)은 고를 수 없는 참조를
+ * 조용히 건너뛰므로 여기서 먼저 막는다.
+ */
+const pickingErrors = (picking: Ref[], allowed: Allowed): FieldError[] =>
+  picking.flatMap((ref, index): FieldError[] => {
+    const field = `picking[${index}]`
+    if (ref.taskId !== null)
+      return allowed.taskIds.has(ref.taskId) || allowed.taskIdsWithoutStart.has(ref.taskId)
+        ? []
+        : [{ field, rejectedValue: 'TASK_NOT_PICKABLE', reason: MESSAGES.TASK_NOT_PICKABLE }]
+    return allowed.scheduleIds.has(ref.scheduleId as number)
+      ? []
+      : [{ field, rejectedValue: 'SCHEDULE_NOT_PICKABLE', reason: MESSAGES.SCHEDULE_NOT_PICKABLE }]
+  })
+
+type SaveBody = {
+  date: string
+  expectedVersion: number
+  items: Submitted[]
+  firstTaskId: number | null
+  firstScheduleId: number | null
+  picking: Ref[] | null
+  focus: FocusRequest | null
+  shrink: Ref | null
+}
+
+const DAY_OPENING_STEPS = ['WHY', 'DONE', 'TIME', 'WHEN', 'BUDGET', 'FIRST']
 
 const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/
 const isLocalDateTime = (value: unknown): value is string =>
@@ -662,12 +931,12 @@ const isLocalDateTime = (value: unknown): value is string =>
 const withSeconds = (value: string) => (value.length === 16 ? `${value}:00` : value)
 
 /**
- * R2 본문을 서버처럼 읽는다. 값의 종류가 틀리면(Jackson) 처음 틀린 곳 하나를, 빠진 값이면(`DayOpeningSaveRequest.toDrafts`)
- * `date`·`expectedVersion`·`items`·`items[i]`를 모두 모아 일반 문구로 답한다. 할 일·일정이 둘 다 없거나 둘 다 있는 항목은
- * 그대로 규칙 검사(`ITEM_REF_INVALID`)로 넘긴다.
+ * R2·계산 본문을 서버처럼 읽는다. 값의 종류가 틀리면(Jackson) 처음 틀린 곳 하나를, 빠진 값이면(`DayOpeningSaveRequest.toCommand`)
+ * `date`·`expectedVersion`·`items`·`items[i]`·`picking[j]`·`focus`·`focus.step`·`shrink`를 모두 모아 답한다. 할 일·일정이 둘 다
+ * 없거나 둘 다 있는 항목은 그대로 규칙 검사(`ITEM_REF_INVALID`)로 넘기고, 그런 고르기·focus·줄이기 참조는 여기서 그 칸에 알린다.
  */
-const readSaveBody = (body: Record<string, unknown>): SaveBody | { field: string; rejectedValue?: unknown }[] => {
-  const { date, expectedVersion, items, firstTaskId, firstScheduleId } = body
+const readSaveBody = (body: Record<string, unknown>): SaveBody | ShapeField[] => {
+  const { date, expectedVersion, items, firstTaskId, firstScheduleId, picking, focus, shrink } = body
   const optional = (value: unknown, ok: (value: unknown) => boolean) => value === undefined || value === null || ok(value)
   const text = (value: unknown) => optional(value, (v) => typeof v === 'string')
   const source = (value: unknown) => optional(value, (v) => typeof v === 'string' && ANSWER_SOURCES.includes(v))
@@ -694,8 +963,28 @@ const readSaveBody = (body: Record<string, unknown>): SaveBody | { field: string
   }
   if (!optional(firstTaskId, isWhole)) return [{ field: 'firstTaskId' }]
   if (!optional(firstScheduleId, isWhole)) return [{ field: 'firstScheduleId' }]
+  const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+  const refType = (value: unknown, at: string) =>
+    !optional(value, isObject)
+      ? at
+      : !optional((value as Record<string, unknown> | null)?.taskId, isWhole)
+        ? `${at}.taskId`
+        : !optional((value as Record<string, unknown> | null)?.scheduleId, isWhole)
+          ? `${at}.scheduleId`
+          : null
+  if (!optional(picking, Array.isArray)) return [{ field: 'picking' }]
+  for (const [index, raw] of ((picking ?? []) as unknown[]).entries()) {
+    const wrong = refType(raw, `picking[${index}]`)
+    if (wrong) return [{ field: wrong }]
+  }
+  const wrongFocus = refType(focus, 'focus')
+  if (wrongFocus) return [{ field: wrongFocus }]
+  const step = (focus as Record<string, unknown> | null | undefined)?.step
+  if (!optional(step, (v) => typeof v === 'string' && DAY_OPENING_STEPS.includes(v))) return [{ field: 'focus.step' }]
+  const wrongShrink = refType(shrink, 'shrink')
+  if (wrongShrink) return [{ field: wrongShrink }]
   // 빠진 값: 모두 모은다.
-  const missing: { field: string; rejectedValue?: unknown }[] = []
+  const missing: ShapeField[] = []
   if (date === undefined || date === null) missing.push({ field: 'date' })
   if (expectedVersion === undefined || expectedVersion === null || (expectedVersion as number) < 0)
     missing.push({ field: 'expectedVersion', rejectedValue: expectedVersion })
@@ -718,6 +1007,30 @@ const readSaveBody = (body: Record<string, unknown>): SaveBody | { field: string
           deferred: entry.deferred === true,
         })
     })
+  /** 하나만 가리키면 그 참조, 아니면 그 칸에 `ITEM_REF_INVALID`를 남기고 null. */
+  const single = (raw: Record<string, unknown>, field: string): Ref | null => {
+    const ref = { taskId: (raw.taskId as number | undefined) ?? null, scheduleId: (raw.scheduleId as number | undefined) ?? null }
+    if ((ref.taskId === null) !== (ref.scheduleId === null)) return ref
+    missing.push({ field, rejectedValue: 'ITEM_REF_INVALID', reason: MESSAGES.ITEM_REF_INVALID })
+    return null
+  }
+  const picked = Array.isArray(picking)
+    ? picking.flatMap((raw, index) => {
+        if (raw === null) {
+          missing.push({ field: `picking[${index}]` })
+          return []
+        }
+        const ref = single(raw as Record<string, unknown>, `picking[${index}]`)
+        return ref ? [ref] : []
+      })
+    : null
+  let focused: FocusRequest | null = null
+  if (isObject(focus)) {
+    const ref = single(focus, 'focus')
+    if (step !== undefined && step !== null && step !== 'TIME' && step !== 'WHEN') missing.push({ field: 'focus.step', rejectedValue: step })
+    if (ref) focused = { ...ref, step: (step as FocusRequest['step'] | undefined) ?? null }
+  }
+  const shrunk = isObject(shrink) ? single(shrink, 'shrink') : null
   if (missing.length > 0) return missing
   return {
     date: date as string,
@@ -725,6 +1038,9 @@ const readSaveBody = (body: Record<string, unknown>): SaveBody | { field: string
     items: submitted,
     firstTaskId: (firstTaskId as number | undefined) ?? null,
     firstScheduleId: (firstScheduleId as number | undefined) ?? null,
+    picking: picked,
+    focus: focused,
+    shrink: shrunk,
   }
 }
 
@@ -840,8 +1156,21 @@ const replaceItems = (actor: number, today: string, zoneId: string, drafts: Subm
   return [...next, ...leftover]
 }
 
-/** D1 `DayOpeningService.save`의 차례: 요청 날짜 → (처음 저장이면) 탈퇴 → 마친 날 → version → 항목 규칙. */
-const saveToday = async (actor: number, zoneId: string, path: string, request: Request) => {
+/** 검사한 항목을 계산 요청의 항목으로(`PlanItemRequest`). */
+const toPlanItem = (item: Submitted): PlanItemRequest => ({
+  ...item,
+  impactSource: item.impactSource as AnswerSource | null,
+  doneConditionSource: item.doneConditionSource as AnswerSource | null,
+})
+
+/**
+ * `PUT /today`(save)와 `POST /today/evaluate`(evaluate)의 한 길(A1 `DayOpeningService.plan`). 차례: 모양 → 요청 날짜 → (저장이고
+ * 처음이면) 탈퇴 → 마친 날 → version → 항목·고르기 규칙(`validate`, `pickingErrors`) → 계산(`planFor`: 고르기 적용, 모두 미룸).
+ * 저장은 계산이 정규화한 `plan.items`(에코 모양)와 `plan.first`를 저장하고 저장한 항목 id를 채운 계획을 돌려준다. 계산은 아무것도
+ * 쓰지 않고 지금 version을 돌려준다.
+ */
+const planToday = async (actor: number, zoneId: string, path: string, request: Request, mode: 'save' | 'evaluate') => {
+  const write = mode === 'save'
   const raw = await readBody(request)
   if (!raw) return unreadable(path)
   const body = readSaveBody(raw)
@@ -851,29 +1180,55 @@ const saveToday = async (actor: number, zoneId: string, path: string, request: R
   const existing = openingOn(actor, today)
   const version = existing?.version ?? 0
   if (body.date !== today) return conflict('DAY_CHANGED', version)
-  if (!existing && withdrawn.has(actor)) return memberWithdrawn()
+  if (write && !existing && withdrawn.has(actor)) return memberWithdrawn()
   // 마친 날이면 읽은 version이 맞아도 먼저 DAY_FINISHED(다시 정하기 뒤에만 저장).
   if (existing?.finishedAt) return conflict('DAY_FINISHED', version)
   if (body.expectedVersion !== version) return conflict('VERSION_CONFLICT', version)
   const saved = existing?.items ?? []
-  const checked = validate(
-    body.items,
-    { taskId: body.firstTaskId, scheduleId: body.firstScheduleId },
-    allowedFor(actor, today, zoneId, saved),
-    today,
-    zoneId,
-  )
-  if (checked.errors.length > 0) return errorBody(400, 'Bad Request', path, checked.errors)
+  const allowed = allowedFor(actor, today, zoneId, saved)
+  const first = { taskId: body.firstTaskId, scheduleId: body.firstScheduleId }
+  const checked = validate(body.items, first, allowed, today, zoneId, body.picking !== null ? null : write ? MIN_ITEMS : 0)
+  const errors = [...checked.errors, ...(body.picking ? pickingErrors(body.picking, allowed) : [])]
+  if (errors.length > 0) return errorBody(400, 'Bad Request', path, errors)
+  const outcome = planFor(contextFor(actor, zoneId, now), {
+    date: body.date,
+    expectedVersion: body.expectedVersion,
+    items: checked.items.map(toPlanItem),
+    firstTaskId: body.firstTaskId,
+    firstScheduleId: body.firstScheduleId,
+    ...(body.picking ? { picking: body.picking } : {}),
+    ...(body.focus ? { focus: body.focus } : {}),
+    ...(body.shrink ? { shrink: body.shrink } : {}),
+  })
+  if (outcome.error) return badRequest(path, outcome.error.field, outcome.error.rejectedValue, MESSAGES.ALL_DEFERRED)
+  const { plan } = outcome.response
+  // 고르기가 있으면 항목 수는 고르기를 적용한 뒤의 수로 센다(8개는 고르기 한도가 지킨다).
+  if (write && plan.items.length < MIN_ITEMS) return errorBody(400, 'Bad Request', path, [NO_ITEMS])
+  if (!write) return json(outcome.response)
   if (nextSaveFailure === 'server') {
     nextSaveFailure = null
     return errorBody(500, 'Internal Server Error', path, [], MESSAGES.SERVER)
   }
-  const nextItems = replaceItems(actor, today, zoneId, checked.items, saved)
+  // 에코 규칙: SCHEDULE이면 일정만, 아니면 할 일만 참조로 넣고 답·분·시작·미룸은 그대로.
+  const drafts: Submitted[] = plan.items.map((item) => ({
+    taskId: item.kind === 'SCHEDULE' ? null : item.taskId,
+    scheduleId: item.kind === 'SCHEDULE' ? item.scheduleId : null,
+    impact: item.impact,
+    impactSource: item.impactSource,
+    doneCondition: item.doneCondition,
+    doneConditionSource: item.doneConditionSource,
+    plannedMinutes: item.plannedMinutes,
+    plannedStart: item.plannedStart,
+    deferred: item.deferred,
+  }))
+  const nextItems = replaceItems(actor, today, zoneId, drafts, saved)
+  const firstTaskId = plan.first?.taskId ?? null
+  const firstScheduleId = plan.first?.scheduleId ?? null
   let result: MockOpening
   if (existing) {
     existing.items = nextItems
-    existing.firstTaskId = body.firstTaskId
-    existing.firstScheduleId = body.firstScheduleId
+    existing.firstTaskId = firstTaskId
+    existing.firstScheduleId = firstScheduleId
     existing.version += 1
     result = existing
   } else {
@@ -884,8 +1239,8 @@ const saveToday = async (actor: number, zoneId: string, path: string, request: R
       zoneId,
       startedAt: new Date(now).toISOString(),
       finishedAt: null,
-      firstTaskId: body.firstTaskId,
-      firstScheduleId: body.firstScheduleId,
+      firstTaskId,
+      firstScheduleId,
       version: 1,
       items: nextItems,
     }
@@ -895,7 +1250,17 @@ const saveToday = async (actor: number, zoneId: string, path: string, request: R
     nextSaveFailure = null
     return errorBody(503, 'Service Unavailable', path, [], MESSAGES.SERVER)
   }
-  return json({ version: result.version })
+  // `replaceItems`는 초안 차례의 행 뒤에 뺀 행을 붙이므로 앞 행이 그 자리의 초안이다.
+  const itemIds = new Map(plan.items.map((item, position) => [item.key, nextItems[position].id]))
+  const idOf = (key: string) => itemIds.get(key) ?? null
+  return json({
+    version: result.version,
+    plan: {
+      ...plan,
+      items: plan.items.map((item) => ({ ...item, itemId: idOf(item.key) })),
+      finish: { ...plan.finish, blocking: plan.finish.blocking.map((blocked) => ({ ...blocked, itemId: idOf(blocked.key) })) },
+    },
+  })
 }
 
 // ---- 마무리: 일정 만들기·옮기기(ADR-0039 §4, D1 `DayOpeningService.scheduleItems`) ----
@@ -1081,7 +1446,8 @@ const applyFinish = (actor: number, zoneId: string, plan: Exclude<ReturnType<typ
 /**
  * R4·R4b(D1 `DayOpeningService.finish`·`reopen`). 마친 날의 마무리는 마친 뒤 version이나 그 직전 version으로 와도
  * 같은 값이다(응답을 못 받은 마무리의 재시도). 마치지 않은 날의 다시 정하기는 아무것도 바꾸지 않는다.
- * 처음 마치면 항목의 일정을 정리하고, 하나라도 거부되면 아무것도 바꾸지 않고 409다.
+ * 처음 마칠 때는 version 다음에 답을 보고(저장된 기록을 되살린 계획의 `finish`, 아니면 409 `ANSWER_MISSING`), 그다음 항목의 일정을
+ * 정리하며, 하나라도 거부되면 아무것도 바꾸지 않고 409다. `streakBumped`는 이 요청(이나 그 재시도)이 오늘을 마친 상태로 바꿨는가다.
  */
 const finishOrReopen = async (actor: number, zoneId: string, path: string, request: Request, action: 'finish' | 'reopen') => {
   const raw = await readBody(request)
@@ -1096,8 +1462,19 @@ const finishOrReopen = async (actor: number, zoneId: string, path: string, reque
   const { version } = opening
   if (action === 'finish') {
     if (opening.finishedAt && (body.expectedVersion === version || body.expectedVersion === version - 1))
-      return json({ version, streak: streakOf(actor, today) })
+      return json({ version, streak: streakOf(actor, today), streakBumped: body.expectedVersion === version - 1 })
     if (body.expectedVersion !== version) return conflict('VERSION_CONFLICT', version)
+    const answered = savedPlanFor(contextFor(actor, zoneId, now)).finish
+    if (!answered.ready)
+      return json(
+        {
+          code: 'ANSWER_MISSING',
+          message: MESSAGES.ANSWER_MISSING,
+          latestVersion: version,
+          items: answered.blocking.map(({ itemId, key, steps }) => ({ itemId, key, steps })),
+        },
+        409,
+      )
     const plan = planFinish(actor, zoneId, today, now, opening, body.taskVersions)
     if (plan instanceof Response) return plan
     const { dropIds, unlink } = applyFinish(actor, zoneId, plan)
@@ -1106,7 +1483,7 @@ const finishOrReopen = async (actor: number, zoneId: string, path: string, reque
       .map((item) => (unlink.has(item.id) ? { ...item, scheduleId: null, scheduleOrigin: null } : item))
     opening.version += 1
     opening.finishedAt = new Date(now).toISOString()
-    return json({ version: opening.version, streak: streakOf(actor, today) })
+    return json({ version: opening.version, streak: streakOf(actor, today), streakBumped: true })
   }
   if (body.expectedVersion !== version) return conflict('VERSION_CONFLICT', version)
   if (!opening.finishedAt) return json({ version })
@@ -1223,6 +1600,35 @@ const saveConsent = async (actor: number, path: string, request: Request) => {
   return json({ disclosureVersion: DISCLOSURE_VERSION, consentedAt: consents.get(actor) })
 }
 
+/**
+ * A1 검색(`DayOpeningControllerV2.pickableTasks`, `DayOpeningService.searchPickable`): 고를 수 있는 할 일 후보 가운데 제목이나 설명에
+ * `query`(앞뒤 공백을 뺀 1~50자)가 대소문자 없이 든 것을 후보 순위 차례로, 고르기 목록에 있는 키는 뺀 뒤 앞 `size`개(1~20, 기본 10).
+ * 오늘 일정이 붙은 할 일은 그 일정 항목이다(다시 연 날 되돌리는 것은 할 일). `empty`는 빼기 전에 맞은 것이 없을 때만 참이다.
+ */
+const searchPickable = (actor: number, zoneId: string, path: string, url: URL) => {
+  const query = url.searchParams.get('query')
+  const sizeText = url.searchParams.get('size')
+  if (query === null || (sizeText !== null && sizeText !== '' && !/^-?\d+$/.test(sizeText))) return invalidParameter(path)
+  const needle = query.trim()
+  const length = [...needle].length
+  if (length < 1 || length > SEARCH_MAX_QUERY) return shapeError(path, [{ field: 'query', rejectedValue: query }])
+  const size = sizeText === null || sizeText === '' ? SEARCH_DEFAULT_SIZE : Number(sizeText)
+  if (size < 1 || size > SEARCH_MAX_SIZE) return shapeError(path, [{ field: 'size', rejectedValue: size }])
+  const now = dayOpeningNow()
+  const context = contextFor(actor, zoneId, now)
+  const folded = needle.toLowerCase()
+  const matched = rankedFacts(actor, context.date, zoneId).filter((fact) =>
+    `${fact.task.title} ${fact.task.description ?? ''}`.toLowerCase().includes(folded),
+  )
+  const draftKeys = savedPlanFor(context).items.map((item) => item.key)
+  const inCatalog = new Set(pickCatalogOf(actor, zoneId, context, draftKeys).map((entry) => entry.key))
+  const entries = matched
+    .map((fact) => ({ ...entryIn(context, pickKeyOf(fact, context)), preselected: false }))
+    .filter((entry) => !inCatalog.has(entry.key))
+    .slice(0, size)
+  return json({ query: needle, entries, empty: matched.length === 0 })
+}
+
 const OUTCOME_PATH = /^\/v2\/day-openings\/items\/(\d+)\/outcome$/
 
 export const handleDayOpening = async (
@@ -1236,6 +1642,8 @@ export const handleDayOpening = async (
   const route =
     path === `${BASE}/today` && method === 'GET' ? 'read'
     : path === `${BASE}/today` && method === 'PUT' ? 'save'
+    : path === `${BASE}/today/evaluate` && method === 'POST' ? 'evaluate'
+    : path === `${BASE}/today/pickable-tasks` && method === 'GET' ? 'search'
     : path === `${BASE}/today/suggestions` && method === 'POST' ? 'suggest'
     : path === `${BASE}/today/finish` && method === 'POST' ? 'finish'
     : path === `${BASE}/today/reopen` && method === 'POST' ? 'reopen'
@@ -1251,7 +1659,10 @@ export const handleDayOpening = async (
     case 'read':
       return readToday(actor, zoneId)
     case 'save':
-      return saveToday(actor, zoneId, path, request)
+    case 'evaluate':
+      return planToday(actor, zoneId, path, request, route)
+    case 'search':
+      return searchPickable(actor, zoneId, path, new URL(request.url))
     case 'suggest':
       return suggest(actor, zoneId, path, request)
     case 'finish':
@@ -1289,7 +1700,7 @@ export const mockDayOpeningControls = {
     if (on) consents.set(memberId, new Date(dayOpeningNow()).toISOString())
     else consents.delete(memberId)
   },
-  /** R1의 남은 시간. null이면 계산한다. */
+  /** R1의 남은 시간. null이면 계산한다. 켜면 계산 맥락의 시간창도 `[지금, 지금 + n분)`이고 막힌 구간이 없다(판단 24). */
   setRemainingMinutes(minutes: number | null) {
     remainingOverride = minutes
   },

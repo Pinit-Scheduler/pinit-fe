@@ -14,6 +14,8 @@
 
 되돌리기: E3 뒤에 BE를 되돌리려면 FE를 먼저 되돌린다. 새 FE가 쓴 할 일 없는 일정 항목(`task_id` NULL)과 뺀 항목(`dropped`)을 옛 BE가 읽지 못한다(ADR-0039 §8). E4(운영 반영)는 유지관리자 PC 세션이 D6 절차로 한다. 이 문서의 "확인했다"는 mock과 로컬 BE fixture까지다. 운영 배포 상태가 아니다.
 
+**2026-12-02 A2(서버 규칙, switch)**: 하루 열기의 업무 규칙(고르기 목록·단계·판·막대·칩·"언제" 보기·미룸·마무리 판단·오늘 카드)은 BE A1(ADR-0041)이 계산하고 FE는 그 값을 그린다. 바뀐 것·판단 1~25·병합 조건(A1 운영 뒤)·확인 기록은 [day-opening-server-rules.md](day-opening-server-rules.md)다. 아래 절에서 A2와 어긋나는 옛 설명은 그 문서가 대신한다.
+
 - 화면 기준: [D3 계획](https://github.com/Pinit-Scheduler/pinit-docs/blob/main/docs/superpowers/plans/2026-11-28-day-opening-d3-ui-design.md)의 "이 계획이 정한 것" 표, [E2·E3 계획](https://github.com/Pinit-Scheduler/pinit-docs/blob/claude/pinit-schedule-animation-638equ/docs/superpowers/plans/2026-11-30-day-opening-e2-e3-schedule-ui.md). 시안과 확인 기록은 `pinit-ui-design`.
 - API 기준: `pinit-monolith`의 ADR-0038·ADR-0039 §3~§5와 `/v2/day-openings…` 구현(아래 "계약 대조", ADR-0039는 "계약 대조(ADR-0039)").
 
@@ -22,28 +24,33 @@
 - **오늘 화면 맨 위 카드**: 처음(시작하기), 중간(이어 하기), 마친 뒤(오늘 고른 일과 연속 일수)의 세 모양.
 - **하루 한 번 자동 열기**: 오늘 화면을 처음 열 때 오늘 기록이 없으면 흐름으로 보낸다. 열었다는 기억은 **이 기기에만**, 계정마다 둔다. 설정의 `아침에 자동으로 열기`로 끈다. 둘러보기(투어)가 남았으면 그것이 끝날 때까지 미룬다.
 - **`/app/day-opening`**: 앱 셸 `app-shell--focus`(메뉴·탭 없이 한 장). 닫으면 `/app/today`로 가고 저장된 답은 남아 `이어 하기`로 돌아온다.
-- **고르기**: R1의 두 묶음을 한 목록에 `오늘 일정`(할 일이 붙은 오늘 일정 `TODAY_SCHEDULE`과 할 일 없는 일정 `scheduleCandidates`, 시작 순, 시작 시각과 함께)과 `할 일`(`NEW`·`MOVE`, 서버 순서, `MOVE`는 `어제 일정 이어서` 표시)로 보인다. 미리 고른 것은 서버의 `preselected`다(오늘 일정은 모두, 할 일은 셋까지). 검색으로 더한 할 일은 `NEW`다. 항목 키는 할 일 `t:<taskId>`, 일정 `s:<scheduleId>`이고 할 일이 붙은 오늘 일정은 일정 키를 쓴다.
-- **언제**: 할 일마다 얼마나 뒤에 "언제 할까요?"를 묻는다. 보기는 R1 `freeIntervals`에서 앞 할 일이 정한 칸을 뺀 빈 칸의 시작 넷까지다(시각 순, 5분 단위, 지난 시각 없음, `model/when.ts`). 들어갈 칸이 없으면 얼마나를 줄이거나 내일로 미룬다. 다시 정하기로 연 날은 기록의 내가 만든(`CREATED`·`MOVED`) 시작 전 칸을 빈 칸과 남은 시간에 되돌려 넣는다.
+- **고르기**: R1 `pickCatalog`(서버가 차례를 정한 목록)를 `오늘 일정`(`kind = SCHEDULE`: 할 일이 붙은 오늘 일정과 할 일 없는 일정, 시작 시각과 함께)과 `할 일`(`NEW`·`MOVE`, 서버 차례, `MOVE`는 `어제 일정 이어서` 표시)로 나눠 보인다. 처음 눌림은 저장된 초안이 있으면 그 미루지 않은 항목, 없으면 R1 `pickInitial`이다(판단 9). 누를 때마다 계산(`POST /today/evaluate`, `picking`)을 부르고 눌림 정리·한도는 응답의 `plan.picked`·`plan.limits.full`이다. "N개로 시작"은 `picking`을 실은 저장이다. 검색(`다른 할 일 찾기`)은 `GET /today/pickable-tasks`의 `entries`를 그린다(FE는 검색 조건을 정하지 않는다). 항목 키는 할 일 `t:<taskId>`, 일정 `s:<scheduleId>`이고 할 일이 붙은 오늘 일정은 일정 키를 쓴다.
+- **언제**: 할 일마다 얼마나 뒤에 "언제 할까요?"를 묻는다. 보기는 그 단계에 들어서며 받은 서버 `plan.focus.options`이고 골라 둔 것은 `selected`다(판단 5·6). 들어설 때 맞는 `focus`가 없으면(이어 하기, 돌아가기, `SLOT_TAKEN` 복구) 계산을 부르고 그동안 `LABELS.options.loading`을 보인다. 보기가 없으면 `오늘은 들어갈 칸이 없어요`와 얼마나를 줄이기·내일로 미루기(`canDefer`)다. 다시 정하기로 연 날의 내 칸 되돌리기도 서버가 한다.
 - **마무리 뒤**: 하루 계획으로 넘기는 단추(`하루 계획에 배치하기`)와 `?taskIds=&minutes=` 링크는 없다(ADR-0039 §6). 오늘 계획 판에 모든 줄의 시각이 찍히고, "첫 일 시작하기"는 첫 항목의 일정을 기존 일정 시작 API로 시작한다. 오늘 카드의 다짐 줄은 시각 순이다.
 - **완료 확인 시트**: 어느 화면에서든 할 일을 완료하는 세 경로(일정 완료, 작업 상세의 완료, 작업 카드의 완료)에서, 오늘 하루 열기에서 고른 것이면 결과를 묻는다. 항목에 붙은 일정을 완료해도 묻고, 할 일 없는 일정(회의)은 일정 완료로만 묻는다(ADR-0039 §5). 고르지 않은 것은 묻지 않는다. 오늘 화면의 `오늘 몫 끝냈어요`도 같은 시트로 이어진다. `나중에`는 아무것도 보내지 않는다.
 - **통계 주간 보기의 다짐 회고**: 주간 리뷰 `commitments`가 있을 때만 그린다. D5 BE(`808daee`)가 `commitments`를 주고, 실제 BE로 그려지는 것을 봤다(`real-review`).
 
 ## 화면이 계산하지 않는 것
 
-- 고를 수 있는 할 일, 개수, 글 길이, 분 범위와 5분 단위의 최종 판정은 서버다. 화면은 서버 400의 `errors[i].field`·`reason`을 그 단계 아래에 그대로 보인다(문구를 화면에 옮겨 적지 않는다).
-- 연속 일수는 서버가 준 값을 그린다.
+A2부터 화면은 하루 열기 규칙을 하나도 계산하지 않는다. 화면에 남은 것은 단계 이동, 화면 상태, 형식, 저장 줄, 계산 줄뿐이다(규칙 함수 이름·옛 칸 이름이 `src/mocks/` 밖에 없음은 A2 Task 10이 더하는 `tests/day-opening-no-rules.test.mjs`가 고정한다). 어느 화면이 어느 서버 값을 그리는지는 [day-opening-server-rules.md](day-opening-server-rules.md)의 "서버 값이 그리는 곳" 표다.
+
+- 고를 수 있는 할 일, 고르기 목록의 차례·미리 고름·한도, 개수, 글 길이, 분 범위와 5분 단위의 판정은 서버다. 화면은 서버 400의 `errors[i].field`·`reason`을 그 단계 아래에 그대로 보인다(문구를 화면에 옮겨 적지 않는다).
+- 단계 목록(`plan.items[].asks`·`reask`·`resume`), 판(`plan.panel`), 막대(`plan.budget`: 고른 일 `selectedMinutes`, `쓸 수 있는 시간` `capacityMinutes`, 넘침, 줄 목록 `showList`, 바뀜 `deferChanged`), 얼마나 칩과 보정(`focus.chips`·`calibration`), "언제" 보기(`focus.options`·`selected`), 미룰 수 있음(`deferrable`), 줄이기 단추(`asks`에 `TIME`), 마칠 수 있음(`finish.ready`)은 서버 값이다.
+- 오늘 카드의 모양·줄(`card`), 자동 열기(`autoOpen.eligible`), 완료 확인 대상(`outcomeTargets`), 동의 카드(`suggestions.consent.ask`)도 서버 값이다.
+- 연속 일수는 서버가 준 값을 그리고, 마무리의 연속 연출은 `streakBumped`를 따른다.
 - 몸풀기 문제와 정답 순서(`answerIndex`)는 서버가 만든다. 화면은 고른 보기가 `answerIndex`와 같은지만 채점한다.
-- 남은 시간(`remainingMinutes`)과 후보의 `preselected`·`defaultMinutes`도 서버 값이다.
-- 빈 칸(`freeIntervals`)은 서버가 준다. 화면은 그 안에서 "언제"의 보기를 고를 뿐이다(앞 항목이 정한 칸을 빼는 계산이 흐름 상태에 달려 있어서다, ADR-0039 §3). 칸이 정말 비었는지의 최종 판정은 마무리의 서버다(`SLOT_TAKEN`).
+- 칸이 정말 비었는지의 최종 판정은 마무리의 서버다(`SLOT_TAKEN`).
 
 ## 저장과 충돌
 
-- 단계마다 R2(`PUT /v2/day-openings/today`)를 보낸다. 한 번에 하나만 보내고, 그동안 쌓인 변경은 마지막 것만 이어서 보낸다. 저장 줄은 계정마다 따로다(계정을 바꿔도 다른 계정의 저장이 섞이지 않는다).
+- A2: 저장 지점("계속" 등)은 R2(`PUT /v2/day-openings/today`)를 보내고 **응답을 기다린 뒤** 다음 단계로 간다(낙관적 다음 화면 없음, 기다리는 동안 단추와 뒤로 가기를 막는다). 본문은 `saved.items`의 에코에 회원이 바꾼 한 칸을 넣은 것이고(`picking`·`focus`·`shrink`를 실을 수 있다), 응답은 `{version, plan}`이다. 응답의 `reask`를 지금 단계 뒤에 끼운다. 저장 전 변경(카드·칩·시각·미룸·첫 순서·답 확인)은 계산(`POST /today/evaluate`, 같은 본문)만 부르고 마지막 응답만 그린다. 계산의 409(`VERSION_CONFLICT`·`DAY_FINISHED`·`DAY_CHANGED`)는 저장과 같이 토스트 한 번 + 다시 읽기, 400은 거절 줄이다(판단 10). 그래서 다른 화면이 먼저 바꿨으면 답 확인의 계산이 먼저 409를 받는다.
+- R2는 저장 지점에서만 보낸다(단계마다 보내지 않는다). 한 번에 하나만 보내고, 저장 지점은 보내기 전에 보내던 계산을 버린다. 계산은 보내는 저장이 끝난 뒤 그 version으로 간다. 저장 줄은 계정마다 따로다(계정을 바꿔도 다른 계정의 저장이 섞이지 않는다).
 - R2 항목은 둘 가운데 하나다(ADR-0039 §4). 할 일은 `{taskId, impact…, plannedMinutes, plannedStart, deferred}`, 일정은 `{scheduleId, impact…, deferred}`이고 둘을 함께 싣지 않는다. 일정 항목에는 분·시각을 싣지 않는다. 시각은 회원 시간대의 `YYYY-MM-DDTHH:mm:ss`다. 첫 일은 `firstTaskId`·`firstScheduleId` 가운데 하나만 준다. **R2는 달력을 바꾸지 않는다**(중간에 그만둬도 일정이 생기지 않는다).
-- 마무리 R4(`POST /today/finish`)는 `taskVersions: [{taskId, expectedVersion}]`에 미루지 않은 할 일 항목의 version을 싣는다(일정 항목은 싣지 않는다. 회의만 고른 날은 `[]`). 서버가 한 트랜잭션으로 `NEW`는 일정을 만들고 `MOVE`는 옮기며, 다시 정하기 뒤에는 하루 열기가 만든 일정을 따라 옮기거나 지운다. 하나라도 실패하면 아무것도 남지 않는다. 지난 시작은 서버가 지금으로 당긴다. 화면은 `CREATED`·`MOVED` 항목의 시각·분을 서버가 준 값 그대로 다시 보낸다(5분 단위로 다시 맞추지 않는다). 저장된 시각이 오늘이 아니면(달력에서 다른 날로 옮긴 경우) 비우고 언제를 다시 묻는다(`START_NOT_TODAY`를 피한다).
+- A2: 마무리에 들어설 때 `saved.finish.ready`가 거짓이면 보내지 않고 `resume`의 단계로 간다. 409 `ANSWER_MISSING`(본문 `{code, message, latestVersion, items:[{itemId, key, steps}]}`)이면 다시 읽어 세우고 서버 문구를 거절 줄에 보인다(판단 13). `SLOT_TAKEN` 복구는 다시 읽은 계획에서 그 항목의 "언제"로 가고 FE는 시각을 비우지 않는다(서버가 `selected`를 내지 않는다, 판단 14). `taskVersions`는 판단 15. 응답의 `streakBumped`가 연속 연출을 정한다.
+- 마무리 R4(`POST /today/finish`)는 `taskVersions: [{taskId, expectedVersion}]`에 미루지 않은 할 일 항목의 version을 싣는다(일정 항목은 싣지 않는다. 회의만 고른 날은 `[]`). 서버가 한 트랜잭션으로 `NEW`는 일정을 만들고 `MOVE`는 옮기며, 다시 정하기 뒤에는 하루 열기가 만든 일정을 따라 옮기거나 지운다. 하나라도 실패하면 아무것도 남지 않는다. 지난 시작은 서버가 지금으로 당긴다. 화면은 `CREATED`·`MOVED` 항목의 시각·분을 서버가 준 값 그대로 다시 보낸다(5분 단위로 다시 맞추지 않는다). 저장된 시각이 오늘이 아니면(달력에서 다른 날로 옮긴 경우) 그 시각을 비우고 언제를 다시 묻게 하는 것은 서버다(기록을 초안으로 되살릴 때 비우고 `missing`에 `WHEN`을 낸다, 계약 구현 판단 8). 화면은 시각을 비우지 않고 서버의 단계 목록을 따른다.
 - 마무리의 새 409 셋(본문 `{code, message, latestVersion, items:[{itemId, reason, message}]}`, `classifyFinishError`):
-  - `SLOT_TAKEN`(칸이 찼다): 그 항목들의 시각을 비우고 첫 해당 항목의 "언제"로 돌아가 새 보기를 보인다. 서버 문구는 띠로.
-  - `NOT_SCHEDULABLE`(선행 작업, 분할 잠금, 이미 일정 있음 따위): 오늘 가능한가로 돌아가 그 줄 아래에 항목별 서버 문구를 보인다.
+  - `SLOT_TAKEN`(칸이 찼다): 다시 읽은 계획에서 첫 해당 항목의 "언제"로 돌아가 보기를 계산으로 받는다. 화면은 시각을 비우지 않는다(칸이 찼으면 서버가 `selected`를 내지 않는다, 판단 14). 서버 문구는 거절 줄에 보인다.
+  - `NOT_SCHEDULABLE`(선행 작업, 분할 잠금, 이미 일정 있음 따위): 다시 읽어 오늘 가능한가로 돌아가 그 줄 아래에 항목별 서버 문구를 보인다.
   - `TASK_CHANGED`(협업 할 일 version이 다르다): 토스트 한 번, 최신 후보와 version으로 다시 세운다. 저절로 다시 보내지 않는다.
 - 저장·마무리의 409 다섯의 처리:
   - `VERSION_CONFLICT`, `DAY_FINISHED`: 서버 문구를 토스트로 한 번 알리고 최신 기록으로 다시 세운다. 저절로 다시 보내지 않는다. 사람이 다시 누르면 새 version으로 보낸다.
@@ -59,20 +66,20 @@
 
 | ADR-0039 | BE | TS(`api/dayOpeningApi.ts`) | 실제 BE로 본 것 | 판정 |
 |---|---|---|---|---|
-| R1 `candidates[]`에 `kind`(`NEW`·`MOVE`·`TODAY_SCHEDULE`)·`scheduleId`·`scheduleStart`(Instant)·`taskVersion` | `application/dayopening/CandidateView.java` | `CandidateView` | `seed`: fixture의 할 일 붙은 오늘 일정은 `TODAY_SCHEDULE`(일정 id·시작이 `/replan-fixture/info`와 같다), 만든 할 일은 `NEW`(`scheduleId`·`scheduleStart` null), 오늘 일정은 모두 미리 고른다, 할 일은 셋까지 | 같음 |
-| R1 `scheduleCandidates[]` `{scheduleId, title, start, plannedMinutes, state, preselected}` | `application/dayopening/ScheduleCandidateView.java` | `ScheduleCandidateView` | fixture의 `고정 약속`, 일정 API로 만든 9802의 `실제 회의`가 들어온다. 고르기의 `오늘 일정` 묶음에 시작 시각과 함께 시작 순 | 같음 |
-| R1 `freeIntervals[]` `{start, end}`(Instant), 지금부터 | `interfaces/dayopening/dto/DayOpeningTodayResponse.java` `FreeIntervalResponse` | `FreeInterval` | 모든 "언제"에서 보기마다 R1 빈 칸(다시 정하는 날은 내 시작 전 칸을 더해) 안에 분이 들어가고, 서버의 지금 뒤이고, 5분 단위이고, 앞 할 일의 칸과 겹치지 않는다(`assertOptionsFit`) | 같음 |
+| R1 `candidates[]`에 `kind`(`NEW`·`MOVE`·`TODAY_SCHEDULE`)·`scheduleId`·`scheduleStart`(Instant)·`taskVersion` | `application/dayopening/CandidateView.java` | (A2에서 삭제, `PickEntryView`가 그린다) | `seed`: fixture의 할 일 붙은 오늘 일정은 `TODAY_SCHEDULE`(일정 id·시작이 `/replan-fixture/info`와 같다), 만든 할 일은 `NEW`(`scheduleId`·`scheduleStart` null), 오늘 일정은 모두 미리 고른다, 할 일은 셋까지 | 같음 |
+| R1 `scheduleCandidates[]` `{scheduleId, title, start, plannedMinutes, state, preselected}` | `application/dayopening/ScheduleCandidateView.java` | (A2에서 삭제, `PickEntryView`가 그린다) | fixture의 `고정 약속`, 일정 API로 만든 9802의 `실제 회의`가 들어온다. 고르기의 `오늘 일정` 묶음에 시작 시각과 함께 시작 순 | 같음 |
+| R1 `freeIntervals[]` `{start, end}`(Instant), 지금부터 | `interfaces/dayopening/dto/DayOpeningTodayResponse.java` `FreeIntervalResponse` | (A2에서 삭제, `plan.focus.options`가 그린다) | 모든 "언제"에서 보기마다 R1 빈 칸(다시 정하는 날은 내 시작 전 칸을 더해) 안에 분이 들어가고, 서버의 지금 뒤이고, 5분 단위이고, 앞 할 일의 칸과 겹치지 않는다(`assertOptionsFit`) | 같음 |
 | `opening.items[]`·`yesterdayPending[]`에 `scheduleId`·`plannedStart`·`scheduleOrigin`·`scheduleState`, `taskId`·`taskState` null 가능. `opening.firstScheduleId` | `application/dayopening/DayOpeningItemView.java`, `DayOpeningView.java` | `DayOpeningItemView`, `DayOpeningView` | 회의 항목은 `taskId`·`taskState` null, `EXISTING`. 오늘 일정을 고른 항목은 R2 뒤부터 `EXISTING`. 할 일 항목은 마무리 전 `scheduleId`·`scheduleOrigin` null, 마무리 뒤 `CREATED`·`NOT_STARTED`, `plannedStart`·`plannedMinutes`는 그 일정의 지금 값 | 같음 |
-| R2 항목 둘(할 일 `taskId`+분·시각, 일정 `scheduleId`+글), `firstTaskId`·`firstScheduleId` 하나만, 시각은 회원 시간대 LocalDateTime | `interfaces/dayopening/dto/DayOpeningSaveRequest.java` | `SaveRequest`, `toSaveRequest` | `real-contract`가 R2 응답을 200(일부러 낸 400·409만 따로)으로 받는다. 일정 항목에 `taskId`·`plannedStart`·`plannedMinutes` 키가 없다. 흐름 중 R2 뒤 R1의 할 일 항목은 `plannedStart`가 고른 시각이고 `scheduleId`·`scheduleOrigin`이 null이다(일정을 만들지 않는다) | 같음 |
+| R2 항목 둘(할 일 `taskId`+분·시각, 일정 `scheduleId`+글), `firstTaskId`·`firstScheduleId` 하나만, 시각은 회원 시간대 LocalDateTime | `interfaces/dayopening/dto/DayOpeningSaveRequest.java` | `PlanRequest`(옛 `SaveRequest`·`toSaveRequest`는 A2에서 삭제) | `real-contract`가 R2 응답을 200(일부러 낸 400·409만 따로)으로 받는다. 일정 항목에 `taskId`·`plannedStart`·`plannedMinutes` 키가 없다. 흐름 중 R2 뒤 R1의 할 일 항목은 `plannedStart`가 고른 시각이고 `scheduleId`·`scheduleOrigin`이 null이다(일정을 만들지 않는다) | 같음 |
 | R3 본문 `{taskIds, scheduleIds}`, 응답 `items[]`에 `scheduleId` | `dto/DayOpeningSuggestionRequest.java`, `DayOpeningSuggestionResponse.java` | `requestSuggestions`, `SuggestionsResponse` | 본문에 두 배열(`scheduleIds`에 일정 1), 응답 키 `taskId·scheduleId·impacts·doneConditions`(`source: NONE`) | 같음 |
 | R4 `taskVersions: [{taskId, expectedVersion}]`(미루지 않은 `NEW`·`MOVE`만), 한 트랜잭션으로 일정을 만들고 옮긴다 | `dto/DayOpeningFinishRequest.java`, `application/dayopening/DayOpeningService.java` | `finishDayOpening` | 본문의 version이 R1 후보의 `taskVersion`과 같다. 회의만 고르면 `[]`이고 일정이 하나도 바뀌지 않는다. 할 일 둘은 고른 시각·분의 일정이 생긴다(`GET /v2/schedules/{id}`의 `taskId`·`date.dateTime`·`plannedDuration`) | 같음 |
-| R4 409 `{code, message, latestVersion, items[{itemId, reason, message}]}`, `SLOT_TAKEN`·`TASK_CHANGED`·`NOT_SCHEDULABLE` | `dto/DayOpeningScheduleConflictResponse.java`, `domain/dayopening/exception/DayOpeningErrorMessages.java` | `classifyFinishError`, `FinishFailure` | `real-slot-taken`: 마무리 직전 일정 API로 같은 칸에 약속을 만들면 409 `SLOT_TAKEN`, `items`는 그 항목 하나(`reason: NO_FREE_SLOT`), `latestVersion`은 지금 version, 만든 일정 0(일정 목록은 끼어든 약속만 늘었다). 화면은 그 일의 "언제"로 돌아가 시각을 비우고 서버 문구를 띠로 보이며 빼앗긴 시각을 보기에서 뺀다. `TASK_CHANGED`·`NOT_SCHEDULABLE`은 fixture로 만들 길이 없어 mock(`slot-taken` 장면과 시험)과 BE 시험으로만 본다 | `SLOT_TAKEN` 같음 |
+| R4 409 `{code, message, latestVersion, items[{itemId, reason, message}]}`, `SLOT_TAKEN`·`TASK_CHANGED`·`NOT_SCHEDULABLE` | `dto/DayOpeningScheduleConflictResponse.java`, `domain/dayopening/exception/DayOpeningErrorMessages.java` | `classifyFinishError`, `FinishFailure` | `real-slot-taken`: 마무리 직전 일정 API로 같은 칸에 약속을 만들면 409 `SLOT_TAKEN`, `items`는 그 항목 하나(`reason: NO_FREE_SLOT`), `latestVersion`은 지금 version, 만든 일정 0(일정 목록은 끼어든 약속만 늘었다). 화면은 그 일의 "언제"로 돌아가 시각을 비우고 서버 문구를 띠로 보이며 빼앗긴 시각을 보기에서 뺐다(2026-11-30 옛 FE에서 본 것이다. A2부터 화면은 시각을 비우지 않고 보기에서 빼지 않는다. 다시 읽은 계획에서 그 일의 "언제"로 가고 보기와 `selected`는 서버 계산이 준다, 판단 14). `TASK_CHANGED`·`NOT_SCHEDULABLE`은 fixture로 만들 길이 없어 mock(`slot-taken` 장면과 시험)과 BE 시험으로만 본다 | `SLOT_TAKEN` 같음 |
 | R4b 뒤 마무리: 만든 일정을 따라 옮긴다, 보인 값 그대로면 건드리지 않는다 | `DayOpeningService.java` | `draftFromOpening`, `freeOf` | `real-reopen-move`: A의 시각만 바꾸면 같은 일정 id가 새 시각으로 옮겨지고 `CREATED` 그대로, 일정 수 그대로, 바꾸지 않은 채움 할 일의 일정은 `updatedAt`까지 그대로. 다시 정하는 "언제"에 내가 잡았던 칸이 다시 있고 골라져 있다 | 같음 |
 | R6·주간 리뷰 `misses[]`에 `scheduleId`·`plannedStart` | `application/dayopening/DayOpeningItemView.java`, 주간 리뷰 `CommitmentMiss` | `CommitmentMiss` | `real-review`: 키 모음과 R6으로 따로 센 값이 같다(회의·일정 항목 포함). R6 항목에 `scheduleId`·`plannedStart`가 있고 9802의 회의 항목은 `taskId` null | 같음 |
 | 안내 버전 `"2"` | `domain/dayopening/model/DayOpeningDisclosure.java` `CURRENT_VERSION` | `DAY_OPENING_DISCLOSURE_VERSION` | R1 `consent.currentVersion` `"2"`, `PUT /consent {disclosureVersion: "1"}`는 409 `CONSENT_OUTDATED`(`currentVersion: "2"`) | 같음 |
 | 문구 | `DayOpeningErrorMessages.java` 상수 30개, `scheduleRejection` 사유 11개 | mock `src/mocks/dayOpening.ts` | 상수 30개 모두 mock에 같은 글로 있다(문자열 포함 검사). 실제 BE의 `SLOT_TAKEN` 문구와 `NO_FREE_SLOT` 사유 문구가 mock과 바이트가 같다 | 같음(아래 남긴 차이 8) |
 
-400 규칙(`ITEM_REF_INVALID`, `DUPLICATE_SCHEDULE`, `SCHEDULE_NOT_PICKABLE`, `START_NOT_ALLOWED`, `START_NOT_TODAY`, `START_NOT_STEP`, `FIRST_REF_INVALID`, `MINUTES_REQUIRED_WITH_START`)은 화면이 내지 않게 보낸다(일정 항목에 시각 없음, 오늘이 아닌 시각은 비우고 다시 묻기, 보기는 5분 단위). 실제 BE에서 일부러 내 보지는 않았다. 하네스가 실제로 낸 400은 글 길이(`TEXT_TOO_LONG`)뿐이다.
+400 규칙(`ITEM_REF_INVALID`, `DUPLICATE_SCHEDULE`, `SCHEDULE_NOT_PICKABLE`, `START_NOT_ALLOWED`, `START_NOT_TODAY`, `START_NOT_STEP`, `FIRST_REF_INVALID`, `MINUTES_REQUIRED_WITH_START`)은 화면이 내지 않게 보낸다(일정 항목에 시각 없음, 시각은 서버가 준 보기의 값이나 저장된 계획의 값을 그대로 보냄. 오늘이 아닌 시각을 비우고 다시 묻는 것은 서버다). 실제 BE에서 일부러 내 보지는 않았다. 하네스가 실제로 낸 400은 글 길이(`TEXT_TOO_LONG`)뿐이다.
 
 ## 계약 대조(ADR-0038, D4)
 
@@ -99,10 +106,10 @@ TS 타입(`src/features/day-opening/api/dayOpeningApi.ts`), mock(`src/mocks/dayO
 
 | BE 레코드 | BE 필드(null 가능) | TS | mock | 판정 |
 |---|---|---|---|---|
-| `DayOpeningTodayResponse` (`dto/DayOpeningTodayResponse.java:15`) | `date`, `zoneId`, `opening`(null), `candidates`, `remainingMinutes`, `streak`, `warmup`(null), `yesterdayPending`, `suggestions` | `DayOpeningToday` 70 | `readToday` 331 | 같음 |
+| `DayOpeningTodayResponse` (`dto/DayOpeningTodayResponse.java:15`) | `date`, `zoneId`, `opening`(null), `candidates`, `remainingMinutes`, `streak`, `warmup`(null), `yesterdayPending`, `suggestions` | `DayOpeningToday`(옛 `candidates`·`remainingMinutes`는 A2에서 뺌) | `readToday`(mock은 그 칸을 싣지 않는다) | 같음 |
 | `DayOpeningView` (`application/dayopening/DayOpeningView.java:8`) | `id`, `date`, `startedAt`, `finishedAt`(null), `firstTaskId`(null), `version`, `items` | `DayOpeningView` 34 | `openingView` | 같음 |
 | `DayOpeningItemView` (`DayOpeningItemView.java:12`) | `id`, `taskId`, `position`, `taskTitle`, `taskState`, `impact`·`impactSource`·`doneCondition`·`doneConditionSource`·`plannedMinutes`(모두 null), `deferred`, `outcome`, `outcomeVia`(null), `actualMinutes`(null) | `DayOpeningItemView` 17 | `itemView` | 같음. `taskState`는 `ACTIVE`·`TRASHED`·`NOT_ASSIGNED`·`GONE`(`domain/dayopening/model/TaskState.java`)와 TS 13이 같다 |
-| `CandidateView` (`CandidateView.java:9`) | `taskId`, `title`, `deadlineDate`(null), `importance`, `defaultMinutes`, `preselected`, `calibrationFactor`(null) | `CandidateView` 44 | `readToday` | 같음 |
+| `CandidateView` (`CandidateView.java:9`) | `taskId`, `title`, `deadlineDate`(null), `importance`, `defaultMinutes`, `preselected`, `calibrationFactor`(null) | (A2에서 삭제) | `readToday` | 같음 |
 | `Streak` (`domain/dayopening/model/Streak.java:14`) | `current`, `todayDone` | `Streak` 15 | `streakOf` | 같음 |
 | `WarmupQuestion` (`domain/dayopening/model/WarmupQuestion.java:6`) | `kind`, `prompt`, `choices`, `answerIndex`, `explanation` | `WarmupQuestion` 54 | `warmupFor` | 같음. `kind`는 `NEAREST_DEADLINE_DDAY`·`SCHEDULED_TODAY`·`DUE_THIS_WEEK_COUNT` |
 | `suggestions` = `SuggestionStatus` (`application/dayopening/suggestion/SuggestionStatus.java:10`) | `available`, `consent{currentVersion, consented, provider}`, `dailyLimit`, `usedToday` | `SuggestionAvailability` 62 | `readToday` | 같음. `currentVersion` `"1"`, `provider` `"Anthropic"`(`domain/dayopening/model/DayOpeningDisclosure.java:9-10`)가 mock 상수와 같다 |
@@ -183,19 +190,22 @@ D5 BE가 `commitments`를 준다(`WeeklyReviewResponse.Commitments`·`Commitment
 - `setSuggestionDelay(ms)`: R3를 늦게 답한다(기본 900). 9000이면 화면이 8초에 끊고 제안 없음으로 본다.
 - `setAvailable(on)`: AI 스위치(기본 켜짐).
 - `setConsented(on)`: 회원 1의 AI 동의(기본 없음).
-- `setRemainingMinutes(n | null)`: R1의 남은 시간. `null`이면 시간창·생활 시간·일정으로 계산.
+- `setRemainingMinutes(n | null)`: 계산 맥락의 시간창을 `[지금, 지금 + n분)`로, 막힌 구간을 비운 것으로(판단 24). "언제" 보기도 이 창 안에서만 나온다. `null`이면 시간창·생활 시간·일정으로 계산.
+- `slotTakenOnce()`: 다음 마무리 한 번을 409 `SLOT_TAKEN`으로 답한다(칸은 채우지 않는다).
 - `failNextSave('lost' | 'server' | null)`: 다음 R2 한 번을 실패시킨다. `server`는 반영하지 않고 500, `lost`는 반영한 뒤 503.
-- `remoteSave()`: 다른 화면이 저장한 것처럼 오늘 기록의 version을 올린다(다음 저장이 409).
+- `remoteSave()`: 다른 화면이 저장한 것처럼 오늘 기록의 version을 올린다(다음 계산·저장이 409).
 - `setWithdrawn(on)`: 회원 1의 탈퇴 표시. 켜면 처음 저장과 AI 동의가 409 `MEMBER_WITHDRAWN`.
 - `resetToday()`: 오늘 기록을 지운다(다음 날 흉내).
 
 demo 회원에게는 어제부터 12일 전까지 날마다 마친 기록이 있다(연속 12, 어제의 `UI 리서치 정리`는 결과 없음).
 
+A2부터 계산·검색·`plan`·`card` 따위는 `src/mocks/dayOpeningPlan.ts`의 규칙 사본이 서버처럼 답한다. 그 사본이 실제 서버와 다른 것은 [day-opening-server-rules.md](day-opening-server-rules.md)의 "mock이 흉내 내지 않는 것"이다. 마무리 기록의 답이 비면 mock도 409 `ANSWER_MISSING`이다.
+
 ```sh
 node qa/day-opening/local.mjs
 ```
 
-개발 서버를 5199번에 스스로 띄우고 PC 1280x860, 태블릿 768x1024, 폰 390x800에서 장면마다 새 탭으로 로그인해 메뉴와 단추로만 옮겨 다닌다. 단계마다 가로 넘침과 기대하지 않은 console error를 보고 화면을 `qa/day-opening/screenshots/`에 밝은·어두운 테마로 찍는다(`deviceScaleFactor: 1`, 커밋하지 않는다). 환경 변수: `QA_ORIGIN`(이미 띄운 앱 사용), `QA_VIEWPORT=desktop|tablet|mobile`, `QA_SCENE=<장면>`(예: `flow`, `midnight`, `reopen-conflict`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`. 같은 내용이 ui-design README "하루 열기 화면 확인"에 있다.
+개발 서버를 5199번에 스스로 띄우고 PC 1280x860, 태블릿 768x1024, 폰 390x800에서 장면마다 새 탭으로 로그인해 메뉴와 단추로만 옮겨 다닌다. 단계마다 가로 넘침과 기대하지 않은 console error를 보고 화면을 `qa/day-opening/screenshots/`에 밝은·어두운 테마로 찍는다(`deviceScaleFactor: 1`, 커밋하지 않는다). 환경 변수: `QA_ORIGIN`(이미 띄운 앱 사용), `QA_VIEWPORT=desktop|tablet|mobile`, `QA_SCENE=<장면>`(예: `flow`, `midnight`, `reopen-conflict`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`. 같은 내용이 ui-design README "하루 열기 화면 확인"에 있다. 하네스는 첫 실패에서 멈춘다. 하루 계획 화면의 옛 `?taskIds=&minutes=` 처리를 보던 `plan` 장면은 2026-12-03에 지웠다(그 처리는 하루 배치 A2에서 없어져 `e161fef`부터 늘 실패했고, 뒤의 장면까지 가지 못하게 막았다). 그래서 `QA_SCENE` 없이 한 번에 모든 장면을 돈다.
 
 ## 실제 BE 확인
 
@@ -219,7 +229,7 @@ node qa/day-opening/local.mjs
 - `real-pick`: 미리 고른 것 = R1 `preselected`(오늘 일정 다섯과 할 일 셋), `오늘 일정` 묶음은 시작 순이고 시각이 보인다. 오늘 일정 둘(`첫 번째 할 일`·`두 번째 할 일`)과 할 일 둘(`채움 할 일 1`, 검색으로 더한 A)을 고른다.
 - `real-done-typed`·`real-answers`: 일정 항목은 왜·어디까지 뒤 바로 다음 항목으로 가고, 할 일은 왜·어디까지·얼마나·언제를 묻는다. "언제"마다 보기가 실제 R1 빈 칸에 맞다. R2 뒤 R1의 `plannedStart`가 고른 시각이고 일정은 아직 없다.
 - `real-back`: ←가 마지막 일(A)의 "언제"로 돌아가 저장된 시각을 고른 채 들어가고 저장하지 않는다. 다른 보기로 바꿔 계속하면 R1 `plannedStart`가 바뀐다. 뒤로 키도 같은 "언제".
-- `real-slot-taken`·`real-slot-retry`: 마무리 직전 일정 API로 채움 할 일의 칸에 약속을 만들면 R4가 409 `SLOT_TAKEN`(`items: [{itemId: 채움 할 일 항목, reason: NO_FREE_SLOT, message}]`), 마치지 않았고 만든 일정이 없다. 화면은 그 일의 "언제"로 돌아가 서버 문구를 보이고 시각을 비우며 빼앗긴 시각을 보기에서 뺀다. 다시 골라 마치면 200.
+- `real-slot-taken`·`real-slot-retry`: 마무리 직전 일정 API로 채움 할 일의 칸에 약속을 만들면 R4가 409 `SLOT_TAKEN`(`items: [{itemId: 채움 할 일 항목, reason: NO_FREE_SLOT, message}]`), 마치지 않았고 만든 일정이 없다. 화면은 그 일의 "언제"로 돌아가 서버 문구를 보이고 시각을 비우며 빼앗긴 시각을 보기에서 뺐다(옛 FE. A2부터는 서버 계산의 보기와 `selected`를 그린다, 판단 14). 다시 골라 마치면 200.
 - `real-first`: R4 본문의 `taskVersions`가 두 할 일의 R1 `taskVersion`. R1에서 두 할 일 항목은 `CREATED`·`NOT_STARTED`이고 `plannedStart`·`plannedMinutes`가 고른 값, 일정 API(`GET /v2/schedules/{id}`)의 `taskId`·`date.dateTime`·`plannedDuration`이 같다. 오늘 일정 둘은 `EXISTING`(일정 1·2), `firstScheduleId` 1. 판은 네 줄 모두 시각이 있고 시각 순, 합계는 할 일 둘의 분, `하루 계획에 배치하기`가 없다.
 - `real-start-first`: "첫 일 시작하기"가 첫 항목의 일정 1을 `IN_PROGRESS`로.
 - `real-reopen-move`: 다시 정하기(R4b)에서 A의 "언제"에 내가 잡았던 시각이 골라져 있고, 다른 시각으로 바꿔 다시 마치면 같은 일정 id가 그 시각으로 옮겨진다(`CREATED` 그대로, 그날 일정 id 목록 그대로, 바꾸지 않은 채움 할 일의 일정은 `updatedAt`까지 그대로). 시작한 일정 1은 시각을 묻지 않는다.
@@ -301,7 +311,7 @@ for d in src public tests qa; do
 done
 ```
 
-출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v48`, `public/sw.js`와 `constants.js`. 일정 기준(E3)에서 v47 → v48)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값보다 크다. FE `master`(`d87729b`, 이전 단계와 미룰 일 고르기 병합)는 `v47`이고 이 브랜치는 `v48`이다(`tests/service-worker-cache-version.test.mjs`는 두 파일이 서로 같은지만 본다. master의 v47보다 큰지는 `git show d87729b:public/sw.js`와 직접 견줘 확인했다).
+출력이 없어야 한다. 서비스 워커 캐시 이름(`pinit-cache-v49`, `public/sw.js`와 `constants.js`. A2 서버 규칙에서 v48 → v49, 일정 기준(E3)에서 v47 → v48)은 두 저장소가 같고, 이미 설치된 셸이 옛 번들을 주지 않도록 FE `master`의 값보다 크다. FE `master`(`e161fef`)는 `v48`이고 A2 브랜치는 `v49`다(`tests/service-worker-cache-version.test.mjs`는 두 파일이 서로 같은지만 본다. master의 v48보다 큰지는 `git show e161fef:public/sw.js`와 직접 견줘 확인했다).
 
 이전 단계와 미룰 일 고르기(2026-11-30): ui-design `73a9d33`의 `src`·`public`·`tests`·`qa/day-opening`을 `rsync -a --delete`로 옮긴 뒤 넷 모두 `diff -rq` 출력이 없고, `qa` 전체(`screenshots`·`node_modules`·`.runtime`·`day-opening-real` 제외)도 출력이 없다. 옮긴 커밋은 FE `d145486`이고 바뀐 것은 하루 열기 파일과 캐시 두 파일뿐이다.
 
@@ -364,12 +374,12 @@ done
 
 `src/features/day-opening/` 아래:
 
-- `model/`: 순수 규칙(`flow`, `answers`, `today`, `format`, `labels`, `keys`, `streak`, `warmup`, `consent`, `saveQueue`, 오늘 계획 판 `planPanel`, 마무리 시간표·핀 자리 `finale`, 뒤로 키의 막아 주는 기록 판단 `backGuard`).
+- `model/`: 단계 이동 `steps`(서버 `asks`·`reask`·`resume`으로 세우기, 건너뛰기, `focus` 고르기), 에코할 계획에 바꾼 한 칸 넣기 `plan`, 서버 판 → 판 보기 `planPanel`, 표시만 남은 `answers`·`when`·`consent`·`today`, `format`, `labels`, `keys`, `warmup`, `saveQueue`, 마무리 시간표·핀 자리 `finale`, 뒤로 키의 막아 주는 기록 판단 `backGuard`. A2에서 `flow`·`streak`는 지웠다.
 - `api/`: `dayOpeningApi.ts`(R1~R6·동의, 저장 오류 분류 `classifySaveError`), `dayOpeningQuery.ts`.
-- `hooks/`: `useDayOpeningFlow`(흐름·저장·다시 정하기·판), `dayOpeningSaver`, `useDayOpeningToday`, `useSuggestions`, `useFinale`(마무리 단계 `pin` → `burst` → `done`), `usePlanOpen`(폰의 판 펼침), `useStepBackGuard`(막아 주는 기록을 쌓고 `POP`을 이전 단계·떠나기로 바꾸며 떠나는 길 `exit`를 준다).
+- `hooks/`: `useDayOpeningFlow`(흐름·`saved`/`view`·계산·저장 지점·다시 정하기·복구), `dayOpeningSaver`, `dayOpeningEvaluator`(최신만 반영하는 계산 줄), `useDayOpeningToday`, `useSuggestions`, `useFinale`(마무리 단계 `pin` → `burst` → `done`), `usePlanOpen`(폰의 판 펼침), `useStepBackGuard`(막아 주는 기록을 쌓고 `POP`을 이전 단계·떠나기로 바꾸며 떠나는 길 `exit`를 준다).
 - `components/`: 흐름 단계(`steps/`), 오늘 카드, 설정 카드, 완료 확인(`CompletionCheckHost`), `CommitmentReviewSection`, `Celebration`, `FlowTopBar`, `FeedbackFooter`, 오늘 계획 판 `PlanPanel`, 안내 줄 `NoteLine`, 연속 알약 `StreakPill`.
 - `pages/DayOpeningPage.tsx`, `completionCheckStore.ts`, `paths.ts`, 스타일.
-- mock 둘: `src/mocks/dayOpening.ts`(와 `dayOpeningRecords.ts`), 하루 계획의 `/v2/plans` 처리기는 A2에서 없어졌고 `src/mocks/planner.ts`는 생활 시간(`/v2/routines`)만 처리한다.
-- 시험: `tests/day-opening-*.test.mjs`(answers, api, back-guard, flow, flow-hook, format, layout, mocks, page, panel, parts, plan-mocks, review-section, save, saver, small, store, suggestions, today)와 `tests/native-shell.test.mjs`.
+- mock: `src/mocks/dayOpening.ts`(경로, 와 `dayOpeningRecords.ts`), `src/mocks/dayOpeningPlan.ts`(A2 규칙 사본, BE 계약 예시 `tests/fixtures/day-opening/plan-examples.json`을 통과한다), 하루 계획의 `/v2/plans` 처리기는 A2에서 없어졌고 `src/mocks/planner.ts`는 생활 시간(`/v2/routines`)만 처리한다.
+- 시험: `tests/day-opening-*.test.mjs`(answers, api, back-guard, evaluator, flow-hook, format, layout, mocks, page, panel, parts, plan-examples, plan-mocks, review-section, save, saver, small, steps, store, suggestions, today)와 `tests/native-shell.test.mjs`.
 - 브라우저 확인: `qa/day-opening/`(mock), `qa/day-opening-real/`(실제 BE, FE에만).
 

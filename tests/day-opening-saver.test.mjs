@@ -71,6 +71,19 @@ test('다른 화면이 마친 날의 저장은 한 번 알리고 다시 읽는�
   assert.equal(await settled(saver.whenIdle()), true)
 })
 
+test('저장_응답의_plan을_state에_남긴다', async () => {
+  const { createDayOpeningSaver } = saverModule()
+  const { calls, save } = manualSave()
+  const saver = createDayOpeningSaver({ account: '1', date: '2026-11-28', version: 0, save })
+  assert.equal(saver.state().plan, null)
+  saver.change(draft(1))
+  const plan = { items: [], marker: 'P' }
+  calls[0].resolve({ version: 1, plan })
+  await tick()
+  assert.equal(saver.state().plan, plan)
+  assert.equal(saver.state().version, 1)
+})
+
 test('쌓인 저장이 있는 채 실패해도 기다림이 풀린다', async () => {
   for (const error of [apiError('', 503, null), apiError('5분 단위', 400, { errors: [{ field: 'items[0].plannedMinutes', rejectedValue: 'MINUTES_NOT_STEP', reason: '5분 단위' }] })]) {
     const { createDayOpeningSaver } = saverModule()

@@ -13,125 +13,43 @@ import { loadModules } from './support/mocks.mjs'
 const load = loadModules()
 const panel = load('src/features/day-opening/model/planPanel.ts')
 const finale = load('src/features/day-opening/model/finale.ts')
-const flow = load('src/features/day-opening/model/flow.ts')
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
-const item = (id, extra = {}) => ({
-  key: 't:' + id,
-  kind: 'NEW',
-  taskId: id,
-  scheduleId: null,
-  title: 't' + id,
-  importance: 5,
-  deadlineDate: null,
-  defaultMinutes: 60,
-  calibrationFactor: null,
-  impact: null,
-  impactSource: null,
-  doneCondition: null,
-  doneConditionSource: null,
-  plannedMinutes: null,
-  deferred: false,
-  ...extra,
-})
-const entry = (id, extra = {}) => {
-  const { key, kind, taskId, scheduleId, title, importance, deadlineDate, defaultMinutes, calibrationFactor } = item(id, extra)
-  return { key, kind, taskId, scheduleId, title, importance, deadlineDate, defaultMinutes, calibrationFactor }
+/** 서버 판의 줄(`plan.panel.rows`). */
+const planRow = (key, n, extra = {}) => ({ key, n, title: key, time: null, impact: null, doneCondition: null, minutes: null, focused: false, ...extra })
+/** 서버 계획의 판과 막대. 판 보기는 `panelFrom`으로만 만든다. */
+const serverPlan = (rows, extra = {}) => {
+  const { budget = {}, ...panelExtra } = extra
+  const selectedMinutes = budget.selectedMinutes ?? 0
+  const capacityMinutes = budget.capacityMinutes ?? 200
+  return {
+    panel: { rows, firstTime: rows[0]?.time ?? null, untimedFrom: null, focusIndex: null, deferred: [], ...panelExtra },
+    budget: {
+      selectedMinutes,
+      capacityMinutes,
+      overMinutes: Math.max(0, selectedMinutes - capacityMinutes),
+      fits: selectedMinutes <= capacityMinutes,
+      deferChanged: false,
+      showList: false,
+      ...budget,
+    },
+  }
 }
-const input = (draft, extra = {}) => ({ zone: 'Asia/Seoul', draft, step: null, pending: null, picking: null, deferPreview: null, remainingMinutes: 200, pinned: false, ...extra })
-
-test('줄은 미루지 않은 항목이고 첫 순서가 맨 앞이다', () => {
-  const draft = { items: [item(1), item(2, { deferred: true }), item(3)], firstKey: 't:3' }
-  const view = panel.planPanelView(input(draft))
-  assert.deepEqual(plain(view.rows.map((r) => r.key)), ['t:3', 't:1'])
-  assert.deepEqual(plain(view.rows.map((r) => r.n)), [1, 2])
-  assert.deepEqual(plain(view.deferred), [{ key: 't:2', title: 't2' }])
-})
-
-test('지금 묻는 줄만 now이고 마무리에는 없다', () => {
-  const draft = { items: [item(1), item(2), item(3)], firstKey: 't:3' }
-  const view = panel.planPanelView(input(draft, { step: { kind: 'done', key: 't:1' } }))
-  assert.equal(view.currentIndex, 1)
-  assert.deepEqual(plain(view.rows.map((r) => r.now)), [false, true, false])
-  for (const step of [{ kind: 'budget' }, { kind: 'finish' }]) {
-    assert.equal(panel.planPanelView(input(draft, { step })).currentIndex, null)
-  }
-  assert.equal(panel.planPanelView(input(draft, { step: { kind: 'done', key: 't:1' }, pinned: true })).currentIndex, null)
-  assert.equal(panel.planPanelView(input(draft, { pinned: true })).pinned, true)
-})
-
-test('확인한 왜·끝은 띠가 떠 있을 때만 판에 보인다', () => {
-  const step = { kind: 'why', key: 't:1' }
-  assert.equal(panel.pendingAnswer(step, { confirmed: false, text: 'a', minutes: null }), null)
-  assert.equal(panel.pendingAnswer(step, { confirmed: true, text: '', minutes: null }), null)
-  assert.equal(panel.pendingAnswer(null, { confirmed: true, text: 'a', minutes: 30 }), null)
-  assert.equal(panel.pendingAnswer({ kind: 'budget' }, { confirmed: true, text: 'a', minutes: 30 }), null)
-  const pending = panel.pendingAnswer(step, { confirmed: true, text: 'a', minutes: null })
-  assert.deepEqual(plain(pending), { key: 't:1', field: 'impact', text: 'a' })
-  assert.deepEqual(plain(panel.pendingAnswer({ kind: 'done', key: 't:2' }, { confirmed: true, text: 'b', minutes: null })), {
-    key: 't:2',
-    field: 'doneCondition',
-    text: 'b',
-  })
-  const draft = { items: [item(1)], firstKey: null }
-  const before = plain(draft)
-  const view = panel.planPanelView(input(draft, { step, pending }))
-  assert.equal(view.rows[0].impact, 'a')
-  assert.deepEqual(plain(draft), before)
-})
-
-test('시간 단계에서는 고르는 칩 값이 바로 보인다', () => {
-  const pending = panel.pendingAnswer({ kind: 'time', key: 't:1' }, { confirmed: false, text: '', minutes: 45 })
-  assert.deepEqual(plain(pending), { key: 't:1', field: 'minutes', minutes: 45 })
-  const draft = { items: [item(1)], firstKey: null }
-  const view = panel.planPanelView(input(draft, { step: { kind: 'time', key: 't:1' }, pending }))
-  assert.equal(view.rows[0].minutes, 45)
-  assert.equal(view.totalMinutes, 45)
-})
-
-test('합계는 정한 분만 더하고 미룬 일은 뺀다', () => {
-  const draft = {
-    items: [item(1, { plannedMinutes: 60 }), item(2), item(3, { plannedMinutes: 30, deferred: true })],
-    firstKey: null,
-  }
-  const view = panel.planPanelView(input(draft))
-  assert.equal(view.totalMinutes, 60)
-  assert.equal(view.rows[1].minutes, null)
-})
-
-test('시간을 모두 정하면 합계가 budgetOf와 같다', () => {
-  const draft = {
-    items: [item(1, { plannedMinutes: 45 }), item(2, { plannedMinutes: 90, deferred: true }), item(3, { plannedMinutes: 120 })],
-    firstKey: 't:3',
-  }
-  assert.equal(panel.planPanelView(input(draft)).totalMinutes, flow.budgetOf(draft, 200).total)
-})
+const viewOf = (rows, extra = {}, options = {}) => panel.panelFrom(serverPlan(rows, extra), { askingKey: null, pinned: false, ...options })
 
 test('넘치면 over와 overMinutes', () => {
-  const draft = { items: [item(1, { plannedMinutes: 150 }), item(2, { plannedMinutes: 100 })], firstKey: null }
-  const view = panel.planPanelView(input(draft))
+  const view = viewOf([planRow('t:1', 1, { minutes: 150 }), planRow('t:2', 2, { minutes: 100 })], { budget: { selectedMinutes: 250, capacityMinutes: 200 } })
   assert.equal(view.over, true)
   assert.equal(view.overMinutes, 50)
   assert.equal(view.meter.fill, 250 / (250 * 1.08))
   assert.equal(view.meter.cap, 200 / (250 * 1.08))
-  const empty = panel.planPanelView(input({ items: [], firstKey: null }, { remainingMinutes: 0 }))
+  const empty = viewOf([], { budget: { selectedMinutes: 0, capacityMinutes: 0 } })
   assert.deepEqual(plain(empty.meter), { fill: 0, cap: 0 })
   assert.equal(empty.over, false)
 })
 
-test('고르기 단계에서는 고르는 차례로 줄이 생기고 저장된 답은 남는다', () => {
-  const draft = { items: [item(1, { impact: '이유', plannedMinutes: 30 })], firstKey: null }
-  const view = panel.planPanelView(input(draft, { step: { kind: 'pick' }, picking: [entry(5), entry(1)] }))
-  assert.deepEqual(plain(view.rows.map((r) => r.key)), ['t:5', 't:1'])
-  assert.equal(view.rows[1].impact, '이유')
-  assert.equal(view.rows[0].impact, null)
-  assert.equal(view.rows[0].minutes, null)
-  const empty = panel.planPanelView(input({ items: [], firstKey: null }, { picking: [] }))
-  assert.deepEqual(plain(empty.rows), [])
-})
-
 test('새로 들어간 칸만 채워졌다고 한다', () => {
-  const make = (rows) => ({ ...panel.planPanelView(input({ items: [], firstKey: null })), rows })
+  const make = (rows) => ({ ...viewOf([]), rows })
   const row = (id, extra = {}) => ({ key: 't:' + id, n: id, title: 't', impact: null, doneCondition: null, minutes: null, now: false, ...extra })
   const a = make([row(1), row(2, { minutes: 45 })])
   assert.deepEqual(plain(panel.filledKeys(null, a)), [])
@@ -188,8 +106,8 @@ const drawPanel = (view, props = {}) =>
   )
 
 test('판은 지금 줄·넘침·접힘을 그린다', () => {
-  const draft = { items: [item(1, { impact: '면접 준비', plannedMinutes: 60 }), item(2, { plannedMinutes: 30 })], firstKey: null }
-  const view = panel.planPanelView(input(draft, { step: { kind: 'done', key: 't:2' }, remainingMinutes: 200 }))
+  const rows = [planRow('t:1', 1, { title: 't1', impact: '면접 준비', minutes: 60 }), planRow('t:2', 2, { title: 't2', minutes: 30 })]
+  const view = viewOf(rows, { budget: { selectedMinutes: 90, capacityMinutes: 200 } }, { askingKey: 't:2' })
   const out = drawPanel(view)
   assert.equal(out.match(/<li class="day-opening-panel__row/g).length, 2)
   assert.equal(out.match(/day-opening-panel__row is-now/g).length, 1)
@@ -201,8 +119,10 @@ test('판은 지금 줄·넘침·접힘을 그린다', () => {
   assert.ok(out.includes('<em>면접 준비</em>'))
   assert.ok(out.includes('끝 ·'), '빈 칸은 이름과 점')
   assert.ok(!out.includes('day-opening-panel__fill is-over'))
+  assert.ok(out.includes('<span>고른 일 1시간 30분</span>'), '막대 왼쪽은 서버 selectedMinutes')
+  assert.ok(out.includes('<span>쓸 수 있는 시간 3시간 20분</span>'), '막대 오른쪽은 서버 capacityMinutes')
 
-  const over = drawPanel(panel.planPanelView(input(draft, { remainingMinutes: 60 })))
+  const over = drawPanel(viewOf(rows, { budget: { selectedMinutes: 90, capacityMinutes: 60 } }))
   assert.ok(over.includes('day-opening-panel__fill is-over'))
 
   const closed = drawPanel(view, { open: false })
@@ -213,14 +133,14 @@ test('판은 지금 줄·넘침·접힘을 그린다', () => {
   assert.equal(filled.match(/is-filled/g).length, 1)
   assert.ok(filled.includes('<span class="is-filled">왜 <em>면접 준비</em></span>'))
 
-  const empty = drawPanel(panel.planPanelView(input({ items: [], firstKey: null })))
+  const empty = drawPanel(viewOf([]))
   assert.ok(empty.includes('고른 할 일이 여기에 쌓여요.'))
   assert.ok(!empty.includes('<li'))
 })
 
 test('PlanPanel은 꽂힌 판에서 핀을 둔다', () => {
-  const draft = { items: [item(1, { plannedMinutes: 60 }), item(2, { plannedMinutes: 30 })], firstKey: null }
-  const pinned = panel.planPanelView(input(draft, { step: { kind: 'finish' }, pinned: true }))
+  const rows = [planRow('t:1', 1, { minutes: 60 }), planRow('t:2', 2, { minutes: 30 })]
+  const pinned = viewOf(rows, { budget: { selectedMinutes: 90 } }, { pinned: true })
   const placed = drawPanel(pinned, { finale: 'idle' })
   assert.ok(placed.includes('class="day-opening-panel__pin is-placed"'))
   assert.ok(placed.includes('aria-hidden="true"'))
@@ -239,7 +159,7 @@ test('PlanPanel은 꽂힌 판에서 핀을 둔다', () => {
   assert.ok(reduced.includes('class="day-opening-panel__pin is-placed"'))
   assert.doesNotMatch(reduced, /<section class="[^"]*is-pinned/)
 
-  const open = drawPanel(panel.planPanelView(input(draft, { step: { kind: 'time', key: 't:1' } })))
+  const open = drawPanel(viewOf(rows, { budget: { selectedMinutes: 90 } }, { askingKey: 't:1' }))
   assert.ok(!open.includes('day-opening-panel__pin'), '꽂히기 전에는 핀이 없다')
   assert.ok(!open.includes('--day-opening-n-delay'))
 })
@@ -324,87 +244,77 @@ test('같은 화면에서 마무리를 떠났다 다시 마치면 핀을 처음�
   assert.equal(render().phase, 'done')
 })
 
-test('오늘 가능한가에서 켜 둔 줄은 판에서 빠진다', () => {
-  const draft = { items: [1, 2, 3].map((id) => item(id, { plannedMinutes: 60 })), firstKey: 't:2' }
-  const plainView = panel.planPanelView(input(draft, { step: { kind: 'budget' } }))
-  assert.equal(plainView.totalMinutes, 180)
-  const view = panel.planPanelView(input(draft, { step: { kind: 'budget' }, deferPreview: ['t:2'] }))
-  assert.deepEqual(plain(view.rows.map((r) => r.key)), ['t:1', 't:3'])
-  assert.equal(view.totalMinutes, 120)
-  assert.deepEqual(plain(view.deferred), [{ key: 't:2', title: 't2' }])
-  assert.equal(view.over, false)
-  const same = panel.planPanelView(input(draft, { step: { kind: 'budget' }, deferPreview: null }))
-  assert.deepEqual(plain(same), plain(plainView))
-  const back = panel.planPanelView(
-    input({ items: [item(1, { plannedMinutes: 60 }), item(2, { plannedMinutes: 60, deferred: true })], firstKey: null }, { step: { kind: 'budget' }, deferPreview: [] }),
-  )
-  assert.deepEqual(plain(back.rows.map((r) => r.key)), ['t:1', 't:2'], '끈 줄은 다시 판에 들어온다')
-  assert.equal(back.deferred.length, 0)
-})
-
-const sched = (id, start, extra = {}) =>
-  item(id, {
-    key: 's:' + id,
-    kind: 'SCHEDULE',
-    taskId: null,
-    scheduleId: id,
-    title: '회의' + id,
-    scheduleStart: start,
-    defaultMinutes: 30,
-    plannedMinutes: null,
-    ...extra,
-  })
-const at = (id, start, extra = {}) => item(id, { plannedStart: start, plannedMinutes: 60, ...extra })
-
 test('판의_줄은_시각_순서이고_시각이_앞에_붙는다', () => {
-  const draft = {
-    items: [
-      at(1, '2026-11-30T14:00:00'),
-      sched(2, '2026-11-30T01:00:00Z'), // Asia/Seoul 10:00
-      at(3, '2026-11-30T11:30:00'),
-    ],
-    firstKey: 't:1',
-  }
-  const view = panel.planPanelView(input(draft))
-  assert.deepEqual(plain(view.rows.map((r) => r.key)), ['s:2', 't:3', 't:1'], '첫 순서보다 시각이 먼저')
+  // 차례와 시각은 서버 판이 정한다. 판은 받은 차례 그대로 시각을 제목 앞에 붙인다.
+  const rows = [
+    planRow('s:2', 1, { title: '회의2', time: '10:00', minutes: 30 }),
+    planRow('t:3', 2, { title: 't3', time: '11:30', minutes: 60 }),
+    planRow('t:1', 3, { title: 't1', time: '14:00', minutes: 60 }),
+  ]
+  const view = viewOf(rows, { budget: { selectedMinutes: 120 } })
   assert.deepEqual(plain(view.rows.map((r) => r.time)), ['10:00', '11:30', '14:00'])
-  assert.deepEqual(plain(view.rows.map((r) => r.n)), [1, 2, 3])
-  assert.equal(view.rows[0].minutes, 30, '일정 줄의 분은 일정의 분')
   const html = drawPanel(view)
-  assert.ok(html.includes('10:00 · </span>회의2') || html.includes('10:00</span> · 회의2') || /10:00[^<]*<\/span>[^<]*회의2/.test(html), html)
+  assert.ok(/10:00[^<]*<\/span>[^<]*회의2/.test(html), html)
+  assert.ok(html.indexOf('회의2') < html.indexOf('t3') && html.indexOf('t3') < html.indexOf('t1'), '받은 차례 그대로')
   assert.ok(html.includes('30분'))
-  const step = panel.planPanelView(input(draft, { step: { kind: 'done', key: 't:1' } }))
-  assert.equal(step.currentIndex, 2, '지금 줄 위치는 정렬된 차례')
+  assert.equal(viewOf(rows, {}, { askingKey: 't:1' }).currentIndex, 2, '지금 줄 위치는 서버 판의 차례')
 })
 
 test('시각_없는_항목은_시간_정하기_전_묶음', () => {
-  const draft = { items: [item(1), at(2, '2026-11-30T09:00:00'), item(3, { plannedMinutes: 30 })], firstKey: 't:3' }
-  const view = panel.planPanelView(input(draft))
-  assert.deepEqual(plain(view.rows.map((r) => r.key)), ['t:2', 't:3', 't:1'], '시각 있는 줄 다음에 없는 줄(첫 순서 먼저)')
-  assert.deepEqual(plain(view.rows.map((r) => r.time)), ['09:00', null, null])
+  const rows = [planRow('t:2', 1, { title: 't2', time: '09:00', minutes: 60 }), planRow('t:3', 2, { title: 't3', minutes: 30 }), planRow('t:1', 3, { title: 't1' })]
+  const view = viewOf(rows, { untimedFrom: 1, budget: { selectedMinutes: 90 } })
   assert.equal(view.untimedFrom, 1)
   const html = drawPanel(view)
   assert.equal(html.match(/시간 정하기 전/g).length, 1)
   assert.ok(html.indexOf('시간 정하기 전') > html.indexOf('t2') && html.indexOf('시간 정하기 전') < html.indexOf('t3'))
-  const none = panel.planPanelView(input({ items: [at(1, '2026-11-30T09:00:00')], firstKey: null }))
+  const none = viewOf([planRow('t:1', 1, { time: '09:00', minutes: 60 })])
   assert.equal(none.untimedFrom, null)
   assert.ok(!drawPanel(none).includes('시간 정하기 전'))
-  assert.equal(view.totalMinutes, 90, '합계는 NEW·MOVE의 분만')
-})
-
-test('일정 줄의 분은 합계와 넘침에 들어가지 않고 합계는 budgetOf와 같다', () => {
-  const draft = { items: [at(1, '2026-11-30T09:00:00', { plannedMinutes: 45 }), sched(2, '2026-11-30T01:00:00Z', { plannedMinutes: 120 })], firstKey: null }
-  const view = panel.planPanelView(input(draft))
-  assert.equal(view.totalMinutes, 45)
-  assert.equal(view.totalMinutes, flow.budgetOf(draft, 200).total)
 })
 
 test('폰_요약에_첫_일_시각', () => {
-  const draft = { items: [at(1, '2026-11-30T14:00:00'), sched(2, '2026-11-30T01:00:00Z')], firstKey: null }
-  const view = panel.planPanelView(input(draft))
+  const view = viewOf([planRow('s:2', 1, { time: '10:00', minutes: 30 }), planRow('t:1', 2, { time: '14:00', minutes: 60 })], {
+    firstTime: '10:00',
+    budget: { selectedMinutes: 60 },
+  })
   assert.equal(view.firstTime, '10:00')
   assert.equal(load('src/features/day-opening/model/labels.ts').panelSummary(2, 90, '10:00'), '2개 · 1시간 30분 · 첫 일 10:00')
   assert.equal(load('src/features/day-opening/model/labels.ts').panelSummary(3, 240), '3개 · 4시간')
   assert.ok(drawPanel(view).includes('· 2개 · 1시간 · 첫 일 10:00'))
-  assert.equal(panel.planPanelView(input({ items: [item(1)], firstKey: null })).firstTime, null)
+  assert.equal(viewOf([planRow('t:1', 1)], { firstTime: null }).firstTime, null)
+})
+
+test('판은_서버_줄과_합계를_그대로_쓰고_지금_묻는_줄만_now다', () => {
+  const rows = [
+    planRow('t:1', 1, { time: '09:00', minutes: 120, impact: '왜' }),
+    planRow('s:2', 2, { time: '13:00', minutes: 60 }),
+    planRow('t:3', 3, { minutes: 420, focused: true }),
+  ]
+  const plan = {
+    panel: { rows, firstTime: '09:00', untimedFrom: 2, focusIndex: 2, deferred: [{ key: 't:4', title: 't4' }] },
+    budget: { selectedMinutes: 600, capacityMinutes: 360, overMinutes: 240, fits: false, deferChanged: false, showList: true },
+  }
+  const view = panel.panelFrom(plan, { askingKey: 't:3', pinned: false })
+  assert.deepEqual(plain(view.rows.map((r) => [r.key, r.time, r.minutes])), [['t:1', '09:00', 120], ['s:2', '13:00', 60], ['t:3', null, 420]])
+  assert.deepEqual(plain(view.rows.map((r) => r.now)), [false, false, true])
+  assert.deepEqual(plain(view.rows.map((r) => r.n)), [1, 2, 3])
+  assert.equal(view.rows[0].impact, '왜')
+  assert.equal(view.currentIndex, 2)
+  assert.equal(view.untimedFrom, 2)
+  assert.equal(view.firstTime, '09:00')
+  assert.deepEqual(plain(view.deferred), [{ key: 't:4', title: 't4' }])
+  assert.equal(view.selectedMinutes, 600)
+  assert.equal(view.capacityMinutes, 360)
+  assert.equal(view.overMinutes, 240)
+  assert.equal(view.over, true)
+  assert.deepEqual(plain(view.meter), plain(panel.meterOf(600, 360)))
+  assert.equal(view.pinned, false)
+
+  const pinned = panel.panelFrom(plan, { askingKey: 't:3', pinned: true })
+  assert.deepEqual(plain(pinned.rows.map((r) => r.now)), [false, false, false])
+  assert.equal(pinned.currentIndex, null)
+  assert.equal(pinned.pinned, true)
+  assert.equal(panel.panelFrom(plan, { askingKey: null, pinned: false }).currentIndex, null)
+  const fits = { ...plan, budget: { ...plan.budget, fits: true, overMinutes: 0 } }
+  assert.equal(panel.panelFrom(fits, { askingKey: null, pinned: false }).over, false)
 })

@@ -121,7 +121,8 @@ const server = createServer(async (request, response) => {
       const parse = (value) => { try { return value ? JSON.parse(value) : null } catch { return value } }
       const entry = { method: request.method, path: url.pathname, search: url.search, status: upstream.status, body: parse(body.toString('utf8')), response: parse(text) }
       native.push(entry)
-      if (failNext === 'lost' && request.method !== 'GET') {
+      // 응답을 잃는 것은 저장(`PUT /today`)만이다. 계산(`POST /today/evaluate`)은 저장 전 변경마다 가므로 건드리지 않는다.
+      if (failNext === 'lost' && request.method === 'PUT' && url.pathname === '/v2/day-openings/today') {
         failNext = null
         entry.lost = true
         response.writeHead(503, { 'Content-Type': 'application/json' })
@@ -238,6 +239,23 @@ const pressCta = async (label) => {
   if (label) await cta().filter({ hasText: label }).waitFor()
   await cta().click()
 }
+/** 지금 단계의 표지(제목·질문 줄의 일·진행 값). */
+const stepMark = () =>
+  page.evaluate(() => {
+    const card = document.querySelector('.day-opening__card[data-phase="in"]')
+    return [card?.querySelector('h1')?.textContent ?? '', card?.querySelector('.day-opening__taskline b')?.textContent ?? '',
+      document.querySelector('.day-opening__progress')?.getAttribute('aria-valuenow') ?? ''].join('|')
+  })
+/** 저장 지점("계속"·"N개로 시작")을 누르고 다음 단계가 올 때까지 기다린다. A2의 "계속"은 저장 응답을 받은 뒤에 다음 단계로 간다. */
+const pressContinue = async (label = '계속') => {
+  const before = await stepMark()
+  await pressCta(label)
+  await page.waitForFunction((mark) => {
+    const card = document.querySelector('.day-opening__card[data-phase="in"]')
+    return [card?.querySelector('h1')?.textContent ?? '', card?.querySelector('.day-opening__taskline b')?.textContent ?? '',
+      document.querySelector('.day-opening__progress')?.getAttribute('aria-valuenow') ?? ''].join('|') !== mark
+  }, before, { timeout: 20_000 })
+}
 const expectHeading = (text) =>
   page.waitForFunction((wanted) => document.querySelector('.day-opening__card[data-phase="in"] h1')?.textContent === wanted, text, { timeout: 15_000 })
 /** 장면이 보는 요청은 `since`(회원을 바꿀 때 옮긴다) 뒤의 것이다. */
@@ -293,28 +311,19 @@ const seedMeeting = async (member, title, startLocal, minutes) => {
   return result.json
 }
 /**
- * "언제" 보기가 실제 서버의 빈 칸과 맞는가: 모든 보기가 R1 `freeIntervals`(다시 정하는 날이면 기록의 내가 만든 시작 전 칸을 더해)
- * 하나 안에 `minutes`가 들어가고, 서버의 지금보다 이르지 않고, 5분 단위이고, `taken`([시작, 끝) epoch)과 겹치지 않는다.
+ * "언제" 보기가 서버가 낸 보기와 같은가(판단 5·6: 보기는 그 단계에 들어서며 받은 `plan.focus.options`). 서버 규칙의 성질도 본다:
+ * 서버의 지금보다 이르지 않고, 5분 단위이고, `taken`([시작, 끝) epoch)과 겹치지 않는다. 빈 칸 계산은 서버가 하므로 하네스가 다시 하지 않는다
+ * (A2 전에는 R1 `freeIntervals`로 견줬다. 그 칸은 A3에서 빠진다).
  */
-const assertOptionsFit = (labels, today, minutes, taken = []) => {
+const assertOptionsFit = (labels, focus, minutes, taken = []) => {
   assert.ok(labels.length > 0, '"언제" 보기가 있다')
-  const free = today.freeIntervals.map((interval) => [Date.parse(interval.start), Date.parse(interval.end)])
-  for (const item of today.opening?.items ?? [])
-    if ((item.scheduleOrigin === 'CREATED' || item.scheduleOrigin === 'MOVED') && item.scheduleState === 'NOT_STARTED' && item.plannedStart)
-      free.push([Date.parse(item.plannedStart), Date.parse(item.plannedStart) + item.plannedMinutes * 60_000])
-  free.sort((a, b) => a[0] - b[0])
-  const merged = []
-  for (const [from, to] of free) {
-    const last = merged.at(-1)
-    if (last && from <= last[1]) last[1] = Math.max(last[1], to)
-    else merged.push([from, to])
-  }
+  assert.ok(focus && focus.step === 'WHEN', `서버의 "언제" focus가 있다: ${JSON.stringify(focus)}`)
+  assert.deepEqual(labels.map(clockOfLabel), focus.options.map((option) => option.slice(11, 16)), '화면 보기 = 서버 options')
   for (const label of labels) {
     const start = seoulEpoch(`${date}T${clockOfLabel(label)}:00`)
     const end = start + minutes * 60_000
     assert.equal(start % 300_000, 0, `5분 단위(${label})`)
     assert.ok(start >= Date.parse(info.now), `지난 시각이 아니다(${label})`)
-    assert.ok(merged.some(([from, to]) => from <= start && end <= to), `서버의 빈 칸 안이다(${label}, ${minutes}분)`)
     for (const [from, to] of taken) assert.ok(!(start < to && from < end), `앞 항목의 칸과 겹치지 않는다(${label})`)
   }
 }
@@ -363,7 +372,22 @@ const expectedCommitments = (openings, weekStart) => {
   return result
 }
 const KEYS = {
-  today: ['date', 'zoneId', 'opening', 'candidates', 'scheduleCandidates', 'freeIntervals', 'remainingMinutes', 'streak', 'warmup', 'yesterdayPending', 'suggestions'],
+  today: ['date', 'zoneId', 'opening', 'streak', 'warmup', 'yesterdayPending', 'suggestions', 'plan', 'pickCatalog', 'pickInitial', 'autoOpen', 'card', 'outcomeTargets'],
+  plan: ['items', 'first', 'picked', 'panel', 'budget', 'focus', 'finish', 'reask', 'resume', 'limits'],
+  planItem: ['key', 'itemId', 'kind', 'taskId', 'scheduleId', 'taskVersion', 'title', 'importance', 'deadlineDate', 'impact', 'impactSource', 'doneCondition',
+    'doneConditionSource', 'plannedMinutes', 'defaultMinutes', 'minutes', 'plannedStart', 'scheduleStart', 'deferred', 'deferrable', 'asks', 'missing'],
+  panel: ['rows', 'firstTime', 'untimedFrom', 'focusIndex', 'deferred'],
+  panelRow: ['key', 'n', 'title', 'time', 'impact', 'doneCondition', 'minutes', 'focused'],
+  budget: ['selectedMinutes', 'capacityMinutes', 'overMinutes', 'fits', 'deferChanged', 'showList'],
+  focus: ['key', 'step', 'chips', 'calibration', 'options', 'selected', 'canDefer'],
+  planResponse: ['version', 'plan'],
+  pickEntry: ['key', 'kind', 'taskId', 'scheduleId', 'taskVersion', 'title', 'importance', 'deadlineDate', 'defaultMinutes', 'calibrationFactor', 'scheduleStart', 'preselected'],
+  pickable: ['query', 'entries', 'empty'],
+  card: ['state', 'rows'],
+  cardRow: ['itemId', 'taskId', 'scheduleId', 'time', 'title', 'doneCondition', 'plannedMinutes', 'available', 'outcome', 'taskState'],
+  outcomeTarget: ['itemId', 'taskId', 'scheduleId', 'title', 'doneCondition'],
+  answerMissing: ['code', 'message', 'latestVersion', 'items'],
+  answerMissingItem: ['itemId', 'key', 'steps'],
   opening: ['id', 'date', 'startedAt', 'finishedAt', 'firstTaskId', 'firstScheduleId', 'version', 'items'],
   item: ['id', 'taskId', 'position', 'taskTitle', 'taskState', 'impact', 'impactSource', 'doneCondition', 'doneConditionSource', 'plannedMinutes',
     'scheduleId', 'plannedStart', 'scheduleOrigin', 'scheduleState', 'deferred', 'outcome', 'outcomeVia', 'actualMinutes'],
@@ -372,11 +396,11 @@ const KEYS = {
   freeInterval: ['start', 'end'],
   warmup: ['kind', 'prompt', 'choices', 'answerIndex', 'explanation'],
   suggestions: ['available', 'consent', 'dailyLimit', 'usedToday'],
-  consent: ['currentVersion', 'consented', 'provider'],
+  consent: ['currentVersion', 'consented', 'provider', 'ask'],
   streak: ['current', 'todayDone'],
   r3: ['source', 'items'],
   r3item: ['taskId', 'scheduleId', 'impacts', 'doneConditions'],
-  finish: ['version', 'streak'],
+  finish: ['version', 'streak', 'streakBumped'],
   version: ['version'],
   conflict: ['code', 'message', 'latestVersion'],
   scheduleConflict: ['code', 'message', 'latestVersion', 'items'],
@@ -392,12 +416,31 @@ const checkOpening = (label, view) => {
   sameKeys(`${label} opening`, view, KEYS.opening)
   for (const item of view.items) sameKeys(`${label} item`, item, KEYS.item)
 }
+/**
+ * 판단 25: A2는 옛 네 칸을 읽지 않는다. A1~A3 사이의 서버는 싣고 A3 뒤에는 뺀다. 둘 다 통과하도록 "있어도 없어도 되는 키"로 둔다.
+ * 있으면 그 안의 모양은 예전 그대로인지 본다.
+ */
+const LEGACY_TODAY_KEYS = ['candidates', 'scheduleCandidates', 'freeIntervals', 'remainingMinutes']
+const checkPlan = (label, plan) => {
+  sameKeys(`${label} plan`, plan, KEYS.plan)
+  for (const item of plan.items) sameKeys(`${label} plan.items[i]`, item, KEYS.planItem)
+  sameKeys(`${label} plan.panel`, plan.panel, KEYS.panel)
+  for (const row of plan.panel.rows) sameKeys(`${label} plan.panel.rows[i]`, row, KEYS.panelRow)
+  sameKeys(`${label} plan.budget`, plan.budget, KEYS.budget)
+  if (plan.focus) sameKeys(`${label} plan.focus`, plan.focus, KEYS.focus)
+}
 const checkToday = (label, today) => {
-  sameKeys(`${label} R1`, today, KEYS.today)
+  const legacy = LEGACY_TODAY_KEYS.filter((key) => key in today)
+  sameKeys(`${label} R1`, Object.fromEntries(Object.entries(today).filter(([key]) => !legacy.includes(key))), KEYS.today)
   if (today.opening) checkOpening(`${label} R1`, today.opening)
-  for (const candidate of today.candidates) sameKeys(`${label} candidate`, candidate, KEYS.candidate)
-  for (const schedule of today.scheduleCandidates) sameKeys(`${label} scheduleCandidate`, schedule, KEYS.scheduleCandidate)
-  for (const interval of today.freeIntervals) sameKeys(`${label} freeInterval`, interval, KEYS.freeInterval)
+  checkPlan(`${label} R1`, today.plan)
+  for (const entry of today.pickCatalog) sameKeys(`${label} pickCatalog[i]`, entry, KEYS.pickEntry)
+  sameKeys(`${label} card`, today.card, KEYS.card)
+  for (const row of today.card.rows) sameKeys(`${label} card.rows[i]`, row, KEYS.cardRow)
+  for (const target of today.outcomeTargets) sameKeys(`${label} outcomeTargets[i]`, target, KEYS.outcomeTarget)
+  for (const candidate of today.candidates ?? []) sameKeys(`${label} candidate`, candidate, KEYS.candidate)
+  for (const schedule of today.scheduleCandidates ?? []) sameKeys(`${label} scheduleCandidate`, schedule, KEYS.scheduleCandidate)
+  for (const interval of today.freeIntervals ?? []) sameKeys(`${label} freeInterval`, interval, KEYS.freeInterval)
   if (today.warmup) sameKeys(`${label} warmup`, today.warmup, KEYS.warmup)
   for (const item of today.yesterdayPending) sameKeys(`${label} yesterdayPending`, item, KEYS.item)
   sameKeys(`${label} suggestions`, today.suggestions, KEYS.suggestions)
@@ -427,23 +470,31 @@ try {
   const autoMeeting = await seedMeeting(AUTO, MEETING, MEETING_LOCAL, 30)
   const seeded = await readToday(MAIN)
   assert.equal(seeded.opening, null)
-  assert.equal(seeded.candidates.length, 8, '후보는 가득 찼다')
-  assert.ok(!seeded.candidates.some((c) => [personalA.id, personalB.id].includes(c.taskId)), 'A·B는 후보 밖에서 검색으로 더한다')
-  // ADR-0039 §3: 할 일이 붙은 오늘 일정은 TODAY_SCHEDULE(일정 id·시작), 일정 없는 할 일은 NEW(일정 없음). 오늘 일정은 미리 고른다.
-  const firstCandidate = seeded.candidates.find((c) => c.taskId === 1)
-  assert.deepEqual([firstCandidate.kind, firstCandidate.scheduleId, firstCandidate.scheduleStart, firstCandidate.preselected], ['TODAY_SCHEDULE', info.scheduleId, info.currentStart, true])
-  for (const candidate of seeded.candidates.filter((c) => c.kind === 'TODAY_SCHEDULE')) assert.equal(candidate.preselected, true, `오늘 일정은 미리 고른다(${candidate.title})`)
-  const fillerCandidate = seeded.candidates.find((c) => c.taskId === filler.id)
-  assert.deepEqual([fillerCandidate.kind, fillerCandidate.scheduleId, fillerCandidate.scheduleStart], ['NEW', null, null])
-  assert.ok(seeded.candidates.filter((c) => c.kind === 'NEW' && c.preselected).length <= 3, '할 일은 셋까지 미리 고른다')
-  const fixedMeeting = seeded.scheduleCandidates.find((s) => s.title === '고정 약속')
-  assert.ok(fixedMeeting && fixedMeeting.preselected && fixedMeeting.state === 'NOT_STARTED', 'fixture의 할 일 없는 일정은 scheduleCandidates에 미리 골라 온다')
-  assert.ok(seeded.freeIntervals.length > 0 && seeded.freeIntervals.every((i) => Date.parse(i.start) >= Date.parse(info.now)), '빈 칸은 지금부터')
+  checkToday('seed 9801', seeded)
+  // 고르기 목록은 서버가 차례를 정한 `pickCatalog`다(A2는 옛 `candidates`·`scheduleCandidates`를 읽지 않는다).
+  const entryOf = (today, predicate) => today.pickCatalog.find(predicate)
+  // 할 일 후보는 8개까지다(BE MAX_CANDIDATES, 할 일이 붙은 오늘 일정 포함). 오늘 마감인 채움 할 일 넷이 앞서 A·B는 목록 밖이다.
+  assert.ok(!seeded.pickCatalog.some((entry) => [personalA.id, personalB.id].includes(entry.taskId)), 'A·B는 목록 밖에서 검색으로 더한다')
+  for (const task of fillers) assert.ok(entryOf(seeded, (entry) => entry.taskId === task.id), `${task.title}은 목록에 있다`)
+  // ADR-0039 §3 + 계약: 할 일이 붙은 오늘 일정은 그 일정의 일정 항목(`s:`, 일정 id·시작), 일정 없는 할 일은 NEW 할 일 항목(`t:`). 오늘 일정은 미리 고른다.
+  const firstEntry = entryOf(seeded, (entry) => entry.key === `s:${info.scheduleId}`)
+  assert.deepEqual([firstEntry.kind, firstEntry.scheduleId, firstEntry.scheduleStart, firstEntry.preselected], ['SCHEDULE', info.scheduleId, info.currentStart, true])
+  for (const entry of seeded.pickCatalog.filter((e) => e.kind === 'SCHEDULE')) assert.equal(entry.preselected, true, `오늘 일정은 미리 고른다(${entry.title})`)
+  const fillerEntry = entryOf(seeded, (entry) => entry.taskId === filler.id)
+  assert.deepEqual([fillerEntry.key, fillerEntry.kind, fillerEntry.scheduleId, fillerEntry.scheduleStart], [`t:${filler.id}`, 'NEW', null, null])
+  assert.ok(seeded.pickCatalog.filter((e) => e.kind === 'NEW' && e.preselected).length <= 3, '할 일은 셋까지 미리 고른다')
+  const fixedMeeting = entryOf(seeded, (entry) => entry.title === '고정 약속')
+  assert.ok(fixedMeeting && fixedMeeting.kind === 'SCHEDULE' && fixedMeeting.taskId === null && fixedMeeting.preselected, 'fixture의 할 일 없는 일정은 일정 항목으로 미리 골라 온다')
+  // 처음 여는 날의 처음 선택은 목록의 preselected(목록 차례)다.
+  assert.deepEqual(seeded.pickInitial.map((ref) => ref.key), seeded.pickCatalog.filter((e) => e.preselected).map((e) => e.key))
+  assert.ok(seeded.plan.items.length === 0 && seeded.plan.budget.capacityMinutes > 0, '빈 초안, 쓸 수 있는 시간은 지금부터의 남은 시간')
+  assert.deepEqual([seeded.card.state, seeded.autoOpen.eligible], ['START', true])
   const autoSeeded = await readToday(AUTO)
-  assert.ok(autoSeeded.candidates.some((c) => c.taskId === autoTask.id))
-  const meetingCandidate = autoSeeded.scheduleCandidates.find((s) => s.scheduleId === autoMeeting.id)
-  assert.ok(meetingCandidate, '만든 회의가 9802의 scheduleCandidates에 있다')
-  assert.equal(seoulLocal(meetingCandidate.start), MEETING_LOCAL)
+  checkToday('seed 9802', autoSeeded)
+  assert.ok(entryOf(autoSeeded, (entry) => entry.taskId === autoTask.id))
+  const meetingEntry = entryOf(autoSeeded, (entry) => entry.scheduleId === autoMeeting.id)
+  assert.ok(meetingEntry && meetingEntry.kind === 'SCHEDULE', '만든 회의가 9802의 고르기 목록에 일정 항목으로 있다')
+  assert.equal(seoulLocal(meetingEntry.scheduleStart), MEETING_LOCAL)
   console.log(`ok ${viewportName} seed`)
 
   // ---- 흐름 도우미(두 회원이 같이 쓴다) ----
@@ -497,10 +548,11 @@ try {
     await expectHeading('오늘 하루를 열어 볼까요?')
     const stats = await page.locator('.day-opening__stats > div').allInnerTexts()
     const joined = stats.join('|').replace(/\s+/g, ' ')
-    // 오늘 후보 = 할 일 후보 + 할 일 없는 일정 후보
-    const count = autoToday.candidates.length + autoToday.scheduleCandidates.length
+    // 판단 17: 오늘 후보 = `pickCatalog.length`, 시간 = `plan.budget.capacityMinutes`(쓸 수 있는 시간)
+    const count = autoToday.pickCatalog.length
     assert.ok(stats.some((text) => /오늘 후보/.test(text) && text.replace(/\D+/g, ' ').trim().split(' ').includes(String(count))), `오늘 후보 ${count}: ${joined}`)
-    assert.ok(stats.some((text) => /남은 시간/.test(text) && text.includes(minutesText(autoToday.remainingMinutes))), `남은 시간 ${minutesText(autoToday.remainingMinutes)}: ${joined}`)
+    const capacity = minutesText(autoToday.plan.budget.capacityMinutes)
+    assert.ok(stats.some((text) => /쓸 수 있는 시간/.test(text) && text.includes(capacity)), `쓸 수 있는 시간 ${capacity}: ${joined}`)
     await button(page, '그만하기').click()
     await page.waitForURL(/\/app\/today$/)
     await todayCard().getByRole('heading', { name: '하루 열기' }).waitFor()
@@ -521,7 +573,7 @@ try {
       await expectHeading(autoToday.warmup.prompt)
       await card().locator('.day-opening__opt').nth(autoToday.warmup.answerIndex).click()
       await pressCta('확인')
-      await pressCta('계속')
+      await pressContinue()
     }
     await expectHeading('오늘은 어떤 일을 할까요?')
     // 회의는 '오늘 일정' 묶음에 시작 시각과 함께 있다.
@@ -530,7 +582,7 @@ try {
     await pickOnly([MEETING])
     assert.equal((await cta().textContent()).trim(), '1개로 시작')
   })
-  await pressCta('1개로 시작')
+  await pressContinue('1개로 시작')
   await step('real-meeting-only', async () => {
     for (let guard = 0; guard < 20; guard += 1) {
       await settle()
@@ -541,22 +593,26 @@ try {
         assert.equal(await taskLine(), MEETING)
         if ((await pressedCount()) === 0) await typed(title === WHY ? '회의 준비 이유' : '회의록을 남긴다')
         await pressCta('확인')
-        await pressCta('계속')
+        await pressContinue()
       } else if (title === FITS) {
-        // 합계는 할 일 항목의 분만 센다: 회의만 고르면 0분.
-        await card().getByText('고른 일 0분', { exact: true }).waitFor()
-        await pressCta('계속')
+        // 막대는 서버 값이다: 고른 일 = `selectedMinutes`(일정 항목의 분도 센다), 쓸 수 있는 시간 = 남은 시간 + 일정 분(계약 BudgetView).
+        const budget = puts().filter((entry) => entry.status === 200).at(-1).response.plan.budget
+        await card().getByText(`고른 일 ${minutesText(budget.selectedMinutes)}`, { exact: true }).waitFor()
+        await card().getByText(`쓸 수 있는 시간 ${minutesText(budget.capacityMinutes)}`, { exact: true }).waitFor()
+        assert.equal(budget.selectedMinutes, 30, '회의 30분')
+        await pressContinue()
       } else assert.fail(`회의만 고른 날에 나오지 않을 단계: ${title}`)
     }
     assert.deepEqual(meetingAsked, [WHY, DONE, FITS], '얼마나·언제를 묻지 않는다')
-    // 저장 본문: 일정 항목은 scheduleId와 글만 싣는다.
+    // 저장 본문(계약 에코 규칙): 일정 항목은 `{scheduleId}`만 참조로(`taskId: null`), 시각·분 없이.
     const saves = puts().filter((entry) => entry.status === 200)
     assert.ok(saves.length >= 2)
+    // 고르기 계속은 `items: []`과 `picking`(고른 참조)을 보내고 서버가 초안을 만든다. 그 뒤 저장은 응답의 항목을 에코한다.
+    assert.deepEqual([saves[0].body.items, saves[0].body.picking], [[], [{ taskId: null, scheduleId: autoMeeting.id }]])
     for (const save of saves) {
-      assert.equal(save.body.items.length, 1)
-      const [item] = save.body.items
-      assert.equal(item.scheduleId, autoMeeting.id)
-      assert.ok(!('taskId' in item) && item.plannedStart == null && item.plannedMinutes == null, `일정 항목에 할 일 id·시각·분이 없다: ${JSON.stringify(item)}`)
+      assert.deepEqual(save.response.plan.items.map((item) => [item.key, item.kind, item.asks]), [[`s:${autoMeeting.id}`, 'SCHEDULE', ['WHY', 'DONE']]])
+      for (const item of save.body.items)
+        assert.ok(item.scheduleId === autoMeeting.id && (item.taskId ?? null) === null && item.plannedStart == null && item.plannedMinutes == null, `일정 항목에 할 일 id·시각·분이 없다: ${JSON.stringify(item)}`)
     }
     await expectHeading(FIRST)
     await card().locator('button.day-opening__opt', { hasText: MEETING }).click()
@@ -566,6 +622,7 @@ try {
     const finish = await until(() => finishes().at(-1), 'R4')
     assert.equal(finish.status, 200, JSON.stringify(finish.response))
     assert.deepEqual(finish.body.taskVersions, [], '일정 항목은 할 일 version을 싣지 않는다')
+    assert.equal(finish.response.streakBumped, true, '이 마무리가 오늘을 마쳤다')
     const lastSave = puts().filter((entry) => entry.status === 200).at(-1)
     assert.equal(lastSave.body.firstScheduleId, autoMeeting.id)
     assert.equal(lastSave.body.firstTaskId ?? null, null)
@@ -611,49 +668,71 @@ try {
     await pressCta('확인')
     await band().locator('strong').filter({ hasText: '맞아요!' }).waitFor()
   })
-  await pressCta('계속')
+  await pressContinue()
   await step('real-pick', async () => {
     await expectHeading('오늘은 어떤 일을 할까요?')
-    // 미리 고른 것 = R1 preselected(오늘 일정 + 할 일 셋까지 + 할 일 없는 일정)
-    const wanted = [...r1.candidates.filter((c) => c.preselected).map((c) => c.title), ...r1.scheduleCandidates.filter((s) => s.preselected).map((s) => s.title)].sort()
+    // 미리 고른 것 = R1 `pickInitial`(처음 여는 날은 `pickCatalog`의 preselected)
+    const titleOfKey = new Map(r1.pickCatalog.map((entry) => [entry.key, entry.title]))
+    const wanted = r1.pickInitial.map((ref) => titleOfKey.get(ref.key)).sort()
     const pressed = await card().locator('.day-opening__opt[aria-pressed="true"] b').allTextContents()
-    assert.deepEqual([...pressed].sort(), wanted, '미리 고른 것이 R1 preselected와 같다')
-    // 두 묶음: 오늘 일정(시작 시각과 함께, 시작 순)과 할 일
+    assert.deepEqual([...pressed].sort(), wanted, '미리 고른 것이 R1 pickInitial과 같다')
+    // 두 묶음: 오늘 일정(`kind = SCHEDULE`, 시작 시각과 함께)과 할 일(NEW·MOVE). 차례는 서버의 `pickCatalog` 차례다.
     const scheduleTitles = await card().locator('section[aria-label="오늘 일정"] .day-opening__opt--pick b').allTextContents()
-    const expectedSchedules = [...r1.candidates.filter((c) => c.kind === 'TODAY_SCHEDULE').map((c) => ({ title: c.title, start: c.scheduleStart })),
-      ...r1.scheduleCandidates.map((s) => ({ title: s.title, start: s.start }))].sort((a, b) => Date.parse(a.start) - Date.parse(b.start)).map((s) => s.title)
-    assert.deepEqual(scheduleTitles, expectedSchedules, '오늘 일정 묶음은 시작 순')
+    assert.deepEqual(scheduleTitles, r1.pickCatalog.filter((e) => e.kind === 'SCHEDULE').map((e) => e.title), '오늘 일정 묶음 = 목록의 일정 항목, 서버 차례')
+    const starts = r1.pickCatalog.filter((e) => e.kind === 'SCHEDULE').map((e) => Date.parse(e.scheduleStart))
+    assert.deepEqual([...starts].sort((x, y) => x - y), starts, '서버 차례는 시작 순')
     assert.equal((await pickCard('첫 번째 할 일').locator('.day-opening__pick-time').textContent()).trim(), seoulLocal(info.currentStart).slice(11, 16))
     const taskTitles = await card().locator('section[aria-label="할 일"] .day-opening__opt--pick b').allTextContents()
-    assert.deepEqual(taskTitles, r1.candidates.filter((c) => c.kind !== 'TODAY_SCHEDULE').map((c) => c.title), '할 일 묶음은 서버 순서')
+    assert.deepEqual(taskTitles, r1.pickCatalog.filter((e) => e.kind !== 'SCHEDULE').map((e) => e.title), '할 일 묶음은 서버 차례')
     await pickOnly(KEEP)
     await button(card(), '다른 할 일 찾기').click()
     await card().locator('input[type="search"]').fill(personalA.title)
     const found = card().locator('.day-opening__search .day-opening__opt', { hasText: personalA.title })
     await found.waitFor()
-    const search = native.filter((entry) => entry.path === '/v2/workspace/tasks' && new URLSearchParams(entry.search).get('q') === personalA.title).at(-1)
+    // 검색은 서버의 `GET /today/pickable-tasks`다(FE가 검색 조건을 정하지 않는다). 결과는 서버가 낸 `entries`이고 목록에 있는 키는 서버가 뺐다.
+    const search = native.filter((entry) => entry.path === '/v2/day-openings/today/pickable-tasks' && new URLSearchParams(entry.search).get('query') === personalA.title).at(-1)
     assert.ok(search, '검색 요청')
-    assert.equal(new URLSearchParams(search.search).get('status'), 'OPEN', '검색은 status=OPEN을 싣는다')
+    assert.equal(search.status, 200)
+    sameKeys('pickable-tasks', search.response, KEYS.pickable)
+    for (const entry of search.response.entries) sameKeys('pickable-tasks entries[i]', entry, KEYS.pickEntry)
+    assert.ok(search.response.entries.some((entry) => entry.key === `t:${personalA.id}`), '서버가 A를 냈다')
+    const shown = (await card().locator('.day-opening__search .day-opening__opt b').allTextContents()).map((text) => text.trim())
+    assert.deepEqual(shown, search.response.entries.map((entry) => entry.title), '검색 결과 = 서버 entries')
     await found.click()
     assert.equal((await cta().textContent()).trim(), '4개로 시작')
   })
-  await pressCta('4개로 시작')
+  await pressContinue('4개로 시작')
   await step('real-why-none', async () => {
     await expectHeading(WHY)
     assert.equal(await taskLine(), '첫 번째 할 일')
     const first = await until(() => puts()[0], '첫 PUT')
     assert.equal(first.body.expectedVersion, 0, '처음 저장은 expectedVersion 0')
     assert.equal(first.status, 200)
-    assert.deepEqual(first.response, { version: 1 })
-    // 저장 본문: 할 일이 붙은 오늘 일정은 scheduleId로(taskId 없이), 할 일은 taskId로(scheduleId 없이).
-    assert.deepEqual(first.body.items.map((item) => [item.scheduleId ?? null, item.taskId ?? null]), [[1, null], [2, null], [null, filler.id], [null, personalA.id]])
-    for (const item of first.body.items.slice(0, 2)) assert.ok(!('taskId' in item) && !('plannedStart' in item) && !('plannedMinutes' in item), `일정 항목: ${JSON.stringify(item)}`)
+    // 저장 응답은 `{version, plan}`이다. 다음 요청은 이 `plan.items`를 에코한다.
+    sameKeys('PUT 200', first.response, KEYS.planResponse)
+    assert.equal(first.response.version, 1)
+    // 고르기 계속은 `picking`(고른 키)을 싣고 서버가 초안을 정한다. 할 일이 붙은 오늘 일정은 일정 항목(s:), 할 일은 할 일 항목(t:).
+    assert.deepEqual(first.body.picking.map((ref) => [ref.scheduleId ?? null, ref.taskId ?? null]), [[1, null], [2, null], [null, filler.id], [null, personalA.id]])
+    assert.deepEqual(first.response.plan.items.map((item) => item.key), ['s:1', 's:2', `t:${filler.id}`, `t:${personalA.id}`])
+    // 할 일이 붙은 오늘 일정의 항목도 일정 항목이고(`taskId`는 붙은 할 일을 알릴 뿐) 왜·어디까지만 묻는다.
+    for (const item of first.response.plan.items.slice(0, 2)) assert.deepEqual([item.kind, item.asks], ['SCHEDULE', ['WHY', 'DONE']], `일정 항목: ${JSON.stringify(item)}`)
+    // 마무리 409 ANSWER_MISSING: 답이 빈 기록은 마칠 수 없다(서버가 판단한다). 하네스가 직접 불러 본문과 version을 본다.
+    const missing = await direct(MAIN, 'POST', '/v2/day-openings/today/finish', { date, expectedVersion: 1, taskVersions: [] })
+    assert.equal(missing.status, 409, JSON.stringify(missing.json))
+    assert.equal(missing.json.code, 'ANSWER_MISSING')
+    sameKeys('409 ANSWER_MISSING', missing.json, KEYS.answerMissing)
+    for (const item of missing.json.items) sameKeys('409 ANSWER_MISSING items[i]', item, KEYS.answerMissingItem)
+    assert.deepEqual(missing.json.items.map((item) => item.key), first.response.plan.finish.blocking.map((entry) => entry.key), 'items = 저장된 초안의 finish.blocking')
+    assert.equal(missing.json.latestVersion, 1)
+    assert.equal((await readToday(MAIN)).opening.version, 1, '마무리는 바뀐 것이 없다')
+    evidence.answerMissing = missing.json
     await card().getByText('이번에는 제안이 없어요. 직접 써 주세요.').waitFor()
     const r3 = await until(() => callsOf('POST', '/v2/day-openings/today/suggestions').at(-1), 'R3')
     assert.equal(r3.status, 200)
     assert.equal(r3.response.source, 'NONE')
     assert.ok(Array.isArray(r3.body.taskIds) && Array.isArray(r3.body.scheduleIds), `R3 본문은 taskIds·scheduleIds를 싣는다: ${JSON.stringify(r3.body)}`)
-    assert.ok(r3.body.scheduleIds.includes(1), 'R3에 일정 id')
+    // 할 일이 붙은 오늘 일정(서버 항목 s:1·s:2, `taskId` 1·2)은 할 일 id로 묻는다. `scheduleIds`는 할 일 없는 일정만이다(ADR-0039 §5).
+    assert.ok(r3.body.taskIds.includes(1) && r3.body.taskIds.includes(2) && !r3.body.scheduleIds.includes(1), `R3 id: ${JSON.stringify(r3.body)}`)
   })
   await step('rejected', async () => {
     await typed('가'.repeat(201))
@@ -671,11 +750,11 @@ try {
   await step('real-done-typed', async () => {
     await typed('실제 서버 확인 이유')
     await pressCta('확인')
-    await pressCta('계속')
+    await pressContinue()
     await expectHeading(DONE)
     await typed('실제 서버에 저장한다')
     await pressCta('확인')
-    await pressCta('계속')
+    await pressContinue()
     // 일정 항목은 얼마나·언제를 묻지 않는다: 다음은 둘째 일의 왜다.
     await expectHeading(WHY)
     assert.equal(await taskLine(), '두 번째 할 일')
@@ -706,18 +785,20 @@ try {
     })
     assert.equal(bump.status, 200, JSON.stringify(bump.json))
     const before = puts().length
+    const evaluatesBefore = callsOf('POST', '/v2/day-openings/today/evaluate').length
     await typed('충돌 전에 쓴 이유')
+    // 답 확인은 저장 전 변경이라 계산(`POST /today/evaluate`)을 부른다. 다른 화면이 version을 올렸으니 계산이 먼저 409를 받고,
+    // 저장과 같이 서버 문구 토스트 한 번 + 다시 읽기다(판단 10). "계속"(저장)까지 가지 않는다.
     await pressCta('확인')
-    await pressCta('계속')
     const message = '다른 화면에서 오늘의 하루 열기가 먼저 바뀌었어요. 최신 내용을 불러온 뒤 다시 골라 주세요.'
     await page.getByText(message, { exact: true }).first().waitFor()
-    const conflict = puts().at(-1)
-    assert.equal(conflict.status, 409)
+    const conflict = await until(() => callsOf('POST', '/v2/day-openings/today/evaluate').slice(evaluatesBefore).find((entry) => entry.status === 409), '계산의 409')
     assert.equal(conflict.response.code, 'VERSION_CONFLICT')
     sameKeys('409', conflict.response, KEYS.conflict)
     assert.equal(conflict.response.message, message)
     await quiet(puts().length, puts, '알린 뒤 사람이 누르기 전에는 저장하지 않는다')
-    assert.equal(puts().length, before + 1)
+    assert.equal(puts().length, before, '저장은 보내지 않았다')
+    await expectHeading(WHY)
     assert.equal(await toastCount(message), 1, '토스트는 한 번')
   }, { errors: [/status of 409/, /API Error.*409/, /status: 409/] })
 
@@ -768,6 +849,10 @@ try {
     })
   const asked = []
   let sawSearched = false
+  /** 마지막으로 받은 "언제" focus(저장·계산 응답의 `plan.focus`, step = WHEN). 화면의 보기는 이 단계에 들어서며 받은 이 값이다. */
+  const lastWhenFocus = () =>
+    native.filter((entry) => entry.status === 200 && ((entry.method === 'PUT' && entry.path === '/v2/day-openings/today') || entry.path === '/v2/day-openings/today/evaluate'))
+      .map((entry) => entry.response?.plan?.focus).filter((focus) => focus?.step === 'WHEN').at(-1)
   /**
    * 남은 문제에 답한다. "언제"는 `whenChoice({ title, labels, pressed })`가 누를 보기 이름을 주면 누르고, null이면 골라진 것을 둔다.
    * 모든 "언제"에서 보기가 실제 서버의 빈 칸 안에 있고 앞 할 일의 칸과 겹치지 않는지 본다.
@@ -787,14 +872,15 @@ try {
         }
         await pressCta('확인')
         if (await keepButton().count()) await keepButton().click()
-        await pressCta('계속')
+        await pressContinue()
       } else if (title === WHEN) {
         const today = await readToday(MAIN)
         const minutes = minutesFrom(await card().locator('.day-opening__taskline .day-opening__pill').last().textContent())
         const saved = today.opening.items.find((item) => item.taskTitle === name)
         assert.equal(minutes, saved.plannedMinutes, `"언제"의 할 일 줄에 정한 분(${name})`)
+        await whenChips().first().waitFor()
         const labels = await whenLabels()
-        assertOptionsFit(labels, today, minutes, takenBy(name))
+        assertOptionsFit(labels, lastWhenFocus(), minutes, takenBy(name))
         const pressedNow = (await card().locator('.day-opening__opt--chip[aria-pressed="true"]').count()) ? await pressedChip() : null
         const pick = whenChoice({ title: name, labels, pressed: pressedNow }) ?? pressedNow
         assert.ok(pick, `${name}: 누를 보기`)
@@ -802,11 +888,11 @@ try {
         chosen.set(name, { label: pick, local: `${date}T${clockOfLabel(pick)}:00`, minutes })
         await pressCta('확인')
         await band().getByText(`${pick}에 시작해요`).waitFor()
-        await pressCta('계속')
+        await pressContinue()
       } else {
         await answerText(title)
         await pressCta('확인')
-        await pressCta('계속')
+        await pressContinue()
       }
       await page.waitForTimeout(80)
     }
@@ -831,16 +917,17 @@ try {
       assert.deepEqual([item.scheduleId, item.scheduleOrigin], [null, null], '흐름 중 저장은 일정을 만들지 않는다')
     }
   }, { dark: false })
-  // 할 일 항목(일정이 아직 없거나 하루 열기가 만들거나 옮긴 것)의 분 합. 원래 있던 일정의 항목은 세지 않는다.
-  const plannedTotal = (opening) => opening.items
-    .filter((item) => !item.deferred && (item.scheduleId === null || item.scheduleOrigin === 'CREATED' || item.scheduleOrigin === 'MOVED'))
-    .reduce((sum, item) => sum + item.plannedMinutes, 0)
   await step('real-budget', async () => {
+    // 막대는 서버 값이다(계약 BudgetView): 고른 일 = `selectedMinutes`(일정 항목의 분 포함), 쓸 수 있는 시간 = 남은 시간 + 일정 분.
+    // 화면이 그리는 것은 마지막 저장 응답의 계획이고, 같은 기록을 다시 읽은 `GET /today`의 계획과 막대 숫자가 같다.
+    const budget = puts().filter((entry) => entry.status === 200).at(-1).response.plan.budget
     const latest = await readToday(MAIN)
-    // 합계는 할 일 항목의 분만(일정 항목은 이미 남은 시간에서 빠져 있다).
-    await card().getByText(`고른 일 ${minutesText(plannedTotal(latest.opening))}`, { exact: true }).waitFor()
-    await card().getByText(`남은 시간 ${minutesText(latest.remainingMinutes)}`, { exact: true }).waitFor()
-    assert.equal(await card().locator('li.day-opening__budget-row').count(), 0, '시간 안이고 미룬 일이 없으면 줄 목록이 없다')
+    checkPlan('real-budget R1', latest.plan)
+    assert.deepEqual([latest.plan.budget.selectedMinutes, latest.plan.budget.capacityMinutes], [budget.selectedMinutes, budget.capacityMinutes])
+    await card().getByText(`고른 일 ${minutesText(budget.selectedMinutes)}`, { exact: true }).waitFor()
+    await card().getByText(`쓸 수 있는 시간 ${minutesText(budget.capacityMinutes)}`, { exact: true }).waitFor()
+    assert.equal(budget.showList, false)
+    assert.equal(await card().locator('li.day-opening__budget-row').count(), 0, '서버가 줄 목록을 내지 않으면(showList false) 줄이 없다')
   })
   // 이전 단계: ←는 저장하지 않고 마지막 일(A)의 "언제"로 돌아가 저장된 시각을 고른 채 들어간다. 다른 시각을 골라 계속하면 서버 기록이 바뀐다.
   // 이어서 브라우저의 뒤로 키(막아 주는 기록 하나)가 같은 주소에서 한 단계 돌아간다.
@@ -865,7 +952,7 @@ try {
     assert.equal(await pressedChip(), other)
     chosen.set(title, { ...chosen.get(title), label: other, local: `${date}T${clockOfLabel(other)}:00` })
     await pressCta('확인')
-    await pressCta('계속')
+    await pressContinue()
     await expectHeading(FITS)
     await until(() => puts().length > saves && puts().slice(saves).every((entry) => entry.status === 200), '계속의 저장')
     const after = await readToday(MAIN)
@@ -881,10 +968,10 @@ try {
     assert.equal(await pressedChip(), other, '방금 저장한 시각이 골라져 있다')
     await quiet(savesBeforeKey, puts, '뒤로 키만으로는 저장하지 않는다')
     await pressCta('확인')
-    await pressCta('계속')
+    await pressContinue()
     await expectHeading(FITS)
   })
-  await pressCta('계속')
+  await pressContinue()
 
   // 마무리 직전에 다른 곳에서 채움 할 일의 칸에 약속이 생겼다: 409 SLOT_TAKEN이면 아무 일정도 남지 않고 그 일의 "언제"로 돌아간다.
   let intruder = null
@@ -912,14 +999,18 @@ try {
     await expectHeading(WHEN)
     assert.equal(await taskLine(), filler.title, '칸을 빼앗긴 일의 언제')
     await page.getByText(refused.response.message, { exact: false }).first().waitFor()
+    // 판단 14: FE는 시작을 비우지 않는다. 칸이 찼으니 서버가 `selected`를 내지 않아 시각이 비어 있다.
+    await whenChips().first().waitFor()
+    const focus = lastWhenFocus()
+    assert.equal(focus.selected, null, '서버가 빼앗긴 시각을 고르지 않는다')
     assert.equal(await card().locator('.day-opening__opt--chip[aria-pressed="true"]').count(), 0, '시각이 비어 있다')
     const labels = await whenLabels()
-    assertOptionsFit(labels, latest, chosen.get(filler.title).minutes)
+    assertOptionsFit(labels, focus, chosen.get(filler.title).minutes)
     assert.ok(!labels.includes(chosen.get(filler.title).label), '빼앗긴 시각은 보기에 없다')
   }, { errors: [/status of 409/, /API Error.*409/, /status: 409/] })
   await step('real-slot-retry', async () => {
     const title = await answerRemaining(({ labels, pressed }) => pressed ?? labels[0])
-    if (title === FITS) await pressCta('계속')
+    if (title === FITS) await pressContinue()
     await expectHeading(FIRST)
     if ((await card().locator('button.day-opening__opt[aria-pressed="true"]').count()) === 0)
       await card().locator('button.day-opening__opt', { hasText: '첫 번째 할 일' }).click()
@@ -928,13 +1019,20 @@ try {
     const finish = await until(() => finishes().find((entry) => entry.status === 200), 'R4 200')
     assert.deepEqual(finishes().map((entry) => entry.status), [409, 200], '다시 마쳤다')
     assert.equal(finish.response.streak.current, 1)
+    assert.equal(finish.response.streakBumped, true, '이 마무리가 오늘을 마쳤다')
   })
   let createdIds = null
   await step('real-first', async () => {
     const finish = finishes().at(-1)
-    // R4 본문: 미루지 않은 NEW 할 일의 version만
-    assert.deepEqual([...finish.body.taskVersions].sort((a, b) => a.taskId - b.taskId),
-      [filler, personalA].map((task) => ({ taskId: task.id, expectedVersion: r1.candidates.find((c) => c.taskId === task.id)?.taskVersion ?? task.version ?? 0 })).sort((a, b) => a.taskId - b.taskId))
+    // R4 본문(판단 15): 마지막 저장 응답 `plan.items` 가운데 NEW·MOVE이고 미루지 않았고 `taskVersion`이 있는 것의 `{taskId, expectedVersion}`.
+    // 기대값은 새 계약의 서버 값에서 얻는다(옛 `candidates`는 A3에서 빠진다, 판단 25).
+    const lastSaved = puts().filter((entry) => entry.status === 200 && !entry.lost).at(-1).response.plan
+    const expectedVersions = lastSaved.items
+      .filter((item) => (item.kind === 'NEW' || item.kind === 'MOVE') && !item.deferred && item.taskVersion !== null)
+      .map((item) => ({ taskId: item.taskId, expectedVersion: item.taskVersion }))
+      .sort((a, b) => a.taskId - b.taskId)
+    assert.deepEqual(expectedVersions.map((entry) => entry.taskId), [filler.id, personalA.id].sort((a, b) => a - b), '채움 할 일과 검색한 A')
+    assert.deepEqual([...finish.body.taskVersions].sort((a, b) => a.taskId - b.taskId), expectedVersions)
     await page.locator('.day-opening__streak .day-opening-streak__n').filter({ hasText: /^1$/ }).waitFor()
     const latest = await readToday(MAIN)
     assert.ok(latest.opening.finishedAt)
@@ -969,7 +1067,8 @@ try {
     const expectedRows = kept.map((item) => [seoulLocal(item.plannedStart).slice(11, 16), item.taskTitle]).sort((a, b) => (a[0] < b[0] ? -1 : 1))
     assert.deepEqual(shape.map(({ time, title }) => [time, title]), expectedRows, '판의 줄 = 고른 일, 시각 순')
     const sumText = await page.locator('.day-opening-panel__sum').textContent()
-    assert.ok(sumText.includes(`${kept.length}개 · ${minutesText(plannedTotal(latest.opening))}`), `판의 합계 ${minutesText(plannedTotal(latest.opening))}: ${sumText}`)
+    // 판의 합계는 서버 `budget.selectedMinutes` 하나다(계약 PanelRowView 아래 문단).
+    assert.ok(sumText.includes(`${kept.length}개 · ${minutesText(latest.plan.budget.selectedMinutes)}`), `판의 합계 ${minutesText(latest.plan.budget.selectedMinutes)}: ${sumText}`)
     await page.locator('.day-opening-panel.is-final').waitFor()
     await page.locator('.day-opening-panel__pin').waitFor({ state: 'attached' })
     assert.equal(await button(page, '하루 계획에 배치하기').count(), 0, '하루 계획 넘기기 단추는 없다')
@@ -1008,7 +1107,7 @@ try {
     assert.deepEqual(reopened.response, { version: before.opening.version + 1 })
     const pressed = await card().locator('.day-opening__opt[aria-pressed="true"] b').allTextContents()
     assert.deepEqual([...pressed].sort(), before.opening.items.map((item) => item.taskTitle).sort(), '저장된 답이 모두 고른 채')
-    await pressCta(`${pressed.length}개로 시작`)
+    await pressContinue(`${pressed.length}개로 시작`)
     asked.length = 0
     const original = chosen.get(personalA.title).label
     let moved = null
@@ -1022,7 +1121,7 @@ try {
     assert.ok(moved, 'A의 시각을 바꿨다')
     assert.ok(asked.some(([name, question]) => name === personalA.title && question === WHEN), '다시 정하기에서 A의 언제를 묻는다')
     assert.ok(!asked.some(([name, question]) => name === '첫 번째 할 일' && (question === TIME || question === WHEN)), '시작한 일정은 시각을 묻지 않는다')
-    if (title === FITS) await pressCta('계속')
+    if (title === FITS) await pressContinue()
     await expectHeading(FIRST)
     if ((await card().locator('button.day-opening__opt[aria-pressed="true"]').count()) === 0)
       await card().locator('button.day-opening__opt', { hasText: '첫 번째 할 일' }).click()
@@ -1124,10 +1223,14 @@ try {
 
   // 9. real-redecide-kept -----------------------------------------------------------------------------------
   const settleThrough = async () => {
-    // 한 단계: 입력이 비어 있으면 쓰고, 확인 → 계속
+    // 한 단계: 입력이 비어 있으면 쓰고, 확인 → 계속. 답 확인의 계산(`POST /today/evaluate`)이 409를 받으면 "계속"은 누르지 않는다
+    // (계산도 저장과 같은 409를 내고, 화면은 토스트 + 다시 읽기로 간다).
     const free = card().locator('input.day-opening__free')
     if ((await free.count()) && !(await free.inputValue()) && (await pressedCount()) === 0) await free.fill('다시 정한 답')
+    const evaluatesBefore = callsOf('POST', '/v2/day-openings/today/evaluate').length
     await pressCta('확인')
+    const evaluated = await until(() => callsOf('POST', '/v2/day-openings/today/evaluate')[evaluatesBefore], '답 확인의 계산', 5000).catch(() => null)
+    if (evaluated?.status === 409) return
     await pressCta('계속')
   }
   await step('real-redecide-kept', async () => {
@@ -1155,15 +1258,18 @@ try {
     const finished = await direct(MAIN, 'POST', '/v2/day-openings/today/finish', { date, expectedVersion: current.version, taskVersions: [] })
     assert.equal(finished.status, 200, JSON.stringify(finished.json))
     const before = puts().length
+    const evaluatesBefore = callsOf('POST', '/v2/day-openings/today/evaluate').length
     const message = '오늘의 하루 열기는 이미 마쳤어요. 다시 정하기를 누른 뒤 고쳐 주세요.'
     await settleThrough()
-    const refused = await until(() => puts().slice(before).find((entry) => entry.status === 409), '마친 날의 PUT')
+    // 답 확인의 계산이든 계속의 저장이든 먼저 닿은 것이 409 DAY_FINISHED를 받는다(계산도 저장과 같은 409를 낸다).
+    const refused = await until(() => [...callsOf('POST', '/v2/day-openings/today/evaluate').slice(evaluatesBefore), ...puts().slice(before)].find((entry) => entry.status === 409), '마친 날의 계산·저장')
     assert.equal(refused.response.code, 'DAY_FINISHED')
     sameKeys('409 DAY_FINISHED', refused.response, KEYS.conflict)
     assert.equal(refused.response.message, message)
     await page.getByText(message, { exact: true }).first().waitFor()
     await expectHeading(FINISH)
-    await quiet(before + 1, () => puts().slice(0), '그 뒤 PUT이 더 가지 않는다')
+    await quiet(puts().length, puts, '그 뒤 PUT이 더 가지 않는다')
+    assert.ok(puts().length <= before + 1, '마친 날에 저장을 되풀이하지 않는다')
     assert.equal(await toastCount(message), 1, '토스트는 한 번')
   }, { errors: [/status of 409/, /API Error.*409/, /status: 409/] })
 
@@ -1213,8 +1319,9 @@ try {
     seen.add(label)
     const body = entry.response
     if (entry.method === 'GET' && entry.path === `${base}/today`) { assert.equal(entry.status, 200); checkToday(label, body) }
-    else if (entry.method === 'PUT' && entry.path === `${base}/today`) {
-      if (entry.status === 200) sameKeys(label, body, KEYS.version)
+    else if ((entry.method === 'PUT' && entry.path === `${base}/today`) || (entry.method === 'POST' && entry.path === `${base}/today/evaluate`)) {
+      if (entry.lost) continue
+      if (entry.status === 200) { sameKeys(label, body, KEYS.planResponse); checkPlan(label, body.plan) }
       else if (entry.status === 400) {
         sameKeys(label, body, KEYS.error)
         for (const violation of body.errors) sameKeys(`${label} errors[i]`, violation, KEYS.violation)
@@ -1235,10 +1342,16 @@ try {
       sameKeys(label, body, KEYS.finish)
       sameKeys(`${label} streak`, body.streak, KEYS.streak)
     } else if (entry.method === 'POST' && entry.path === `${base}/today/reopen`) { assert.equal(entry.status, 200); sameKeys(label, body, KEYS.version) }
+    else if (entry.method === 'GET' && entry.path === `${base}/today/pickable-tasks`) {
+      assert.equal(entry.status, 200)
+      sameKeys(label, body, KEYS.pickable)
+      for (const item of body.entries) sameKeys(`${label} entries[i]`, item, KEYS.pickEntry)
+    }
     else if (entry.method === 'PUT' && /\/items\/\d+\/outcome$/.test(entry.path)) { assert.equal(entry.status, 204); assert.equal(body, null) }
     else assert.fail(`${label}: 하네스가 모르는 하루 열기 요청`)
   }
   for (const label of ['GET /v2/day-openings/today 200', 'PUT /v2/day-openings/today 200', 'PUT /v2/day-openings/today 400', 'PUT /v2/day-openings/today 409',
+    'POST /v2/day-openings/today/evaluate 200', 'POST /v2/day-openings/today/evaluate 409', 'GET /v2/day-openings/today/pickable-tasks 200',
     'POST /v2/day-openings/today/suggestions 200', 'POST /v2/day-openings/today/finish 200', 'POST /v2/day-openings/today/finish 409', 'POST /v2/day-openings/today/reopen 200', 'PUT /v2/day-openings/items/{id}/outcome 204'])
     assert.ok(seen.has(label), `화면이 부른 요청에 ${label}이 있어야 한다`)
   const range = await direct(MAIN, 'GET', base, undefined, { from: date, to: date })

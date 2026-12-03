@@ -69,73 +69,6 @@ test('경로, 메서드, 본문', async () => {
   assert.equal(JSON.stringify(requests[7].options.json), '{"disclosureVersion":"2"}')
 })
 
-const draftItem = (extra = {}) => ({
-  key: 't:4',
-  kind: 'NEW',
-  taskId: 4,
-  scheduleId: null,
-  title: 't4',
-  importance: 5,
-  deadlineDate: null,
-  defaultMinutes: 60,
-  calibrationFactor: 1.2,
-  impact: '왜',
-  impactSource: 'AI',
-  doneCondition: '끝',
-  doneConditionSource: 'TYPED',
-  plannedMinutes: 45,
-  plannedStart: '2026-11-28T14:00:00',
-  deferred: false,
-  ...extra,
-})
-
-test('일정_항목은_scheduleId와_글만_싣는다', () => {
-  const { api } = setup()
-  const request = api.toSaveRequest(
-    {
-      items: [draftItem({ key: 's:9', kind: 'TODAY_SCHEDULE', taskId: 4, scheduleId: 9 }), draftItem({ key: 's:11', kind: 'SCHEDULE', taskId: null, scheduleId: 11, deferred: true, impact: null, impactSource: null })],
-      firstKey: null,
-    },
-    '2026-11-28',
-    3,
-  )
-  assert.equal(
-    JSON.stringify(request.items),
-    '[{"scheduleId":9,"impact":"왜","impactSource":"AI","doneCondition":"끝","doneConditionSource":"TYPED","deferred":false},' +
-      '{"scheduleId":11,"impact":null,"impactSource":null,"doneCondition":"끝","doneConditionSource":"TYPED","deferred":true}]',
-  )
-})
-
-test('할_일_항목은_시각과_분을_싣는다', () => {
-  const { api } = setup()
-  const request = api.toSaveRequest(
-    { items: [draftItem(), draftItem({ key: 't:1', kind: 'MOVE', taskId: 1, plannedMinutes: null, plannedStart: null, deferred: true })], firstKey: null },
-    '2026-11-28',
-    3,
-  )
-  assert.equal(
-    JSON.stringify(request),
-    '{"date":"2026-11-28","expectedVersion":3,"items":[' +
-      '{"taskId":4,"impact":"왜","impactSource":"AI","doneCondition":"끝","doneConditionSource":"TYPED","plannedMinutes":45,"plannedStart":"2026-11-28T14:00:00","deferred":false},' +
-      '{"taskId":1,"impact":"왜","impactSource":"AI","doneCondition":"끝","doneConditionSource":"TYPED","plannedMinutes":null,"plannedStart":null,"deferred":true}' +
-      '],"firstTaskId":null,"firstScheduleId":null}',
-  )
-})
-
-test('첫_순서는_키로_firstTaskId나_firstScheduleId가_된다', () => {
-  const { api } = setup()
-  const items = [draftItem(), draftItem({ key: 's:9', kind: 'TODAY_SCHEDULE', scheduleId: 9 })]
-  const byTask = api.toSaveRequest({ items, firstKey: 't:4' }, '2026-11-28', 1)
-  assert.equal(byTask.firstTaskId, 4)
-  assert.equal(byTask.firstScheduleId, null)
-  const bySchedule = api.toSaveRequest({ items, firstKey: 's:9' }, '2026-11-28', 1)
-  assert.equal(bySchedule.firstTaskId, null)
-  assert.equal(bySchedule.firstScheduleId, 9)
-  const none = api.toSaveRequest({ items, firstKey: null }, '2026-11-28', 1)
-  assert.equal(none.firstTaskId, null)
-  assert.equal(none.firstScheduleId, null)
-})
-
 test('마무리_409_세_코드는_schedule_실패로_가른다', () => {
   const { api } = setup()
   const detail = [{ itemId: 3, reason: 'SLOT_TAKEN', message: '그 시각은 찼어요.' }]
@@ -209,4 +142,96 @@ test('동의 안내가 바뀐 거절을 안다', () => {
   assert.equal(api.isConsentOutdated(apiError('탈퇴', 409, { code: 'MEMBER_WITHDRAWN' })), false)
   assert.equal(api.isConsentOutdated(apiError('', 400, {})), false)
   assert.equal(api.isConsentOutdated(new Error('x')), false)
+})
+
+const planView = { items: [], first: null, picked: null }
+
+test('계산은_POST_today_evaluate로_저장과_같은_본문과_signal을_보낸다', async () => {
+  const { api, requests } = setup()
+  const body = { date: '2026-12-02', expectedVersion: 3, items: [], firstTaskId: null, firstScheduleId: null }
+  const controller = new AbortController()
+  await api.evaluateDayOpening(body, controller.signal)
+  assert.equal(requests[0].url, 'https://api.test/v2/day-openings/today/evaluate')
+  assert.equal(requests[0].options.method, 'POST')
+  assert.equal(requests[0].options.json, body)
+  assert.equal(requests[0].options.signal, controller.signal)
+})
+
+test('저장_응답은_version과_plan이다', async () => {
+  const requests = []
+  const response = { version: 2, plan: planView }
+  const api = load('../src/features/day-opening/api/dayOpeningApi.ts', {
+    '@shared/api/config': { buildApiUrl: (path, version) => `https://api.test/${version}${path}` },
+    '../model/labels': labels,
+    '@shared/api/httpClient': {
+      httpClient: async (url, options = {}) => {
+        requests.push({ url, options })
+        return response
+      },
+    },
+  })
+  const body = { date: '2026-12-02', expectedVersion: 1, items: [], firstTaskId: null, firstScheduleId: null }
+  const saved = await api.saveDayOpening(body)
+  assert.equal(requests[0].options.method, 'PUT')
+  assert.equal(requests[0].options.json, body)
+  assert.deepEqual(plain(saved), { version: 2, plan: planView })
+})
+
+test('검색은_query와_size를_싣는다', async () => {
+  const { api, requests } = setup()
+  const controller = new AbortController()
+  await api.searchPickableTasks('보고', 10, controller.signal)
+  assert.equal(requests[0].url, 'https://api.test/v2/day-openings/today/pickable-tasks?query=%EB%B3%B4%EA%B3%A0&size=10')
+  assert.equal(requests[0].options.method ?? 'GET', 'GET')
+  assert.equal(requests[0].options.signal, controller.signal)
+})
+
+const planItem = (extra) => ({
+  key: 't:201', itemId: null, kind: 'NEW', taskId: 201, scheduleId: null, taskVersion: 1, title: '제목', importance: 5,
+  deadlineDate: null, impact: null, impactSource: null, doneCondition: null, doneConditionSource: null,
+  plannedMinutes: null, defaultMinutes: 60, minutes: 60, plannedStart: null, scheduleStart: null, deferred: false,
+  deferrable: true, asks: ['WHY', 'DONE', 'TIME', 'WHEN'], missing: [], ...extra,
+})
+
+test('에코는_일정_항목에_scheduleId만_할_일_항목에_taskId만_싣는다', () => {
+  const { api } = setup()
+  const items = [
+    planItem({ key: 's:101', kind: 'SCHEDULE', taskId: 7, scheduleId: 101, impact: '왜', impactSource: 'TYPED' }),
+    planItem({ plannedMinutes: 60, plannedStart: '2026-12-02T11:00:00', deferred: true }),
+  ]
+  const body = api.toPlanRequest({ items, first: { key: 's:101', taskId: null, scheduleId: 101 } }, '2026-12-02')
+  assert.deepEqual(plain(body.items[0]), {
+    taskId: null, scheduleId: 101, impact: '왜', impactSource: 'TYPED', doneCondition: null,
+    doneConditionSource: null, plannedMinutes: null, plannedStart: null, deferred: false,
+  })
+  assert.equal(body.items[1].taskId, 201)
+  assert.equal(body.items[1].scheduleId, null)
+  assert.equal(body.items[1].plannedStart, '2026-12-02T11:00:00')
+  assert.equal(body.items[1].deferred, true)
+  assert.deepEqual([body.firstTaskId, body.firstScheduleId, 'expectedVersion' in body], [null, 101, false])
+  assert.equal('picking' in body || 'focus' in body || 'shrink' in body, false)
+})
+
+test('extras는_준_칸만_싣는다', () => {
+  const { api } = setup()
+  const focus = { taskId: 201, scheduleId: null, step: 'WHEN' }
+  const body = api.toPlanRequest({ items: [planItem()], first: null }, '2026-12-02', { focus })
+  assert.deepEqual(plain(body.focus), focus)
+  assert.equal('picking' in body, false)
+  assert.equal('shrink' in body, false)
+  assert.deepEqual([body.firstTaskId, body.firstScheduleId], [null, null])
+})
+
+test('마무리_409_ANSWER_MISSING은_answer_missing으로_가른다', () => {
+  const { api } = setup()
+  const message = '아직 답하지 않은 질문이 있어요. 표시된 일의 답을 채운 뒤 다시 마쳐 주세요.'
+  const body = {
+    code: 'ANSWER_MISSING', message, latestVersion: 3,
+    items: [{ itemId: 9001, key: 't:201', steps: ['WHY', 'WHEN'] }, 'x', { key: 't:1', steps: ['WHY'] }],
+  }
+  assert.deepEqual(plain(api.classifyFinishError(apiError(message, 409, body))), {
+    kind: 'answer-missing', message, latestVersion: 3, items: [{ itemId: 9001, key: 't:201', steps: ['WHY', 'WHEN'] }],
+  })
+  const empty = plain(api.classifyFinishError(apiError(message, 409, { code: 'ANSWER_MISSING', message, items: [] })))
+  assert.deepEqual([empty.kind, empty.latestVersion, empty.items], ['answer-missing', null, []])
 })

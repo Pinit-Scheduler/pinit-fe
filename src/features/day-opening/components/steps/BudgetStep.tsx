@@ -1,11 +1,11 @@
 import WorkspaceIcon from '@shared/components/common/WorkspaceIcon'
-import type { BudgetView } from '../../model/flow'
+import type { BudgetStepView } from '../../hooks/useDayOpeningFlow'
 import { clockOf, formatMinutes } from '../../model/format'
 import { budgetBar, budgetOverLead, LABELS } from '../../model/labels'
 import StepHeading from './StepHeading'
 
 type BudgetStepProps = {
-  view: BudgetView
+  view: BudgetStepView
   /** 회원 시간대. 일정 줄의 시작 시각을 그 시간대로 보인다. */
   zone: string
   locked: boolean
@@ -14,13 +14,14 @@ type BudgetStepProps = {
 }
 
 /**
- * 오늘 가능한가: 고른 일의 합과 남은 시간 막대, 넘치거나 미룬 일이 있으면 줄마다 내일로 미루기·줄이기.
- * 일정 줄은 분 대신 시작 시각을 보이고(합계에 넣지 않는다) 줄이지 않는다. 미룬 일정 줄은 달력에 그대로 있다고 알린다.
+ * 오늘 가능한가: 서버 막대(`plan.budget`)의 고른 일과 쓸 수 있는 시간, 목록이 보이면 줄마다 내일로 미루기·줄이기.
+ * 일정 줄은 분 대신 시작 시각을 보인다. 줄이기는 서버가 얼마나를 묻는 켜지 않은 줄(`shrinkable`)에만 있다(판단 21).
+ * 미룬 일정 줄은 달력에 그대로 있다고 알린다.
  */
 const BudgetStep = ({ view, zone, locked, onToggle, onShrink }: BudgetStepProps) => {
   const { budget } = view
-  const max = Math.max(budget.total, budget.remaining, 1) * 1.08
-  const bar = budgetBar(budget.total, budget.remaining)
+  const max = Math.max(budget.selectedMinutes, budget.capacityMinutes, 1) * 1.08
+  const bar = budgetBar(budget.selectedMinutes, budget.capacityMinutes)
   return (
     <>
       <StepHeading kicker={LABELS.budget.kicker} title={budget.fits ? LABELS.budget.fitsTitle : LABELS.budget.overTitle} />
@@ -28,20 +29,20 @@ const BudgetStep = ({ view, zone, locked, onToggle, onShrink }: BudgetStepProps)
         <div className="day-opening__track">
           <i
             className={`day-opening__fill${budget.fits ? '' : ' is-over'}`}
-            style={{ transform: `scaleX(${budget.total / max})` }}
+            style={{ transform: `scaleX(${budget.selectedMinutes / max})` }}
           />
-          <span className="day-opening__cap" style={{ left: `${(budget.remaining / max) * 100}%` }} />
+          <span className="day-opening__cap" style={{ left: `${(budget.capacityMinutes / max) * 100}%` }} />
         </div>
         <div className="day-opening__nums">
-          <span>{bar.total}</span>
-          <span>{bar.remaining}</span>
+          <span>{bar.selected}</span>
+          <span>{bar.capacity}</span>
         </div>
       </div>
       {!view.list ? (
         <p className="day-opening__lead">{LABELS.budget.fitsBody}</p>
       ) : (
         <>
-          <p className="day-opening__lead">{budget.fits ? LABELS.budget.fitsDeferredLead : budgetOverLead(budget.over)}</p>
+          <p className="day-opening__lead">{budget.fits ? LABELS.budget.fitsDeferredLead : budgetOverLead(budget.overMinutes)}</p>
           <ul className="day-opening__budget-rows">
             {view.rows.map((row) => {
               const schedule = row.kind === 'SCHEDULE'
@@ -67,7 +68,7 @@ const BudgetStep = ({ view, zone, locked, onToggle, onShrink }: BudgetStepProps)
                     </span>
                     {row.deferred && <span className="day-opening__src">{LABELS.budget.deferredTag}</span>}
                   </button>
-                  {!row.deferred && !schedule && (
+                  {row.shrinkable && (
                     <button
                       type="button"
                       className="workspace-button day-opening__shrink"

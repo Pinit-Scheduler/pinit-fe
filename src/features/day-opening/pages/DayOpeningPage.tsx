@@ -23,10 +23,9 @@ import { useDayOpeningFlow } from '../hooks/useDayOpeningFlow'
 import { useFinale } from '../hooks/useFinale'
 import { usePlanOpen } from '../hooks/usePlanOpen'
 import { useStepBackGuard } from '../hooks/useStepBackGuard'
-import { activeItems, isTaskItem, minutesOf, pickFull, togglePick } from '../model/flow'
 import { clockOf } from '../model/format'
 import { keyIntent } from '../model/keys'
-import { calibrationChips, disclosureFor, LABELS } from '../model/labels'
+import { disclosureFor, LABELS } from '../model/labels'
 import { filledKeys, PANEL_FILL_MS, type PlanPanelView } from '../model/planPanel'
 import { closeAction } from '../model/today'
 import { TODAY_PATH } from '../paths'
@@ -62,7 +61,7 @@ const DayOpeningPage = () => {
   const navigate = useNavigate()
   const location = useLocation()
   const flow = useDayOpeningFlow(dayKey)
-  const { session, step, item, selection, setSelection, band, cta } = flow
+  const { session, step, item, selection, band, cta, choose } = flow
   const rootRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -172,7 +171,7 @@ const DayOpeningPage = () => {
 
   const locked = band !== null
   const today = session?.today
-  // 몇 번째 할 일인지는 판의 번호를 따른다(다시 연 날은 첫 순서가 판의 맨 위다).
+  // 몇 번째 할 일인지는 판에서 밝힌 줄의 차례다(판단 19, 다시 연 날은 첫 순서가 판의 맨 위다).
   const position = (panel.currentIndex ?? 0) + 1
 
   const renderStep = (): ReactElement => {
@@ -182,8 +181,8 @@ const DayOpeningPage = () => {
         return (
           <IntroStep
             date={today.date}
-            candidateCount={today.candidates.length + today.scheduleCandidates.length}
-            remainingMinutes={today.remainingMinutes}
+            candidateCount={today.pickCatalog.length}
+            capacityMinutes={session.saved.budget.capacityMinutes}
             streak={today.streak.current}
           />
         )
@@ -193,9 +192,7 @@ const DayOpeningPage = () => {
             items={today.yesterdayPending}
             value={selection.yesterday}
             locked={locked}
-            onChange={(itemId, outcome) =>
-              setSelection((previous) => ({ ...previous, yesterday: { ...previous.yesterday, [itemId]: outcome } }))
-            }
+            onChange={choose.yesterday}
           />
         )
       case 'warmup':
@@ -204,7 +201,7 @@ const DayOpeningPage = () => {
             question={today.warmup}
             chosen={selection.warmup}
             result={selection.warmupResult}
-            onChoose={(index) => setSelection((previous) => ({ ...previous, warmup: index }))}
+            onChoose={choose.warmup}
           />
         ) : (
           <></>
@@ -217,13 +214,10 @@ const DayOpeningPage = () => {
             today={today.date}
             zone={today.zoneId}
             preselectedCount={session.ctx.preselectedCount}
-            full={pickFull(session.draft, selection.pick)}
-            onToggle={(key) => setSelection((previous) => ({ ...previous, pick: togglePick(session.draft, previous.pick, key) }))}
-            onAdd={(entry) => {
-              if (pickFull(session.draft, selection.pick)) return
-              flow.setSession({ ...session, catalog: [...session.catalog, entry] })
-              setSelection((previous) => ({ ...previous, pick: togglePick(session.draft, previous.pick, entry.key) }))
-            }}
+            // 다 빼면 계산하지 않아 판은 저장된 초안(가득일 수 있다)이다. 고른 것이 없으면 가득으로 그리지 않는다(R15).
+            full={selection.pick.length > 0 && session.view.limits.full}
+            onToggle={choose.pick}
+            onAdd={choose.addSearched}
           />
         )
       case 'consent': {
@@ -239,13 +233,13 @@ const DayOpeningPage = () => {
             deadlineDate={item.deadlineDate}
             position={position}
             today={today.date}
-            time={!isTaskItem(item) && item.scheduleStart ? clockOf(item.scheduleStart, today.zoneId) : null}
+            time={item.kind === 'SCHEDULE' && item.scheduleStart ? clockOf(item.scheduleStart, today.zoneId) : null}
             view={flow.optionsView}
             chosen={selection.choice}
             typed={selection.typed}
             locked={locked}
-            onChoose={(option) => setSelection((previous) => ({ ...previous, choice: option, typed: '' }))}
-            onType={(text) => setSelection((previous) => ({ ...previous, typed: text, choice: text ? null : previous.choice }))}
+            onChoose={choose.choice}
+            onType={choose.typed}
           />
         ) : (
           <></>
@@ -257,26 +251,30 @@ const DayOpeningPage = () => {
             deadlineDate={item.deadlineDate}
             position={position}
             today={today.date}
-            chips={flow.timeChips}
-            chosen={selection.minutes ?? item.defaultMinutes}
+            chips={flow.chips}
+            chosen={selection.minutes ?? item.minutes}
             locked={locked}
-            onChoose={(minutes) => setSelection((previous) => ({ ...previous, minutes }))}
+            failed={flow.entryState === 'failed'}
+            onRetry={flow.retryEntry}
+            onChoose={choose.minutes}
           />
         ) : (
           <></>
         )
       case 'when':
-        return item && flow.whenView ? (
+        return item ? (
           <WhenStep
             title={item.title}
             deadlineDate={item.deadlineDate}
-            minutes={minutesOf(item)}
+            minutes={item.minutes}
             position={position}
             today={today.date}
-            options={flow.whenView.options}
+            options={flow.whenView?.options ?? null}
+            failed={flow.entryState === 'failed'}
+            onRetry={flow.retryEntry}
             chosen={selection.when}
             locked={locked}
-            onChoose={(start) => setSelection((previous) => ({ ...previous, when: start }))}
+            onChoose={choose.when}
             onShrink={flow.whenShrink}
             onDefer={flow.whenDefer}
           />
@@ -289,7 +287,7 @@ const DayOpeningPage = () => {
             view={flow.budgetView}
             zone={today.zoneId}
             locked={locked}
-            onToggle={flow.toggleDeferRow}
+            onToggle={choose.defer}
             onShrink={flow.shrink}
           />
         ) : (
@@ -298,11 +296,11 @@ const DayOpeningPage = () => {
       case 'first':
         return (
           <FirstStep
-            items={activeItems(session.draft)}
+            items={session.saved.items.filter((entry) => !entry.deferred)}
             chosen={selection.first}
             zone={today.zoneId}
             locked={locked}
-            onChoose={(key) => setSelection((previous) => ({ ...previous, first: key }))}
+            onChoose={choose.first}
           />
         )
       case 'finish':
@@ -318,6 +316,7 @@ const DayOpeningPage = () => {
 
   const cards = useCardSwap(cardKey, renderStep())
 
+  // 불러오기 실패가 먼저다. 다시 정하기 뒤 다시 읽기가 실패하면 흐름이 옛(마친) 계획을 쥐고 있어도 실패 화면을 보인다.
   if (flow.load.status === 'loading' || (!session && flow.load.status !== 'error')) {
     return (
       <div className="day-opening day-opening--status">
@@ -351,8 +350,8 @@ const DayOpeningPage = () => {
     atFinish && finish.status === 'failed' ? { tone: 'miss' as const, title: LABELS.common.saveFailed, body: finish.message } : null
   const shownCta = footerCta ?? cta
   const shownBand = band ?? finishBand
-  const chips = band?.chips
-  const chipLabels = chips && item ? calibrationChips(chips.values[0], chips.values[1], item.calibrationFactor ?? 1) : null
+  // 띠의 보정 칩: 값과 이름 모두 흐름이 서버 보정으로 만든다.
+  const bandChips = band?.chips
 
   return (
     <div className="day-opening" ref={rootRef} data-finale={finale.phase === 'idle' ? undefined : finale.phase}>
@@ -380,17 +379,17 @@ const DayOpeningPage = () => {
             body={shownBand?.body}
             error={flow.rejection}
             extra={
-              chips && chipLabels ? (
+              bandChips ? (
                 <div className="day-opening__mini-row">
-                  {chips.values.map((value, index) => (
+                  {bandChips.values.map((value, index) => (
                     <button
                       key={value}
                       type="button"
                       className="day-opening__mini"
                       aria-pressed={selection.bandMinutes === value}
-                      onClick={() => setSelection((previous) => ({ ...previous, bandMinutes: value }))}
+                      onClick={() => choose.bandMinutes(value)}
                     >
-                      {chipLabels[index]}
+                      {bandChips.labels[index]}
                     </button>
                   ))}
                 </div>

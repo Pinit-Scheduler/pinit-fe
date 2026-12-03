@@ -9,7 +9,6 @@ import { formatFactor, formatMinutes } from './format'
 export const DAY_OPENING_DISCLOSURE_VERSION = '2'
 export const CONFETTI_MS = 2400
 export const CONFETTI_PIECES = 110
-export const TIME_CHIPS = [30, 45, 60, 90, 120, 150] as const
 export const SUGGESTION_TIMEOUT_MS = 8000
 
 export const LABELS = {
@@ -24,8 +23,8 @@ export const LABELS = {
     title: '오늘 하루를 열어 볼까요?',
     lead: '문제 몇 개로 오늘 할 일을 정리해요.',
     leadTime: '3분이면 끝나요.',
-    candidates: '오늘 후보',
-    remaining: '남은 시간',
+    pickable: '오늘 후보',
+    remaining: '쓸 수 있는 시간',
     streak: '연속',
     cta: '시작하기',
   },
@@ -106,7 +105,7 @@ export const LABELS = {
     kicker: '오늘 가능한가요?',
     fitsTitle: '오늘 시간 안에 들어와요',
     fitsBody: '좋아요. 이대로 해 봐요.',
-    overTitle: '오늘 남은 시간보다 많아요',
+    overTitle: '쓸 수 있는 시간보다 많아요',
     keep: '그대로 해 보기',
     deferredTag: '내일로',
     shrinkRow: '줄이기',
@@ -200,9 +199,9 @@ export const expectedLabel = (minutes: number): string => `예상 ${formatMinute
 
 export const budgetOverLead = (overMinutes: number): string => `${formatMinutes(overMinutes)}이 넘쳐요. 내일로 미룰 일을 눌러 고르세요.`
 
-export const budgetBar = (total: number, remaining: number): { total: string; remaining: string } => ({
-  total: `고른 일 ${formatMinutes(total)}`,
-  remaining: `남은 시간 ${formatMinutes(remaining)}`,
+export const budgetBar = (selected: number, capacity: number): { selected: string; capacity: string } => ({
+  selected: `고른 일 ${formatMinutes(selected)}`,
+  capacity: `쓸 수 있는 시간 ${formatMinutes(capacity)}`,
 })
 
 export const deferBand = (total: number): string =>

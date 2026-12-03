@@ -49,25 +49,18 @@ test('demo의 오늘은 기록 없음, 후보, 연속 12, 어제 빈 결과 하�
   assert.deepEqual(body.streak, { current: 12, todayDone: false })
   assert.equal(body.yesterdayPending.length, 1)
   assert.equal(body.yesterdayPending[0].taskTitle, 'UI 리서치 정리')
-  const ids = body.candidates.map((c) => c.taskId)
+  const ids = body.pickCatalog.map((entry) => entry.taskId)
   assert.equal(ids.includes(3), false)
-  assert.ok(body.candidates.length <= 8)
-  // 미리 고르기: 오늘 일정이 붙은 할 일은 모두(자리가 남는 만큼), 나머지는 순위대로 셋까지. 일정 후보가 먼저 자리를 채운다.
-  const room = 8 - body.scheduleCandidates.length
-  const expected = []
-  let others = 0
-  for (const c of body.candidates) {
-    if (expected.filter(Boolean).length >= room) expected.push(false)
-    else if (c.kind === 'TODAY_SCHEDULE') expected.push(true)
-    else expected.push(others++ < 3)
-  }
-  assert.deepEqual(body.candidates.map((c) => c.preselected), expected)
-  assert.ok(body.scheduleCandidates.every((s) => s.preselected))
+  assert.ok(body.pickCatalog.length <= 16)
+  // 미리 고르기: 일정 후보가 먼저 자리를 채우고, 일정 없는 할 일은 셋까지 고른다. 목록 밖 칸(옛 R1)은 응답에 없다.
+  assert.ok(body.pickCatalog.filter((entry) => entry.preselected).length <= 8)
+  assert.ok(body.pickCatalog.filter((entry) => entry.taskId === null).every((entry) => entry.preselected))
+  assert.ok(body.pickCatalog.filter((entry) => entry.kind !== 'SCHEDULE' && entry.preselected).length <= 3)
   assert.equal(body.suggestions.consent.currentVersion, '2')
   assert.equal(body.suggestions.consent.provider, 'Anthropic')
   assert.equal(body.suggestions.dailyLimit, 10)
-  assert.equal(body.candidates.find((c) => c.taskId === 1).defaultMinutes, 60, '같은 할 일의 가장 최근 기록 분')
-  assert.equal(body.candidates.find((c) => c.taskId === 5).defaultMinutes, 120, '가장 최근 기록(이틀 전)의 분')
+  assert.equal(body.pickCatalog.find((entry) => entry.taskId === 1).defaultMinutes, 60, '같은 할 일의 가장 최근 기록 분')
+  assert.equal(body.pickCatalog.find((entry) => entry.taskId === 5).defaultMinutes, 120, '가장 최근 기록(이틀 전)의 분')
   assert.equal(ids[0], 1, '오늘 가장 먼저 시작하는 내 일정에 연결된 할 일')
   assert.ok(ids.indexOf(2) < ids.indexOf(5), '오늘 일정(14:00)이 있는 할 일이 오늘 마감보다 먼저')
 })
@@ -81,13 +74,14 @@ test('처음 조회는 행을 만들지 않는다', async () => {
 test('처음 저장은 version 1, 다음은 2', async () => {
   const { api } = start()
   const { today, saved } = await firstSave(api, [item(4), item(1)])
-  assert.deepEqual(saved, { status: 200, body: { version: 1 } })
+  assert.deepEqual([saved.status, saved.body.version], [200, 1])
+  assert.deepEqual(saved.body.plan.items.map((i) => i.key), ['t:4', 't:1'], '저장한 초안의 계획을 함께 돌려준다')
   const after = (await api(TODAY)).body.opening
   assert.deepEqual(after.items.map((i) => [i.taskId, i.position]), [[4, 0], [1, 1]])
   assert.equal(after.version, 1)
   assert.equal(after.finishedAt, null)
   const again = await api(TODAY, 'PUT', { date: today.date, expectedVersion: 1, items: [item(4)], firstTaskId: 4 })
-  assert.deepEqual(again.body, { version: 2 })
+  assert.equal(again.body.version, 2)
 })
 
 test('어제 날짜의 저장과 마무리는 DAY_CHANGED', async () => {
@@ -145,7 +139,6 @@ test('규칙 위반은 항목 위치와 규칙 이름', async () => {
   assert.deepEqual(await ruleAt([item(1, { impactSource: 'AI' })]), [['items[0].impactSource', 'SOURCE_WITHOUT_TEXT']])
   assert.deepEqual(await ruleAt([item(1), item(1)]), [['items[1].taskId', 'DUPLICATE_TASK']])
   assert.deepEqual(await ruleAt([item(3)]), [['items[0].taskId', 'TASK_NOT_PICKABLE']])
-  assert.deepEqual(await ruleAt([item(1), item(4, { deferred: true })], 4), [['firstTaskId', 'FIRST_TASK_NOT_PICKED']])
   assert.deepEqual(await ruleAt([]), [['items', 'NO_ITEMS']])
   assert.deepEqual(await ruleAt([1, 2, 4, 5, 6, 1, 2, 4, 5].map((id) => item(id))), [['items', 'TOO_MANY_ITEMS']])
   assert.deepEqual(await ruleAt([item(1, { plannedMinutes: 7 }), item(4, { impact: '', impactSource: 'TYPED' })]), [
@@ -156,15 +149,18 @@ test('규칙 위반은 항목 위치와 규칙 이름', async () => {
   assert.equal(texts, '예상 시간은 5분 단위로 정해 주세요.')
   const conflictFirst = await save([item(1, { plannedMinutes: 7 })], null, v + 5)
   assert.equal(conflictFirst.status, 409, '충돌이 규칙보다 먼저다')
+  const deferredFirst = await save([item(1), item(4, { deferred: true })], 4, v)
+  assert.deepEqual([deferredFirst.status, deferredFirst.body.plan.first], [200, null], '미룬 항목을 가리킨 첫 순서는 거절하지 않고 비운다(A1)')
 })
 
 test('마치면 연속이 오르고 다시 마쳐도 그대로', async () => {
-  const { api } = start()
-  const { today } = await firstSave(api)
+  const { api, load } = start()
+  // 마무리는 답이 모두 있어야 한다(A1 ANSWER_MISSING). 할 일 4는 협업 스페이스라 version을 보낸다.
+  const { today } = await firstSave(api, [timed(4, '11:30', 60)])
   const date = today.date
-  const finish = await api(TODAY + '/finish', 'POST', { date, expectedVersion: 1 })
-  assert.deepEqual(finish.body, { version: 2, streak: { current: 13, todayDone: true } })
-  assert.deepEqual((await api(TODAY + '/finish', 'POST', { date, expectedVersion: 2 })).body, finish.body)
+  const finish = await api(TODAY + '/finish', 'POST', finishBody(load, date, 1, [4]))
+  assert.deepEqual(finish.body, { version: 2, streak: { current: 13, todayDone: true }, streakBumped: true })
+  assert.deepEqual((await api(TODAY + '/finish', 'POST', { date, expectedVersion: 2 })).body, { ...finish.body, streakBumped: false })
   assert.deepEqual((await api(TODAY + '/finish', 'POST', { date, expectedVersion: 1 })).body, finish.body, '응답을 못 받은 마무리의 재시도(직전 version)도 같은 값')
   assert.equal((await api(TODAY + '/finish', 'POST', { date, expectedVersion: 0 })).body.code, 'VERSION_CONFLICT')
   const saveFinished = await api(TODAY, 'PUT', { date, expectedVersion: 2, items: [item(1)], firstTaskId: null })
@@ -179,8 +175,8 @@ test('마치면 연속이 오르고 다시 마쳐도 그대로', async () => {
   const reopen = await api(TODAY + '/reopen', 'POST', { date, expectedVersion: 2 })
   assert.deepEqual(reopen.body, { version: 3 })
   assert.equal((await api(TODAY)).body.opening.finishedAt, null)
-  assert.deepEqual((await api(TODAY, 'PUT', { date, expectedVersion: 3, items: [item(1)], firstTaskId: null })).body, { version: 4 })
-  const again = await api(TODAY + '/finish', 'POST', { date, expectedVersion: 4 })
+  assert.equal((await api(TODAY, 'PUT', { date, expectedVersion: 3, items: [timed(4, '11:30', 60)], firstTaskId: null })).body.version, 4)
+  const again = await api(TODAY + '/finish', 'POST', finishBody(load, date, 4, [4]))
   assert.equal(again.body.streak.current, 13)
 })
 
@@ -252,22 +248,24 @@ test('동의 안내 버전이 다르면 409', async () => {
   assert.equal((await api(TODAY)).body.suggestions.consent.consented, true)
 })
 
-test('남은 시간은 생활 시간과 일정을 뺀다', async () => {
+const capacityOf = async (api, options) => (await api(TODAY, 'GET', undefined, options)).body.plan.budget.capacityMinutes
+
+test('쓸 수 있는 시간은 생활 시간과 일정을 뺀다', async () => {
   const { api, controls } = start()
-  assert.equal((await api(TODAY, 'GET', undefined, { as: 2 })).body.remainingMinutes, 810)
-  const demo = (await api(TODAY)).body.remainingMinutes
+  assert.equal(await capacityOf(api, { as: 2 }), 810)
+  const demo = await capacityOf(api)
   assert.ok(demo < 810, '내 일정이 자리를 뺀다')
   assert.equal(demo % 5, 0)
   controls.setRemainingMinutes(120)
-  assert.equal((await api(TODAY, 'GET', undefined, { as: 2 })).body.remainingMinutes, 120)
+  assert.equal(await capacityOf(api, { as: 2 }), 120)
 })
 
 test('몸풀기는 가장 가까운 마감의 D-day', async () => {
   const { api } = start()
-  const { warmup, candidates, date } = (await api(TODAY)).body
+  const { warmup, pickCatalog, date } = (await api(TODAY)).body
   assert.equal(warmup.kind, 'NEAREST_DEADLINE_DDAY')
   assert.equal(warmup.choices.length, 3)
-  const nearest = candidates
+  const nearest = pickCatalog
     .filter((c) => c.deadlineDate && c.deadlineDate >= date)
     .reduce((a, b) => (b.deadlineDate < a.deadlineDate ? b : a))
   const n = Math.round((Date.parse(nearest.deadlineDate) - Date.parse(date)) / 86400000)
@@ -329,7 +327,7 @@ test('오늘 고른 할 일은 완료한 뒤에도 남겨 다시 저장할 수 �
   task.isCompleted = true
   task.title = '바뀐 제목'
   const kept = await api(TODAY, 'PUT', { date: today.date, expectedVersion: 1, items: [item(1, { plannedMinutes: 30 }), item(4)], firstTaskId: 1 })
-  assert.deepEqual(kept, { status: 200, body: { version: 2 } }, '이미 오늘 기록에 있는 할 일은 고를 수 있는지 보지 않는다')
+  assert.deepEqual([kept.status, kept.body.version], [200, 2], '이미 오늘 기록에 있는 할 일은 고를 수 있는지 보지 않는다')
   const items = (await api(TODAY)).body.opening.items
   assert.equal(items[0].taskTitle, 'UI 리서치 정리', '남는 항목은 고를 때의 제목')
   assert.equal(items[0].plannedMinutes, 30)
@@ -491,11 +489,11 @@ test('기간 조회의 실제 시간은 그날 완료하고 내 일정이 연결
 
 test('오늘 시작하는 완료한 일정은 후보 순서를 앞당기지 않는다', async () => {
   const { api, load } = start()
-  const before = (await api(TODAY)).body.candidates.map((c) => c.taskId)
+  const before = (await api(TODAY)).body.pickCatalog.map((entry) => entry.taskId)
   assert.equal(before[0], 1)
   const db = load('src/mocks/db.ts')
   for (const schedule of db.mockSchedules.filter((s) => s.ownerId === 1 && s.taskId === 1)) schedule.state = 'COMPLETED'
-  const after = (await api(TODAY)).body.candidates.map((c) => c.taskId)
+  const after = (await api(TODAY)).body.pickCatalog.map((entry) => entry.taskId)
   assert.notEqual(after[0], 1)
 })
 
@@ -506,7 +504,9 @@ test('오늘 시작하는 완료한 일정은 후보 순서를 앞당기지 않�
 
 const at = (hhmm) => `${SEOUL_TODAY}T${hhmm}:00`
 const instant = (hhmm) => Date.parse(`${SEOUL_TODAY}T${hhmm}:00+09:00`)
-const timed = (taskId, hhmm, minutes) => item(taskId, { plannedMinutes: minutes, plannedStart: at(hhmm) })
+/** 답을 모두 채운 시각 있는 할 일 항목(A1 마무리는 미루지 않은 항목의 왜·끝·분·시작이 모두 있어야 한다). */
+const answers = { impact: '왜', impactSource: 'TYPED', doneCondition: '끝', doneConditionSource: 'TYPED' }
+const timed = (taskId, hhmm, minutes) => item(taskId, { ...answers, plannedMinutes: minutes, plannedStart: at(hhmm) })
 const scheduleItem = (scheduleId, extra = {}) => ({
   scheduleId,
   impact: null,
@@ -528,54 +528,47 @@ const finishBody = (load, date, expectedVersion, ids = []) => ({ date, expectedV
 
 const found = async (api) => {
   const { body } = await api(TODAY)
-  const meeting = body.scheduleCandidates.find((s) => s.title === MEETING)
-  const carry = body.candidates.find((c) => c.kind === 'MOVE')
+  const meeting = body.pickCatalog.find((entry) => entry.taskId === null && entry.title === MEETING)
+  const carry = body.pickCatalog.find((entry) => entry.kind === 'MOVE')
   return { body, meeting, carry }
 }
 
-test('후보에 kind와 오늘 일정 후보와 빈 칸이 있다', async () => {
+test('고르기 목록에 kind와 오늘 일정과 쓸 수 있는 시간이 있다', async () => {
   const { api } = start()
   const { body, meeting, carry } = await found(api)
-  const byTask = Object.fromEntries(body.candidates.map((c) => [c.taskId, c]))
-  assert.equal(byTask[1].kind, 'TODAY_SCHEDULE', '실행 중인 일정')
+  const byTask = Object.fromEntries(body.pickCatalog.filter((entry) => entry.taskId !== null).map((entry) => [entry.taskId, entry]))
+  assert.equal(byTask[1].kind, 'SCHEDULE', '실행 중인 일정')
   assert.equal(byTask[1].scheduleId, 1)
   assert.equal(byTask[1].scheduleStart, new Date(instant('09:00')).toISOString())
-  assert.equal(byTask[2].kind, 'TODAY_SCHEDULE')
+  assert.equal(byTask[2].kind, 'SCHEDULE')
   assert.equal(carry.title, CARRY, '어제 시작 전 일정이 붙은 할 일')
-  assert.equal(carry.scheduleStart, new Date(Date.parse(`${shiftDate(SEOUL_TODAY, -1)}T15:00:00+09:00`)).toISOString())
   assert.equal(carry.defaultMinutes, 30, '옮길 할 일의 분은 그 일정의 길이')
   assert.equal(byTask[5].kind, 'NEW')
   assert.equal(byTask[5].scheduleId, null)
   assert.equal(byTask[5].scheduleStart, null)
-  assert.ok(body.candidates.every((c) => Number.isInteger(c.taskVersion)))
+  assert.ok(body.pickCatalog.filter((entry) => entry.taskId !== null).every((entry) => Number.isInteger(entry.taskVersion)))
   assert.equal(byTask[3], undefined, '완료한 할 일')
-  assert.deepEqual(meeting, {
-    scheduleId: meeting.scheduleId,
-    title: MEETING,
-    start: new Date(instant('10:00')).toISOString(),
-    plannedMinutes: 30,
-    state: 'NOT_STARTED',
-    preselected: true,
-  })
-  assert.ok(body.scheduleCandidates.every((s) => s.scheduleId !== 3), '완료한 일정')
-  assert.ok(body.scheduleCandidates.every((s, i, all) => i === 0 || all[i - 1].start <= s.start), '시작 순서')
-  const free = body.freeIntervals.map((i) => [Date.parse(i.start), Date.parse(i.end)])
-  assert.ok(free.length > 0)
-  assert.ok(free.every(([s, e], i) => s < e && (i === 0 || free[i - 1][1] <= s)), '정렬되고 겹치지 않는다')
-  assert.ok(free.every(([s, e]) => e <= instant('10:00') || s >= instant('10:30')), '회의 칸은 비어 있지 않다')
-  assert.ok(free.some(([s, e]) => s <= instant('11:30') && e >= instant('13:30')), '11:30-13:30은 비어 있다')
-  const total = free.reduce((sum, [s, e]) => sum + (e - s) / 60000, 0)
-  assert.equal(body.remainingMinutes, total - (total % 5), '남은 시간은 빈 칸의 합을 5분 단위로 내린 값')
+  assert.deepEqual(
+    [meeting.kind, meeting.taskId, meeting.taskVersion, meeting.scheduleStart, meeting.defaultMinutes, meeting.preselected],
+    ['SCHEDULE', null, null, new Date(instant('10:00')).toISOString(), 30, true],
+  )
+  const schedules = body.pickCatalog.filter((entry) => entry.scheduleId !== null)
+  assert.ok(schedules.every((entry) => entry.scheduleId !== 3), '완료한 일정')
+  assert.ok(schedules.every((s, i, all) => i === 0 || all[i - 1].scheduleStart <= s.scheduleStart), '시작 순서')
+  const capacity = body.plan.budget.capacityMinutes
+  assert.ok(capacity > 0)
+  assert.equal(capacity % 5, 0, '쓸 수 있는 시간은 5분 단위')
 })
 
 test('시각을 정한 할 일을 마치면 mock 일정이 생긴다', async () => {
   const { api, load } = start()
   const { mockSchedules } = load('src/mocks/db.ts')
-  const { today } = await firstSave(api, [timed(4, '11:30', 60), item(5)])
+  // 시각 없는 할 일 항목은 이제 마칠 수 없으므로(ANSWER_MISSING) 미룬 항목으로 둔다.
+  const { today } = await firstSave(api, [timed(4, '11:30', 60), item(5, { deferred: true })])
   const before = mockSchedules.length
   const done = await api(TODAY + '/finish', 'POST', finishBody(load, today.date, 1, [4]))
   assert.equal(done.status, 200)
-  assert.equal(mockSchedules.length, before + 1, '시각 없는 항목은 일정을 만들지 않는다')
+  assert.equal(mockSchedules.length, before + 1, '미룬 시각 없는 항목은 일정을 만들지 않는다')
   const made = mockSchedules.find((s) => s.taskId === 4 && s.ownerId === 1)
   assert.deepEqual([made.date.dateTime, made.plannedDuration, made.state], [at('11:30'), 'PT1H', 'NOT_STARTED'])
   const opening = (await api(TODAY)).body
@@ -585,7 +578,6 @@ test('시각을 정한 할 일을 마치면 mock 일정이 생긴다', async () 
     [made.id, 'CREATED', new Date(instant('11:30')).toISOString(), 60, 'NOT_STARTED'],
   )
   assert.deepEqual([second.scheduleId, second.scheduleOrigin, second.scheduleState], [null, null, null])
-  assert.equal(opening.candidates.find((c) => c.taskId === 4)?.kind ?? 'TODAY_SCHEDULE', 'TODAY_SCHEDULE', '이제 오늘 일정이 붙었다')
   const again = await api(TODAY + '/finish', 'POST', finishBody(load, today.date, 1, [4]))
   assert.equal(again.status, 200)
   assert.equal(mockSchedules.length, before + 1, '이미 마친 날을 다시 마쳐도 일정을 더 만들지 않는다')
@@ -599,7 +591,7 @@ test('MOVE 할 일을 마치면 mock 일정이 오늘로 옮겨진다', async ()
   const { api, load } = start()
   const { mockSchedules } = load('src/mocks/db.ts')
   const { carry } = await found(api)
-  const yesterday = mockSchedules.find((s) => s.id === carry.scheduleId)
+  const yesterday = mockSchedules.find((s) => s.taskId === carry.taskId && s.date.dateTime.startsWith(shiftDate(SEOUL_TODAY, -1)))
   assert.ok(yesterday.date.dateTime.startsWith(shiftDate(SEOUL_TODAY, -1)))
   const before = mockSchedules.length
   const { today } = await firstSave(api, [timed(carry.taskId, '12:30', 30)])
@@ -635,9 +627,10 @@ test('일정 항목에 시각을 보내면 400', async () => {
     [['items[0].plannedStart', 'START_NOT_TODAY']],
   )
   assert.deepEqual(await rule([scheduleItem(m)], { firstTaskId: 4, firstScheduleId: m }), [['firstScheduleId', 'FIRST_REF_INVALID']])
-  assert.deepEqual(await rule([scheduleItem(m)], { firstTaskId: null, firstScheduleId: 2 }), [['firstScheduleId', 'FIRST_TASK_NOT_PICKED']])
+  const notPicked = await api(TODAY + '/evaluate', 'POST', { date, expectedVersion: 0, items: [scheduleItem(m)], firstTaskId: null, firstScheduleId: 2 })
+  assert.deepEqual([notPicked.status, notPicked.body.plan.first], [200, null], '고르지 않은 일정을 가리킨 첫 순서는 비운다(A1)')
   const ok = await api(TODAY, 'PUT', { date, expectedVersion: 0, items: [scheduleItem(m), scheduleItem(1)], firstTaskId: null, firstScheduleId: m })
-  assert.deepEqual(ok, { status: 200, body: { version: 1 } })
+  assert.deepEqual([ok.status, ok.body.version, ok.body.plan.first], [200, 1, { key: `s:${m}`, taskId: null, scheduleId: m }])
   const opening = (await api(TODAY)).body.opening
   assert.equal(opening.firstScheduleId, m)
   assert.deepEqual(
@@ -649,7 +642,7 @@ test('일정 항목에 시각을 보내면 400', async () => {
 test('slotTakenOnce면 다음 마무리 한 번이 409', async () => {
   const { api, controls, load } = start()
   const { mockSchedules } = load('src/mocks/db.ts')
-  const { today } = await firstSave(api, [item(5), timed(4, '11:30', 60)])
+  const { today } = await firstSave(api, [item(5, { deferred: true }), timed(4, '11:30', 60)])
   const before = mockSchedules.length
   controls.slotTakenOnce(true)
   const finish = () => api(TODAY + '/finish', 'POST', finishBody(load, today.date, 1, [4]))
@@ -721,7 +714,7 @@ test('다시 정한 날의 마무리는 만든 일정을 따라 옮기고, 뺀 �
   assert.deepEqual(reopened.body, { version: 3 })
   const [a, b] = (await api(TODAY)).body.opening.items
   const save = (list) => api(TODAY, 'PUT', { date: today.date, expectedVersion: 3, items: list, firstTaskId: null })
-  const asShown = { taskId: a.taskId, impact: null, impactSource: null, doneCondition: null, doneConditionSource: null, plannedMinutes: a.plannedMinutes, deferred: false }
+  const asShown = { taskId: a.taskId, ...answers, plannedMinutes: a.plannedMinutes, deferred: false }
   assert.equal((await save([{ ...asShown, plannedStart: at('12:00') }])).status, 200, '두 번째 항목을 뺐고 첫 항목의 시각을 바꿨다')
   const hidden = (await api(TODAY)).body.opening
   assert.deepEqual(hidden.items.map((i) => i.taskId), [4], '뺀 항목은 보이지 않는다')
@@ -754,7 +747,7 @@ test('R3는 scheduleIds도 받는다', async () => {
   const both = await api(TODAY + '/suggestions', 'POST', { taskIds: [4], scheduleIds: [m] })
   assert.deepEqual(both.body.items.map((i) => [i.taskId, i.scheduleId]), [[4, null], [null, m]])
   assert.equal((await api(TODAY + '/suggestions', 'POST', { taskIds: [], scheduleIds: [3, 999999] })).body.items.length, 0, '고를 수 없는 일정은 없다')
-  const carrying = (await found(api)).body.candidates.find((c) => c.kind === 'TODAY_SCHEDULE' && c.scheduleId !== null)
+  const carrying = (await found(api)).body.pickCatalog.find((entry) => entry.kind === 'SCHEDULE' && entry.scheduleId !== null && entry.taskId !== null)
   assert.ok(carrying, '할 일이 붙은 오늘 일정')
   const asSchedule = await api(TODAY + '/suggestions', 'POST', { taskIds: [], scheduleIds: [carrying.scheduleId] })
   assert.equal(asSchedule.body.items.length, 0, '할 일이 붙은 일정은 scheduleIds에서 빠진다(서버의 할 일 없는 일정만)')
@@ -777,4 +770,173 @@ test('마무리가 남의 일정이 붙은 할 일에 내 일정을 만들면 �
   assert.equal(placementOf('task', 4).assigneeId, 1, '담당자는 마무리한 나')
   const made = mockSchedules.find((s) => s.taskId === 4 && s.ownerId === 1)
   assert.deepEqual([made.date.dateTime, made.plannedDuration], [at('11:30'), 'PT1H'])
+})
+
+// ---- ADR-0041: 서버가 계산한 계획(A1 계약). mock은 `dayOpeningPlan.ts`의 규칙 사본으로 서버처럼 답한다 ----
+
+const EVALUATE = TODAY + '/evaluate'
+const SEARCH = TODAY + '/pickable-tasks'
+const ALL_DEFERRED = '모두 미룰 수는 없어요. 오늘 할 일을 하나 이상 남겨 주세요.'
+const ANSWER_MISSING = '아직 답하지 않은 질문이 있어요. 표시된 일의 답을 채운 뒤 다시 마쳐 주세요.'
+const TASK_STEPS = ['WHY', 'DONE', 'TIME', 'WHEN']
+const planBody = (date, extra = {}) => ({ date, expectedVersion: 0, items: [], firstTaskId: null, firstScheduleId: null, ...extra })
+const refs = (...taskIds) => taskIds.map((taskId) => ({ taskId, scheduleId: null }))
+
+test('오늘_조회는_계획과_고르기_목록과_카드를_싣는다', async () => {
+  const { api } = start()
+  const { body } = await api(TODAY)
+  assert.deepEqual(body.plan.items, [])
+  assert.ok(body.plan.budget.capacityMinutes > 0)
+  assert.deepEqual(body.plan.reask, [])
+  assert.deepEqual(
+    body.pickInitial.map((ref) => ref.key),
+    body.pickCatalog.filter((entry) => entry.preselected).map((entry) => entry.key),
+  )
+  assert.equal(body.autoOpen.eligible, true)
+  assert.deepEqual(body.card, { state: 'START', rows: [] })
+  assert.deepEqual(body.outcomeTargets, [])
+  assert.equal(body.suggestions.consent.ask, true)
+  // 고르기 목록: 일정 묶음(시작 순) 뒤에 할 일 후보 차례.
+  const schedules = body.pickCatalog.filter((entry) => entry.kind === 'SCHEDULE')
+  assert.deepEqual(body.pickCatalog.slice(0, schedules.length), schedules, '일정이 먼저')
+  assert.ok(schedules.every((s, i) => i === 0 || Date.parse(schedules[i - 1].scheduleStart) <= Date.parse(s.scheduleStart)))
+  const tasks = body.pickCatalog.slice(schedules.length)
+  assert.ok(tasks.length > 0 && tasks.every((entry) => entry.kind !== 'SCHEDULE' && entry.key === `t:${entry.taskId}`), '그다음 할 일 후보')
+  // 판단 23: 옛 R1 칸은 싣지 않는다. 화면은 plan·pickCatalog를 그린다.
+  for (const key of ['candidates', 'scheduleCandidates', 'freeIntervals', 'remainingMinutes']) assert.equal(key in body, false, `옛 칸 ${key}`)
+})
+
+test('계산은_저장하지_않고_받은_고르기를_picked로_돌려준다', async () => {
+  const { api } = start()
+  const { date } = (await api(TODAY)).body
+  const response = await api(EVALUATE, 'POST', planBody(date, { picking: refs(1, 4) }))
+  assert.equal(response.status, 200)
+  assert.equal(response.body.version, 0)
+  assert.deepEqual(response.body.plan.picked.map((ref) => ref.key), ['t:1', 't:4'])
+  assert.deepEqual(response.body.plan.items[0].asks, TASK_STEPS)
+  assert.ok(response.body.plan.items.every((i) => i.itemId === null), '아직 저장하지 않은 항목')
+  assert.equal((await api(TODAY)).body.opening, null)
+})
+
+test('계산의_검사_차례와_409는_저장과_같다', async () => {
+  const { api, controls, load } = start()
+  const { date } = (await api(TODAY)).body
+  const yesterday = shiftDate(date, -1)
+  assert.deepEqual((await api(EVALUATE, 'POST', planBody(yesterday))).body, { code: 'DAY_CHANGED', message: DAY_CHANGED, latestVersion: 0 })
+  assert.equal((await api(EVALUATE, 'POST', planBody(date, { expectedVersion: 1 }))).body.code, 'VERSION_CONFLICT')
+  const refInvalid = await api(EVALUATE, 'POST', planBody(date, { picking: [{ taskId: 1, scheduleId: 1 }, null], focus: { taskId: null, scheduleId: null, step: 'BUDGET' } }))
+  assert.deepEqual(shape(refInvalid), [
+    400,
+    INVALID,
+    [
+      ['picking[0]', 'ITEM_REF_INVALID', '할 일이나 일정 가운데 하나만 담아야 하는 항목이 있어요. 화면을 새로고침한 뒤 다시 시도해 주세요.'],
+      ['picking[1]', null, INVALID],
+      ['focus', 'ITEM_REF_INVALID', '할 일이나 일정 가운데 하나만 담아야 하는 항목이 있어요. 화면을 새로고침한 뒤 다시 시도해 주세요.'],
+      ['focus.step', 'BUDGET', INVALID],
+    ],
+  ])
+  const notPickable = await api(EVALUATE, 'POST', planBody(date, { picking: refs(4, 3) }))
+  assert.deepEqual(notPickable.body.errors.map((e) => [e.field, e.rejectedValue]), [['picking[1]', 'TASK_NOT_PICKABLE']])
+  controls.setWithdrawn(true)
+  assert.equal((await api(EVALUATE, 'POST', planBody(date, { picking: refs(4) }))).status, 200, '계산은 탈퇴 표시를 보지 않는다')
+  controls.setWithdrawn(false)
+  await firstSave(api, [timed(4, '11:30', 60)])
+  assert.equal((await api(TODAY + '/finish', 'POST', finishBody(load, date, 1, [4]))).status, 200)
+  const finished = await api(EVALUATE, 'POST', planBody(date, { expectedVersion: 0, items: [timed(4, '11:30', 60)] }))
+  assert.deepEqual(finished.body, { code: 'DAY_FINISHED', message: '오늘의 하루 열기는 이미 마쳤어요. 다시 정하기를 누른 뒤 고쳐 주세요.', latestVersion: 2 }, '마친 날은 version 대조보다 먼저다')
+})
+
+test('저장은_고르기를_적용해_저장하고_version과_plan을_돌려준다', async () => {
+  const { api } = start()
+  const { date } = (await api(TODAY)).body
+  const saved = await api(TODAY, 'PUT', planBody(date, { picking: refs(4, 5) }))
+  assert.equal(saved.status, 200)
+  assert.equal(saved.body.version, 1)
+  assert.deepEqual(saved.body.plan.items.map((i) => i.key), ['t:4', 't:5'])
+  assert.ok(saved.body.plan.items.every((i) => typeof i.itemId === 'number'), '저장한 항목 id')
+  const opening = (await api(TODAY)).body.opening
+  assert.deepEqual(opening.items.map((i) => [i.id, i.taskId]), saved.body.plan.items.map((i) => [i.itemId, i.taskId]))
+  assert.deepEqual(saved.body.plan.finish.blocking.map((b) => b.itemId), saved.body.plan.items.map((i) => i.itemId))
+  const empty = await api(TODAY, 'PUT', planBody(date, { expectedVersion: 1, picking: [] }))
+  assert.deepEqual(empty.body.errors.map((e) => [e.field, e.rejectedValue]), [['items', 'NO_ITEMS']], '고르기를 적용한 뒤의 수로 센다')
+})
+
+test('모두_미루면_계산도_저장도_400_ALL_DEFERRED', async () => {
+  const { api } = start()
+  const { date } = (await api(TODAY)).body
+  for (const route of [[EVALUATE, 'POST'], [TODAY, 'PUT']]) {
+    const response = await api(route[0], route[1], planBody(date, { items: [item(1, { deferred: true }), item(4, { deferred: true })] }))
+    assert.equal(response.status, 400, route[0])
+    assert.equal(response.body.message, ALL_DEFERRED)
+    assert.deepEqual(response.body.errors[0], { field: 'items', rejectedValue: 'ALL_DEFERRED', reason: ALL_DEFERRED })
+  }
+  assert.equal((await api(TODAY)).body.opening, null)
+})
+
+test('미룬_첫_순서는_거절하지_않고_비운다', async () => {
+  const { api } = start()
+  const { date } = (await api(TODAY)).body
+  const response = await api(TODAY, 'PUT', planBody(date, { items: [item(1), item(4, { deferred: true })], firstTaskId: 4 }))
+  assert.equal(response.status, 200)
+  assert.equal(response.body.plan.first, null)
+  assert.equal((await api(TODAY)).body.opening.firstTaskId, null)
+})
+
+test('답이_빠진_기록의_마무리는_409_ANSWER_MISSING이고_아무것도_바꾸지_않는다', async () => {
+  // 할 일 1은 오늘 일정이 붙어 되살릴 때 일정 항목(s:1)이 되므로, 일정 없는 할 일 4로 본다.
+  const { api, load } = start()
+  const { today } = await firstSave(api, [item(4), timed(5, '12:30', 30)])
+  const opening = (await api(TODAY)).body.opening
+  const response = await api(TODAY + '/finish', 'POST', finishBody(load, today.date, 1, [4, 5]))
+  assert.equal(response.status, 409)
+  assert.deepEqual(response.body, {
+    code: 'ANSWER_MISSING',
+    message: ANSWER_MISSING,
+    latestVersion: 1,
+    items: [{ itemId: opening.items[0].id, key: 't:4', steps: TASK_STEPS }],
+  })
+  const after = (await api(TODAY)).body
+  assert.equal(after.opening.finishedAt, null)
+  assert.equal(after.opening.version, 1)
+  assert.equal(after.card.state, 'RESUME')
+})
+
+test('처음_마치면_streakBumped이고_본_결과로_다시_보내면_아니다', async () => {
+  const { api, load } = start()
+  const { today } = await firstSave(api, [timed(4, '11:30', 60)])
+  const date = today.date
+  const first = await api(TODAY + '/finish', 'POST', finishBody(load, date, 1, [4]))
+  assert.deepEqual(first.body, { version: 2, streak: { current: 13, todayDone: true }, streakBumped: true })
+  assert.equal((await api(TODAY + '/finish', 'POST', { date, expectedVersion: 2 })).body.streakBumped, false)
+  assert.equal((await api(TODAY + '/finish', 'POST', { date, expectedVersion: 1 })).body.streakBumped, true, '응답을 못 받은 마무리의 재시도')
+  const { card, outcomeTargets, autoOpen, opening } = (await api(TODAY)).body
+  assert.equal(autoOpen.eligible, false)
+  assert.equal(card.state, 'DONE')
+  assert.deepEqual(card.rows.map((r) => [r.itemId, r.taskId, r.time, r.plannedMinutes, r.available, r.outcome]), [
+    [opening.items[0].id, 4, '11:30', 60, true, 'NONE'],
+  ])
+  assert.deepEqual(outcomeTargets, [{ itemId: opening.items[0].id, taskId: 4, scheduleId: opening.items[0].scheduleId, title: '발표 자료 만들기', doneCondition: '끝' }])
+})
+
+test('검색은_고를_수_있는_할_일을_종류와_기본_분으로_내고_고르기_목록의_키는_뺀다', async () => {
+  const { api, load } = start()
+  const db = load('src/mocks/db.ts')
+  for (let n = 0; n < 12; n += 1) {
+    db.mockTasks.push({ id: db.nextTaskId(), title: `검색꾼 묶음 ${n}`, description: '', dueDate: null, importance: 1, difficulty: 1, expectedDuration: 'PT25M', isCompleted: false, completed: false, inboundDependencyCount: 0 })
+  }
+  const { pickCatalog } = (await api(TODAY)).body
+  const inCatalog = new Set(pickCatalog.map((entry) => entry.key))
+  const found = await api(`${SEARCH}?query=${encodeURIComponent('  검색꾼  ')}`)
+  assert.equal(found.status, 200)
+  assert.equal(found.body.query, '검색꾼')
+  assert.equal(found.body.empty, false)
+  assert.equal(found.body.entries.length, 10, 'size를 빼면 10개')
+  assert.ok(found.body.entries.every((entry) => !inCatalog.has(entry.key)), '고르기 목록의 키는 뺀다')
+  assert.ok(found.body.entries.every((entry) => entry.kind === 'NEW' && entry.defaultMinutes === 25 && entry.preselected === false))
+  assert.equal((await api(`${SEARCH}?query=${encodeURIComponent('검색꾼')}&size=3`)).body.entries.length, 3)
+  const done = await api(`${SEARCH}?query=QA`)
+  assert.deepEqual(done.body, { query: 'QA', entries: [], empty: true }, '완료한 할 일은 없다')
+  assert.equal((await api(`${SEARCH}?query=${encodeURIComponent('리서치')}`)).body.empty, false, '목록에 있어 빠져도 맞은 것은 있다')
+  assert.deepEqual(shape(await api(`${SEARCH}?query=${encodeURIComponent('   ')}`)), [400, INVALID, [['query', '   ', INVALID]]])
+  assert.deepEqual(shape(await api(`${SEARCH}?query=${encodeURIComponent('검색꾼')}&size=21`)), [400, INVALID, [['size', 21, INVALID]]])
 })

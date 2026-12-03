@@ -9,7 +9,7 @@ import { useDayOpeningToday } from '../hooks/useDayOpeningToday'
 import { formatMinutes } from '../model/format'
 import { LABELS, streakBadge } from '../model/labels'
 import StreakPill from './StreakPill'
-import { cardState, openedOnValue, shouldAutoOpen, type CommitmentRow } from '../model/today'
+import { autoOpenNow, cardFrom, openedOnValue, type CommitmentRow } from '../model/today'
 import { DAY_OPENING_PATH } from '../paths'
 import './day-opening-card.css'
 
@@ -60,12 +60,13 @@ export default function DayOpeningTodayCard() {
     if (!data || opened.current || touring) return
     const account = currentAccountScope()
     const openedKey = accountStorageKey(STORAGE_KEYS.dayOpeningAutoOpenedOn, account)
-    const open = shouldAutoOpen({
+    const open = autoOpenNow({
+      eligible: data.autoOpen.eligible,
       enabled: readText(STORAGE_KEYS.dayOpeningAutoOpen) !== '0',
       nativeShell: isNativeShell(),
-      today: data,
       openedOn: readText(openedKey),
       account,
+      date: data.date,
     })
     if (!open) return
     opened.current = true
@@ -89,7 +90,7 @@ export default function DayOpeningTodayCard() {
     )
   }
 
-  const state = cardState(data, data.zoneId)
+  const state = cardFrom(data)
   const streak = state.streak > 0 ? <StreakPill className="day-opening-card__streak" count={state.streak} label={streakBadge(state.streak)} /> : null
 
   if (state.kind !== 'commitments') {

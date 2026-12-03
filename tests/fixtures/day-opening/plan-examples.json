@@ -1,0 +1,1589 @@
+{
+  "format" : "pinit.day-opening.plan-examples/1",
+  "examples" : [ {
+    "name" : "schedules-only-day",
+    "context" : {
+      "now" : "2026-12-02T00:00:00Z",
+      "zoneId" : "Asia/Seoul",
+      "date" : "2026-12-02",
+      "window" : {
+        "start" : "2026-12-01T22:00:00Z",
+        "end" : "2026-12-02T14:00:00Z"
+      },
+      "blocked" : [ {
+        "start" : "2026-12-02T01:00:00Z",
+        "end" : "2026-12-02T02:00:00Z"
+      }, {
+        "start" : "2026-12-02T03:00:00Z",
+        "end" : "2026-12-02T04:30:00Z"
+      } ],
+      "ownSlots" : [ ],
+      "catalog" : [ {
+        "key" : "s:101",
+        "kind" : "SCHEDULE",
+        "taskId" : null,
+        "scheduleId" : 101,
+        "taskVersion" : null,
+        "title" : "팀 회의",
+        "importance" : null,
+        "deadlineDate" : null,
+        "defaultMinutes" : 60,
+        "calibrationFactor" : null,
+        "scheduleStart" : "2026-12-02T01:00:00Z",
+        "preselected" : true
+      }, {
+        "key" : "s:102",
+        "kind" : "SCHEDULE",
+        "taskId" : null,
+        "scheduleId" : 102,
+        "taskVersion" : null,
+        "title" : "고객 통화",
+        "importance" : null,
+        "deadlineDate" : null,
+        "defaultMinutes" : 90,
+        "calibrationFactor" : null,
+        "scheduleStart" : "2026-12-02T03:00:00Z",
+        "preselected" : true
+      } ],
+      "saved" : null
+    },
+    "request" : {
+      "date" : "2026-12-02",
+      "expectedVersion" : 0,
+      "items" : [ ],
+      "firstTaskId" : null,
+      "firstScheduleId" : null,
+      "picking" : [ {
+        "taskId" : null,
+        "scheduleId" : 101
+      }, {
+        "taskId" : null,
+        "scheduleId" : 102
+      } ],
+      "focus" : null,
+      "shrink" : null
+    },
+    "response" : {
+      "version" : 0,
+      "plan" : {
+        "items" : [ {
+          "key" : "s:101",
+          "itemId" : null,
+          "kind" : "SCHEDULE",
+          "taskId" : null,
+          "scheduleId" : 101,
+          "taskVersion" : null,
+          "title" : "팀 회의",
+          "importance" : null,
+          "deadlineDate" : null,
+          "impact" : null,
+          "doneCondition" : null,
+          "impactSource" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : null,
+          "defaultMinutes" : 60,
+          "minutes" : 60,
+          "plannedStart" : null,
+          "scheduleStart" : "2026-12-02T01:00:00Z",
+          "deferred" : false,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE" ],
+          "missing" : [ "WHY", "DONE" ]
+        }, {
+          "key" : "s:102",
+          "itemId" : null,
+          "kind" : "SCHEDULE",
+          "taskId" : null,
+          "scheduleId" : 102,
+          "taskVersion" : null,
+          "title" : "고객 통화",
+          "importance" : null,
+          "deadlineDate" : null,
+          "impact" : null,
+          "doneCondition" : null,
+          "impactSource" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : null,
+          "defaultMinutes" : 90,
+          "minutes" : 90,
+          "plannedStart" : null,
+          "scheduleStart" : "2026-12-02T03:00:00Z",
+          "deferred" : false,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE" ],
+          "missing" : [ "WHY", "DONE" ]
+        } ],
+        "first" : null,
+        "picked" : [ {
+          "key" : "s:101",
+          "taskId" : null,
+          "scheduleId" : 101
+        }, {
+          "key" : "s:102",
+          "taskId" : null,
+          "scheduleId" : 102
+        } ],
+        "panel" : {
+          "rows" : [ {
+            "key" : "s:101",
+            "n" : 1,
+            "title" : "팀 회의",
+            "time" : "10:00",
+            "impact" : null,
+            "doneCondition" : null,
+            "minutes" : 60,
+            "focused" : false
+          }, {
+            "key" : "s:102",
+            "n" : 2,
+            "title" : "고객 통화",
+            "time" : "12:00",
+            "impact" : null,
+            "doneCondition" : null,
+            "minutes" : 90,
+            "focused" : false
+          } ],
+          "firstTime" : "10:00",
+          "untimedFrom" : null,
+          "focusIndex" : null,
+          "deferred" : [ ]
+        },
+        "budget" : {
+          "selectedMinutes" : 150,
+          "capacityMinutes" : 840,
+          "overMinutes" : 0,
+          "fits" : true,
+          "deferChanged" : false,
+          "showList" : false
+        },
+        "focus" : null,
+        "finish" : {
+          "ready" : false,
+          "blocking" : [ {
+            "itemId" : null,
+            "key" : "s:101",
+            "steps" : [ "WHY", "DONE" ]
+          }, {
+            "itemId" : null,
+            "key" : "s:102",
+            "steps" : [ "WHY", "DONE" ]
+          } ]
+        },
+        "reask" : [ ],
+        "resume" : {
+          "key" : "s:101",
+          "step" : "WHY"
+        },
+        "limits" : {
+          "max" : 8,
+          "count" : 2,
+          "full" : false
+        }
+      }
+    },
+    "error" : null
+  }, {
+    "name" : "overflow",
+    "context" : {
+      "now" : "2026-12-02T00:00:00Z",
+      "zoneId" : "Asia/Seoul",
+      "date" : "2026-12-02",
+      "window" : {
+        "start" : "2026-12-01T22:00:00Z",
+        "end" : "2026-12-02T06:00:00Z"
+      },
+      "blocked" : [ {
+        "start" : "2026-12-02T01:00:00Z",
+        "end" : "2026-12-02T02:00:00Z"
+      } ],
+      "ownSlots" : [ ],
+      "catalog" : [ {
+        "key" : "t:201",
+        "kind" : "NEW",
+        "taskId" : 201,
+        "scheduleId" : null,
+        "taskVersion" : 3,
+        "title" : "분기 보고서",
+        "importance" : 5,
+        "deadlineDate" : "2026-12-04",
+        "defaultMinutes" : 240,
+        "calibrationFactor" : null,
+        "scheduleStart" : null,
+        "preselected" : true
+      }, {
+        "key" : "t:202",
+        "kind" : "MOVE",
+        "taskId" : 202,
+        "scheduleId" : null,
+        "taskVersion" : 1,
+        "title" : "발표 자료",
+        "importance" : 3,
+        "deadlineDate" : null,
+        "defaultMinutes" : 90,
+        "calibrationFactor" : null,
+        "scheduleStart" : null,
+        "preselected" : true
+      }, {
+        "key" : "s:101",
+        "kind" : "SCHEDULE",
+        "taskId" : null,
+        "scheduleId" : 101,
+        "taskVersion" : null,
+        "title" : "팀 회의",
+        "importance" : null,
+        "deadlineDate" : null,
+        "defaultMinutes" : 60,
+        "calibrationFactor" : null,
+        "scheduleStart" : "2026-12-02T01:00:00Z",
+        "preselected" : true
+      } ],
+      "saved" : {
+        "version" : 1,
+        "firstTaskId" : null,
+        "firstScheduleId" : null,
+        "items" : [ {
+          "itemId" : 9101,
+          "taskId" : 201,
+          "scheduleId" : null,
+          "position" : 0,
+          "title" : "분기 보고서",
+          "impact" : null,
+          "impactSource" : null,
+          "doneCondition" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : null,
+          "plannedStart" : null,
+          "origin" : null,
+          "scheduleState" : null,
+          "deferred" : false
+        }, {
+          "itemId" : 9102,
+          "taskId" : 202,
+          "scheduleId" : null,
+          "position" : 1,
+          "title" : "발표 자료",
+          "impact" : null,
+          "impactSource" : null,
+          "doneCondition" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : 300,
+          "plannedStart" : null,
+          "origin" : null,
+          "scheduleState" : null,
+          "deferred" : false
+        }, {
+          "itemId" : 9103,
+          "taskId" : null,
+          "scheduleId" : 101,
+          "position" : 2,
+          "title" : "팀 회의",
+          "impact" : null,
+          "impactSource" : null,
+          "doneCondition" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : null,
+          "plannedStart" : "2026-12-02T01:00:00Z",
+          "origin" : "EXISTING",
+          "scheduleState" : "NOT_STARTED",
+          "deferred" : false
+        } ]
+      }
+    },
+    "request" : {
+      "date" : "2026-12-02",
+      "expectedVersion" : 1,
+      "items" : [ {
+        "taskId" : 201,
+        "scheduleId" : null,
+        "impact" : null,
+        "impactSource" : null,
+        "doneCondition" : null,
+        "doneConditionSource" : null,
+        "plannedMinutes" : null,
+        "plannedStart" : null,
+        "deferred" : false
+      }, {
+        "taskId" : 202,
+        "scheduleId" : null,
+        "impact" : null,
+        "impactSource" : null,
+        "doneCondition" : null,
+        "doneConditionSource" : null,
+        "plannedMinutes" : 300,
+        "plannedStart" : null,
+        "deferred" : false
+      }, {
+        "taskId" : null,
+        "scheduleId" : 101,
+        "impact" : null,
+        "impactSource" : null,
+        "doneCondition" : null,
+        "doneConditionSource" : null,
+        "plannedMinutes" : null,
+        "plannedStart" : null,
+        "deferred" : false
+      } ],
+      "firstTaskId" : null,
+      "firstScheduleId" : null,
+      "picking" : null,
+      "focus" : null,
+      "shrink" : null
+    },
+    "response" : {
+      "version" : 1,
+      "plan" : {
+        "items" : [ {
+          "key" : "t:201",
+          "itemId" : 9101,
+          "kind" : "NEW",
+          "taskId" : 201,
+          "scheduleId" : null,
+          "taskVersion" : 3,
+          "title" : "분기 보고서",
+          "importance" : 5,
+          "deadlineDate" : "2026-12-04",
+          "impact" : null,
+          "doneCondition" : null,
+          "impactSource" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : null,
+          "defaultMinutes" : 240,
+          "minutes" : 240,
+          "plannedStart" : null,
+          "scheduleStart" : null,
+          "deferred" : false,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE", "TIME", "WHEN" ],
+          "missing" : [ "WHY", "DONE", "TIME", "WHEN" ]
+        }, {
+          "key" : "t:202",
+          "itemId" : 9102,
+          "kind" : "MOVE",
+          "taskId" : 202,
+          "scheduleId" : null,
+          "taskVersion" : 1,
+          "title" : "발표 자료",
+          "importance" : 3,
+          "deadlineDate" : null,
+          "impact" : null,
+          "doneCondition" : null,
+          "impactSource" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : 300,
+          "defaultMinutes" : 90,
+          "minutes" : 300,
+          "plannedStart" : null,
+          "scheduleStart" : null,
+          "deferred" : false,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE", "TIME", "WHEN" ],
+          "missing" : [ "WHY", "DONE", "WHEN" ]
+        }, {
+          "key" : "s:101",
+          "itemId" : 9103,
+          "kind" : "SCHEDULE",
+          "taskId" : null,
+          "scheduleId" : 101,
+          "taskVersion" : null,
+          "title" : "팀 회의",
+          "importance" : null,
+          "deadlineDate" : null,
+          "impact" : null,
+          "doneCondition" : null,
+          "impactSource" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : null,
+          "defaultMinutes" : 60,
+          "minutes" : 60,
+          "plannedStart" : null,
+          "scheduleStart" : "2026-12-02T01:00:00Z",
+          "deferred" : false,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE" ],
+          "missing" : [ "WHY", "DONE" ]
+        } ],
+        "first" : null,
+        "picked" : null,
+        "panel" : {
+          "rows" : [ {
+            "key" : "s:101",
+            "n" : 1,
+            "title" : "팀 회의",
+            "time" : "10:00",
+            "impact" : null,
+            "doneCondition" : null,
+            "minutes" : 60,
+            "focused" : false
+          }, {
+            "key" : "t:201",
+            "n" : 2,
+            "title" : "분기 보고서",
+            "time" : null,
+            "impact" : null,
+            "doneCondition" : null,
+            "minutes" : null,
+            "focused" : false
+          }, {
+            "key" : "t:202",
+            "n" : 3,
+            "title" : "발표 자료",
+            "time" : null,
+            "impact" : null,
+            "doneCondition" : null,
+            "minutes" : 300,
+            "focused" : false
+          } ],
+          "firstTime" : "10:00",
+          "untimedFrom" : 1,
+          "focusIndex" : null,
+          "deferred" : [ ]
+        },
+        "budget" : {
+          "selectedMinutes" : 600,
+          "capacityMinutes" : 360,
+          "overMinutes" : 240,
+          "fits" : false,
+          "deferChanged" : false,
+          "showList" : true
+        },
+        "focus" : null,
+        "finish" : {
+          "ready" : false,
+          "blocking" : [ {
+            "itemId" : 9101,
+            "key" : "t:201",
+            "steps" : [ "WHY", "DONE", "TIME", "WHEN" ]
+          }, {
+            "itemId" : 9102,
+            "key" : "t:202",
+            "steps" : [ "WHY", "DONE", "WHEN" ]
+          }, {
+            "itemId" : 9103,
+            "key" : "s:101",
+            "steps" : [ "WHY", "DONE" ]
+          } ]
+        },
+        "reask" : [ ],
+        "resume" : {
+          "key" : "t:201",
+          "step" : "WHY"
+        },
+        "limits" : {
+          "max" : 8,
+          "count" : 3,
+          "full" : false
+        }
+      }
+    },
+    "error" : null
+  }, {
+    "name" : "defer",
+    "context" : {
+      "now" : "2026-12-02T00:00:00Z",
+      "zoneId" : "Asia/Seoul",
+      "date" : "2026-12-02",
+      "window" : {
+        "start" : "2026-12-01T22:00:00Z",
+        "end" : "2026-12-02T06:00:00Z"
+      },
+      "blocked" : [ {
+        "start" : "2026-12-02T01:00:00Z",
+        "end" : "2026-12-02T02:00:00Z"
+      } ],
+      "ownSlots" : [ ],
+      "catalog" : [ {
+        "key" : "t:201",
+        "kind" : "NEW",
+        "taskId" : 201,
+        "scheduleId" : null,
+        "taskVersion" : 3,
+        "title" : "분기 보고서",
+        "importance" : 5,
+        "deadlineDate" : "2026-12-04",
+        "defaultMinutes" : 240,
+        "calibrationFactor" : null,
+        "scheduleStart" : null,
+        "preselected" : true
+      }, {
+        "key" : "t:202",
+        "kind" : "MOVE",
+        "taskId" : 202,
+        "scheduleId" : null,
+        "taskVersion" : 1,
+        "title" : "발표 자료",
+        "importance" : 3,
+        "deadlineDate" : null,
+        "defaultMinutes" : 90,
+        "calibrationFactor" : null,
+        "scheduleStart" : null,
+        "preselected" : true
+      }, {
+        "key" : "s:101",
+        "kind" : "SCHEDULE",
+        "taskId" : null,
+        "scheduleId" : 101,
+        "taskVersion" : null,
+        "title" : "팀 회의",
+        "importance" : null,
+        "deadlineDate" : null,
+        "defaultMinutes" : 60,
+        "calibrationFactor" : null,
+        "scheduleStart" : "2026-12-02T01:00:00Z",
+        "preselected" : true
+      } ],
+      "saved" : {
+        "version" : 1,
+        "firstTaskId" : 202,
+        "firstScheduleId" : null,
+        "items" : [ {
+          "itemId" : 9101,
+          "taskId" : 201,
+          "scheduleId" : null,
+          "position" : 0,
+          "title" : "분기 보고서",
+          "impact" : null,
+          "impactSource" : null,
+          "doneCondition" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : null,
+          "plannedStart" : null,
+          "origin" : null,
+          "scheduleState" : null,
+          "deferred" : false
+        }, {
+          "itemId" : 9102,
+          "taskId" : 202,
+          "scheduleId" : null,
+          "position" : 1,
+          "title" : "발표 자료",
+          "impact" : null,
+          "impactSource" : null,
+          "doneCondition" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : 300,
+          "plannedStart" : null,
+          "origin" : null,
+          "scheduleState" : null,
+          "deferred" : false
+        }, {
+          "itemId" : 9103,
+          "taskId" : null,
+          "scheduleId" : 101,
+          "position" : 2,
+          "title" : "팀 회의",
+          "impact" : null,
+          "impactSource" : null,
+          "doneCondition" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : null,
+          "plannedStart" : "2026-12-02T01:00:00Z",
+          "origin" : "EXISTING",
+          "scheduleState" : "NOT_STARTED",
+          "deferred" : false
+        } ]
+      }
+    },
+    "request" : {
+      "date" : "2026-12-02",
+      "expectedVersion" : 1,
+      "items" : [ {
+        "taskId" : 201,
+        "scheduleId" : null,
+        "impact" : null,
+        "impactSource" : null,
+        "doneCondition" : null,
+        "doneConditionSource" : null,
+        "plannedMinutes" : null,
+        "plannedStart" : null,
+        "deferred" : false
+      }, {
+        "taskId" : 202,
+        "scheduleId" : null,
+        "impact" : null,
+        "impactSource" : null,
+        "doneCondition" : null,
+        "doneConditionSource" : null,
+        "plannedMinutes" : 300,
+        "plannedStart" : null,
+        "deferred" : true
+      }, {
+        "taskId" : null,
+        "scheduleId" : 101,
+        "impact" : null,
+        "impactSource" : null,
+        "doneCondition" : null,
+        "doneConditionSource" : null,
+        "plannedMinutes" : null,
+        "plannedStart" : null,
+        "deferred" : true
+      } ],
+      "firstTaskId" : 202,
+      "firstScheduleId" : null,
+      "picking" : null,
+      "focus" : null,
+      "shrink" : null
+    },
+    "response" : {
+      "version" : 1,
+      "plan" : {
+        "items" : [ {
+          "key" : "t:201",
+          "itemId" : 9101,
+          "kind" : "NEW",
+          "taskId" : 201,
+          "scheduleId" : null,
+          "taskVersion" : 3,
+          "title" : "분기 보고서",
+          "importance" : 5,
+          "deadlineDate" : "2026-12-04",
+          "impact" : null,
+          "doneCondition" : null,
+          "impactSource" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : null,
+          "defaultMinutes" : 240,
+          "minutes" : 240,
+          "plannedStart" : null,
+          "scheduleStart" : null,
+          "deferred" : false,
+          "deferrable" : false,
+          "asks" : [ "WHY", "DONE", "TIME", "WHEN" ],
+          "missing" : [ "WHY", "DONE", "TIME", "WHEN" ]
+        }, {
+          "key" : "t:202",
+          "itemId" : 9102,
+          "kind" : "MOVE",
+          "taskId" : 202,
+          "scheduleId" : null,
+          "taskVersion" : 1,
+          "title" : "발표 자료",
+          "importance" : 3,
+          "deadlineDate" : null,
+          "impact" : null,
+          "doneCondition" : null,
+          "impactSource" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : 300,
+          "defaultMinutes" : 90,
+          "minutes" : 300,
+          "plannedStart" : null,
+          "scheduleStart" : null,
+          "deferred" : true,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE", "TIME", "WHEN" ],
+          "missing" : [ "WHY", "DONE", "WHEN" ]
+        }, {
+          "key" : "s:101",
+          "itemId" : 9103,
+          "kind" : "SCHEDULE",
+          "taskId" : null,
+          "scheduleId" : 101,
+          "taskVersion" : null,
+          "title" : "팀 회의",
+          "importance" : null,
+          "deadlineDate" : null,
+          "impact" : null,
+          "doneCondition" : null,
+          "impactSource" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : null,
+          "defaultMinutes" : 60,
+          "minutes" : 60,
+          "plannedStart" : null,
+          "scheduleStart" : "2026-12-02T01:00:00Z",
+          "deferred" : true,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE" ],
+          "missing" : [ "WHY", "DONE" ]
+        } ],
+        "first" : null,
+        "picked" : null,
+        "panel" : {
+          "rows" : [ {
+            "key" : "t:201",
+            "n" : 1,
+            "title" : "분기 보고서",
+            "time" : null,
+            "impact" : null,
+            "doneCondition" : null,
+            "minutes" : null,
+            "focused" : false
+          } ],
+          "firstTime" : null,
+          "untimedFrom" : 0,
+          "focusIndex" : null,
+          "deferred" : [ {
+            "key" : "t:202",
+            "title" : "발표 자료"
+          }, {
+            "key" : "s:101",
+            "title" : "팀 회의"
+          } ]
+        },
+        "budget" : {
+          "selectedMinutes" : 240,
+          "capacityMinutes" : 300,
+          "overMinutes" : 0,
+          "fits" : true,
+          "deferChanged" : true,
+          "showList" : true
+        },
+        "focus" : null,
+        "finish" : {
+          "ready" : false,
+          "blocking" : [ {
+            "itemId" : 9101,
+            "key" : "t:201",
+            "steps" : [ "WHY", "DONE", "TIME", "WHEN" ]
+          } ]
+        },
+        "reask" : [ ],
+        "resume" : {
+          "key" : "t:201",
+          "step" : "WHY"
+        },
+        "limits" : {
+          "max" : 8,
+          "count" : 3,
+          "full" : false
+        }
+      }
+    },
+    "error" : null
+  }, {
+    "name" : "reopened-day",
+    "context" : {
+      "now" : "2026-12-02T00:00:00Z",
+      "zoneId" : "Asia/Seoul",
+      "date" : "2026-12-02",
+      "window" : {
+        "start" : "2026-12-01T22:00:00Z",
+        "end" : "2026-12-02T14:00:00Z"
+      },
+      "blocked" : [ {
+        "start" : "2026-12-02T03:00:00Z",
+        "end" : "2026-12-02T04:30:00Z"
+      } ],
+      "ownSlots" : [ {
+        "scheduleId" : 501,
+        "taskId" : 301,
+        "origin" : "CREATED",
+        "start" : "2026-12-02T05:00:00Z",
+        "end" : "2026-12-02T06:00:00Z"
+      } ],
+      "catalog" : [ {
+        "key" : "t:301",
+        "kind" : "NEW",
+        "taskId" : 301,
+        "scheduleId" : null,
+        "taskVersion" : 2,
+        "title" : "주간 회고 정리",
+        "importance" : 4,
+        "deadlineDate" : null,
+        "defaultMinutes" : 60,
+        "calibrationFactor" : null,
+        "scheduleStart" : null,
+        "preselected" : false
+      }, {
+        "key" : "s:102",
+        "kind" : "SCHEDULE",
+        "taskId" : null,
+        "scheduleId" : 102,
+        "taskVersion" : null,
+        "title" : "고객 통화",
+        "importance" : null,
+        "deadlineDate" : null,
+        "defaultMinutes" : 90,
+        "calibrationFactor" : null,
+        "scheduleStart" : "2026-12-02T03:00:00Z",
+        "preselected" : false
+      } ],
+      "saved" : {
+        "version" : 2,
+        "firstTaskId" : null,
+        "firstScheduleId" : null,
+        "items" : [ {
+          "itemId" : 9001,
+          "taskId" : 301,
+          "scheduleId" : 501,
+          "position" : 0,
+          "title" : "주간 회고 정리",
+          "impact" : "다음 주 계획이 가벼워져요",
+          "impactSource" : "TYPED",
+          "doneCondition" : "회고 글을 팀 채널에 올린다",
+          "doneConditionSource" : "TYPED",
+          "plannedMinutes" : 60,
+          "plannedStart" : "2026-12-02T05:00:00Z",
+          "origin" : "CREATED",
+          "scheduleState" : "NOT_STARTED",
+          "deferred" : false
+        }, {
+          "itemId" : 9002,
+          "taskId" : null,
+          "scheduleId" : 102,
+          "position" : 1,
+          "title" : "고객 통화",
+          "impact" : "계약 일정이 정해져요",
+          "impactSource" : "AI",
+          "doneCondition" : "다음 미팅 날짜를 받는다",
+          "doneConditionSource" : "HISTORY",
+          "plannedMinutes" : null,
+          "plannedStart" : "2026-12-02T03:00:00Z",
+          "origin" : "EXISTING",
+          "scheduleState" : "NOT_STARTED",
+          "deferred" : false
+        } ]
+      }
+    },
+    "request" : {
+      "date" : "2026-12-02",
+      "expectedVersion" : 2,
+      "items" : [ {
+        "taskId" : 301,
+        "scheduleId" : null,
+        "impact" : "다음 주 계획이 가벼워져요",
+        "impactSource" : "TYPED",
+        "doneCondition" : "회고 글을 팀 채널에 올린다",
+        "doneConditionSource" : "TYPED",
+        "plannedMinutes" : 60,
+        "plannedStart" : "2026-12-02T14:00:00",
+        "deferred" : false
+      }, {
+        "taskId" : null,
+        "scheduleId" : 102,
+        "impact" : "계약 일정이 정해져요",
+        "impactSource" : "AI",
+        "doneCondition" : "다음 미팅 날짜를 받는다",
+        "doneConditionSource" : "HISTORY",
+        "plannedMinutes" : null,
+        "plannedStart" : null,
+        "deferred" : false
+      } ],
+      "firstTaskId" : null,
+      "firstScheduleId" : null,
+      "picking" : null,
+      "focus" : null,
+      "shrink" : null
+    },
+    "response" : {
+      "version" : 2,
+      "plan" : {
+        "items" : [ {
+          "key" : "t:301",
+          "itemId" : 9001,
+          "kind" : "NEW",
+          "taskId" : 301,
+          "scheduleId" : null,
+          "taskVersion" : 2,
+          "title" : "주간 회고 정리",
+          "importance" : 4,
+          "deadlineDate" : null,
+          "impact" : "다음 주 계획이 가벼워져요",
+          "doneCondition" : "회고 글을 팀 채널에 올린다",
+          "impactSource" : "TYPED",
+          "doneConditionSource" : "TYPED",
+          "plannedMinutes" : 60,
+          "defaultMinutes" : 60,
+          "minutes" : 60,
+          "plannedStart" : "2026-12-02T14:00:00",
+          "scheduleStart" : null,
+          "deferred" : false,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE", "TIME", "WHEN" ],
+          "missing" : [ ]
+        }, {
+          "key" : "s:102",
+          "itemId" : 9002,
+          "kind" : "SCHEDULE",
+          "taskId" : null,
+          "scheduleId" : 102,
+          "taskVersion" : null,
+          "title" : "고객 통화",
+          "importance" : null,
+          "deadlineDate" : null,
+          "impact" : "계약 일정이 정해져요",
+          "doneCondition" : "다음 미팅 날짜를 받는다",
+          "impactSource" : "AI",
+          "doneConditionSource" : "HISTORY",
+          "plannedMinutes" : null,
+          "defaultMinutes" : 90,
+          "minutes" : 90,
+          "plannedStart" : null,
+          "scheduleStart" : "2026-12-02T03:00:00Z",
+          "deferred" : false,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE" ],
+          "missing" : [ ]
+        } ],
+        "first" : null,
+        "picked" : null,
+        "panel" : {
+          "rows" : [ {
+            "key" : "s:102",
+            "n" : 1,
+            "title" : "고객 통화",
+            "time" : "12:00",
+            "impact" : "계약 일정이 정해져요",
+            "doneCondition" : "다음 미팅 날짜를 받는다",
+            "minutes" : 90,
+            "focused" : false
+          }, {
+            "key" : "t:301",
+            "n" : 2,
+            "title" : "주간 회고 정리",
+            "time" : "14:00",
+            "impact" : "다음 주 계획이 가벼워져요",
+            "doneCondition" : "회고 글을 팀 채널에 올린다",
+            "minutes" : 60,
+            "focused" : false
+          } ],
+          "firstTime" : "12:00",
+          "untimedFrom" : null,
+          "focusIndex" : null,
+          "deferred" : [ ]
+        },
+        "budget" : {
+          "selectedMinutes" : 150,
+          "capacityMinutes" : 840,
+          "overMinutes" : 0,
+          "fits" : true,
+          "deferChanged" : false,
+          "showList" : false
+        },
+        "focus" : null,
+        "finish" : {
+          "ready" : true,
+          "blocking" : [ ]
+        },
+        "reask" : [ ],
+        "resume" : {
+          "key" : null,
+          "step" : "BUDGET"
+        },
+        "limits" : {
+          "max" : 8,
+          "count" : 2,
+          "full" : false
+        }
+      }
+    },
+    "error" : null
+  }, {
+    "name" : "when-options",
+    "context" : {
+      "now" : "2026-12-02T00:00:00Z",
+      "zoneId" : "Asia/Seoul",
+      "date" : "2026-12-02",
+      "window" : {
+        "start" : "2026-12-01T22:00:00Z",
+        "end" : "2026-12-02T06:00:00Z"
+      },
+      "blocked" : [ {
+        "start" : "2026-12-02T01:00:00Z",
+        "end" : "2026-12-02T02:00:00Z"
+      } ],
+      "ownSlots" : [ ],
+      "catalog" : [ {
+        "key" : "t:200",
+        "kind" : "NEW",
+        "taskId" : 200,
+        "scheduleId" : null,
+        "taskVersion" : 1,
+        "title" : "메일 정리",
+        "importance" : 2,
+        "deadlineDate" : null,
+        "defaultMinutes" : 30,
+        "calibrationFactor" : null,
+        "scheduleStart" : null,
+        "preselected" : true
+      }, {
+        "key" : "t:201",
+        "kind" : "NEW",
+        "taskId" : 201,
+        "scheduleId" : null,
+        "taskVersion" : 3,
+        "title" : "분기 보고서",
+        "importance" : 5,
+        "deadlineDate" : "2026-12-04",
+        "defaultMinutes" : 240,
+        "calibrationFactor" : null,
+        "scheduleStart" : null,
+        "preselected" : true
+      } ],
+      "saved" : null
+    },
+    "request" : {
+      "date" : "2026-12-02",
+      "expectedVersion" : 0,
+      "items" : [ {
+        "taskId" : 200,
+        "scheduleId" : null,
+        "impact" : null,
+        "impactSource" : null,
+        "doneCondition" : null,
+        "doneConditionSource" : null,
+        "plannedMinutes" : 60,
+        "plannedStart" : "2026-12-02T09:00:00",
+        "deferred" : false
+      }, {
+        "taskId" : 201,
+        "scheduleId" : null,
+        "impact" : null,
+        "impactSource" : null,
+        "doneCondition" : null,
+        "doneConditionSource" : null,
+        "plannedMinutes" : 60,
+        "plannedStart" : "2026-12-02T11:45:00",
+        "deferred" : false
+      } ],
+      "firstTaskId" : null,
+      "firstScheduleId" : null,
+      "picking" : null,
+      "focus" : {
+        "taskId" : 201,
+        "scheduleId" : null,
+        "step" : "WHEN"
+      },
+      "shrink" : null
+    },
+    "response" : {
+      "version" : 0,
+      "plan" : {
+        "items" : [ {
+          "key" : "t:200",
+          "itemId" : null,
+          "kind" : "NEW",
+          "taskId" : 200,
+          "scheduleId" : null,
+          "taskVersion" : 1,
+          "title" : "메일 정리",
+          "importance" : 2,
+          "deadlineDate" : null,
+          "impact" : null,
+          "doneCondition" : null,
+          "impactSource" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : 60,
+          "defaultMinutes" : 30,
+          "minutes" : 60,
+          "plannedStart" : "2026-12-02T09:00:00",
+          "scheduleStart" : null,
+          "deferred" : false,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE", "TIME", "WHEN" ],
+          "missing" : [ "WHY", "DONE" ]
+        }, {
+          "key" : "t:201",
+          "itemId" : null,
+          "kind" : "NEW",
+          "taskId" : 201,
+          "scheduleId" : null,
+          "taskVersion" : 3,
+          "title" : "분기 보고서",
+          "importance" : 5,
+          "deadlineDate" : "2026-12-04",
+          "impact" : null,
+          "doneCondition" : null,
+          "impactSource" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : 60,
+          "defaultMinutes" : 240,
+          "minutes" : 60,
+          "plannedStart" : "2026-12-02T11:45:00",
+          "scheduleStart" : null,
+          "deferred" : false,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE", "TIME", "WHEN" ],
+          "missing" : [ "WHY", "DONE" ]
+        } ],
+        "first" : null,
+        "picked" : null,
+        "panel" : {
+          "rows" : [ {
+            "key" : "t:200",
+            "n" : 1,
+            "title" : "메일 정리",
+            "time" : "09:00",
+            "impact" : null,
+            "doneCondition" : null,
+            "minutes" : 60,
+            "focused" : false
+          }, {
+            "key" : "t:201",
+            "n" : 2,
+            "title" : "분기 보고서",
+            "time" : "11:45",
+            "impact" : null,
+            "doneCondition" : null,
+            "minutes" : 60,
+            "focused" : true
+          } ],
+          "firstTime" : "09:00",
+          "untimedFrom" : null,
+          "focusIndex" : 1,
+          "deferred" : [ ]
+        },
+        "budget" : {
+          "selectedMinutes" : 120,
+          "capacityMinutes" : 300,
+          "overMinutes" : 0,
+          "fits" : true,
+          "deferChanged" : false,
+          "showList" : false
+        },
+        "focus" : {
+          "key" : "t:201",
+          "step" : "WHEN",
+          "chips" : null,
+          "calibration" : null,
+          "options" : [ "2026-12-02T11:00:00", "2026-12-02T11:45:00", "2026-12-02T12:30:00", "2026-12-02T13:00:00", "2026-12-02T13:30:00" ],
+          "selected" : "2026-12-02T11:45:00",
+          "canDefer" : true
+        },
+        "finish" : {
+          "ready" : false,
+          "blocking" : [ {
+            "itemId" : null,
+            "key" : "t:200",
+            "steps" : [ "WHY", "DONE" ]
+          }, {
+            "itemId" : null,
+            "key" : "t:201",
+            "steps" : [ "WHY", "DONE" ]
+          } ]
+        },
+        "reask" : [ ],
+        "resume" : {
+          "key" : "t:200",
+          "step" : "WHY"
+        },
+        "limits" : {
+          "max" : 8,
+          "count" : 2,
+          "full" : false
+        }
+      }
+    },
+    "error" : null
+  }, {
+    "name" : "calibration-chips",
+    "context" : {
+      "now" : "2026-12-02T00:00:00Z",
+      "zoneId" : "Asia/Seoul",
+      "date" : "2026-12-02",
+      "window" : {
+        "start" : "2026-12-01T22:00:00Z",
+        "end" : "2026-12-02T14:00:00Z"
+      },
+      "blocked" : [ ],
+      "ownSlots" : [ ],
+      "catalog" : [ {
+        "key" : "t:201",
+        "kind" : "NEW",
+        "taskId" : 201,
+        "scheduleId" : null,
+        "taskVersion" : 3,
+        "title" : "분기 보고서",
+        "importance" : 5,
+        "deadlineDate" : "2026-12-04",
+        "defaultMinutes" : 60,
+        "calibrationFactor" : 1.3,
+        "scheduleStart" : null,
+        "preselected" : true
+      } ],
+      "saved" : null
+    },
+    "request" : {
+      "date" : "2026-12-02",
+      "expectedVersion" : 0,
+      "items" : [ {
+        "taskId" : 201,
+        "scheduleId" : null,
+        "impact" : null,
+        "impactSource" : null,
+        "doneCondition" : null,
+        "doneConditionSource" : null,
+        "plannedMinutes" : 40,
+        "plannedStart" : null,
+        "deferred" : false
+      } ],
+      "firstTaskId" : null,
+      "firstScheduleId" : null,
+      "picking" : null,
+      "focus" : {
+        "taskId" : 201,
+        "scheduleId" : null,
+        "step" : "TIME"
+      },
+      "shrink" : null
+    },
+    "response" : {
+      "version" : 0,
+      "plan" : {
+        "items" : [ {
+          "key" : "t:201",
+          "itemId" : null,
+          "kind" : "NEW",
+          "taskId" : 201,
+          "scheduleId" : null,
+          "taskVersion" : 3,
+          "title" : "분기 보고서",
+          "importance" : 5,
+          "deadlineDate" : "2026-12-04",
+          "impact" : null,
+          "doneCondition" : null,
+          "impactSource" : null,
+          "doneConditionSource" : null,
+          "plannedMinutes" : 40,
+          "defaultMinutes" : 60,
+          "minutes" : 40,
+          "plannedStart" : null,
+          "scheduleStart" : null,
+          "deferred" : false,
+          "deferrable" : false,
+          "asks" : [ "WHY", "DONE", "TIME", "WHEN" ],
+          "missing" : [ "WHY", "DONE", "WHEN" ]
+        } ],
+        "first" : null,
+        "picked" : null,
+        "panel" : {
+          "rows" : [ {
+            "key" : "t:201",
+            "n" : 1,
+            "title" : "분기 보고서",
+            "time" : null,
+            "impact" : null,
+            "doneCondition" : null,
+            "minutes" : 40,
+            "focused" : true
+          } ],
+          "firstTime" : null,
+          "untimedFrom" : 0,
+          "focusIndex" : 0,
+          "deferred" : [ ]
+        },
+        "budget" : {
+          "selectedMinutes" : 40,
+          "capacityMinutes" : 840,
+          "overMinutes" : 0,
+          "fits" : true,
+          "deferChanged" : false,
+          "showList" : false
+        },
+        "focus" : {
+          "key" : "t:201",
+          "step" : "TIME",
+          "chips" : [ 30, 40, 45, 60, 90, 120, 150 ],
+          "calibration" : {
+            "factor" : 1.3,
+            "suggestedMinutes" : 55,
+            "offer" : true
+          },
+          "options" : null,
+          "selected" : null,
+          "canDefer" : false
+        },
+        "finish" : {
+          "ready" : false,
+          "blocking" : [ {
+            "itemId" : null,
+            "key" : "t:201",
+            "steps" : [ "WHY", "DONE", "WHEN" ]
+          } ]
+        },
+        "reask" : [ ],
+        "resume" : {
+          "key" : "t:201",
+          "step" : "WHY"
+        },
+        "limits" : {
+          "max" : 8,
+          "count" : 1,
+          "full" : false
+        }
+      }
+    },
+    "error" : null
+  }, {
+    "name" : "shrink-reask",
+    "context" : {
+      "now" : "2026-12-02T00:00:00Z",
+      "zoneId" : "Asia/Seoul",
+      "date" : "2026-12-02",
+      "window" : {
+        "start" : "2026-12-01T22:00:00Z",
+        "end" : "2026-12-02T06:00:00Z"
+      },
+      "blocked" : [ {
+        "start" : "2026-12-02T01:00:00Z",
+        "end" : "2026-12-02T02:00:00Z"
+      } ],
+      "ownSlots" : [ ],
+      "catalog" : [ {
+        "key" : "t:201",
+        "kind" : "NEW",
+        "taskId" : 201,
+        "scheduleId" : null,
+        "taskVersion" : 3,
+        "title" : "분기 보고서",
+        "importance" : 5,
+        "deadlineDate" : "2026-12-04",
+        "defaultMinutes" : 240,
+        "calibrationFactor" : null,
+        "scheduleStart" : null,
+        "preselected" : true
+      }, {
+        "key" : "t:202",
+        "kind" : "MOVE",
+        "taskId" : 202,
+        "scheduleId" : null,
+        "taskVersion" : 1,
+        "title" : "발표 자료",
+        "importance" : 3,
+        "deadlineDate" : null,
+        "defaultMinutes" : 90,
+        "calibrationFactor" : null,
+        "scheduleStart" : null,
+        "preselected" : true
+      } ],
+      "saved" : {
+        "version" : 2,
+        "firstTaskId" : null,
+        "firstScheduleId" : null,
+        "items" : [ {
+          "itemId" : 9201,
+          "taskId" : 201,
+          "scheduleId" : null,
+          "position" : 0,
+          "title" : "분기 보고서",
+          "impact" : "분기 마감을 지킨다",
+          "impactSource" : "TYPED",
+          "doneCondition" : "초안을 팀에 보낸다",
+          "doneConditionSource" : "TYPED",
+          "plannedMinutes" : 300,
+          "plannedStart" : "2026-12-02T02:00:00Z",
+          "origin" : null,
+          "scheduleState" : null,
+          "deferred" : false
+        }, {
+          "itemId" : 9202,
+          "taskId" : 202,
+          "scheduleId" : null,
+          "position" : 1,
+          "title" : "발표 자료",
+          "impact" : "내일 발표를 준비한다",
+          "impactSource" : "TYPED",
+          "doneCondition" : "슬라이드 열 장",
+          "doneConditionSource" : "TYPED",
+          "plannedMinutes" : 60,
+          "plannedStart" : "2026-12-02T00:00:00Z",
+          "origin" : null,
+          "scheduleState" : null,
+          "deferred" : false
+        } ]
+      }
+    },
+    "request" : {
+      "date" : "2026-12-02",
+      "expectedVersion" : 2,
+      "items" : [ {
+        "taskId" : 201,
+        "scheduleId" : null,
+        "impact" : "분기 마감을 지킨다",
+        "impactSource" : "TYPED",
+        "doneCondition" : "초안을 팀에 보낸다",
+        "doneConditionSource" : "TYPED",
+        "plannedMinutes" : 300,
+        "plannedStart" : "2026-12-02T11:00:00",
+        "deferred" : false
+      }, {
+        "taskId" : 202,
+        "scheduleId" : null,
+        "impact" : "내일 발표를 준비한다",
+        "impactSource" : "TYPED",
+        "doneCondition" : "슬라이드 열 장",
+        "doneConditionSource" : "TYPED",
+        "plannedMinutes" : 60,
+        "plannedStart" : "2026-12-02T09:00:00",
+        "deferred" : false
+      } ],
+      "firstTaskId" : null,
+      "firstScheduleId" : null,
+      "picking" : null,
+      "focus" : null,
+      "shrink" : {
+        "taskId" : 201,
+        "scheduleId" : null
+      }
+    },
+    "response" : {
+      "version" : 2,
+      "plan" : {
+        "items" : [ {
+          "key" : "t:201",
+          "itemId" : 9201,
+          "kind" : "NEW",
+          "taskId" : 201,
+          "scheduleId" : null,
+          "taskVersion" : 3,
+          "title" : "분기 보고서",
+          "importance" : 5,
+          "deadlineDate" : "2026-12-04",
+          "impact" : "분기 마감을 지킨다",
+          "doneCondition" : "초안을 팀에 보낸다",
+          "impactSource" : "TYPED",
+          "doneConditionSource" : "TYPED",
+          "plannedMinutes" : 300,
+          "defaultMinutes" : 240,
+          "minutes" : 300,
+          "plannedStart" : "2026-12-02T11:00:00",
+          "scheduleStart" : null,
+          "deferred" : false,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE", "TIME", "WHEN" ],
+          "missing" : [ ]
+        }, {
+          "key" : "t:202",
+          "itemId" : 9202,
+          "kind" : "MOVE",
+          "taskId" : 202,
+          "scheduleId" : null,
+          "taskVersion" : 1,
+          "title" : "발표 자료",
+          "importance" : 3,
+          "deadlineDate" : null,
+          "impact" : "내일 발표를 준비한다",
+          "doneCondition" : "슬라이드 열 장",
+          "impactSource" : "TYPED",
+          "doneConditionSource" : "TYPED",
+          "plannedMinutes" : 60,
+          "defaultMinutes" : 90,
+          "minutes" : 60,
+          "plannedStart" : "2026-12-02T09:00:00",
+          "scheduleStart" : null,
+          "deferred" : false,
+          "deferrable" : true,
+          "asks" : [ "WHY", "DONE", "TIME", "WHEN" ],
+          "missing" : [ ]
+        } ],
+        "first" : null,
+        "picked" : null,
+        "panel" : {
+          "rows" : [ {
+            "key" : "t:202",
+            "n" : 1,
+            "title" : "발표 자료",
+            "time" : "09:00",
+            "impact" : "내일 발표를 준비한다",
+            "doneCondition" : "슬라이드 열 장",
+            "minutes" : 60,
+            "focused" : false
+          }, {
+            "key" : "t:201",
+            "n" : 2,
+            "title" : "분기 보고서",
+            "time" : "11:00",
+            "impact" : "분기 마감을 지킨다",
+            "doneCondition" : "초안을 팀에 보낸다",
+            "minutes" : 300,
+            "focused" : false
+          } ],
+          "firstTime" : "09:00",
+          "untimedFrom" : null,
+          "focusIndex" : null,
+          "deferred" : [ ]
+        },
+        "budget" : {
+          "selectedMinutes" : 360,
+          "capacityMinutes" : 300,
+          "overMinutes" : 60,
+          "fits" : false,
+          "deferChanged" : false,
+          "showList" : true
+        },
+        "focus" : null,
+        "finish" : {
+          "ready" : true,
+          "blocking" : [ ]
+        },
+        "reask" : [ {
+          "key" : "t:201",
+          "step" : "DONE"
+        }, {
+          "key" : "t:201",
+          "step" : "TIME"
+        }, {
+          "key" : "t:201",
+          "step" : "WHEN"
+        }, {
+          "key" : null,
+          "step" : "BUDGET"
+        } ],
+        "resume" : {
+          "key" : null,
+          "step" : "BUDGET"
+        },
+        "limits" : {
+          "max" : 8,
+          "count" : 2,
+          "full" : false
+        }
+      }
+    },
+    "error" : null
+  }, {
+    "name" : "all-deferred",
+    "context" : {
+      "now" : "2026-12-02T00:00:00Z",
+      "zoneId" : "Asia/Seoul",
+      "date" : "2026-12-02",
+      "window" : {
+        "start" : "2026-12-01T22:00:00Z",
+        "end" : "2026-12-02T14:00:00Z"
+      },
+      "blocked" : [ ],
+      "ownSlots" : [ ],
+      "catalog" : [ {
+        "key" : "t:201",
+        "kind" : "NEW",
+        "taskId" : 201,
+        "scheduleId" : null,
+        "taskVersion" : 3,
+        "title" : "분기 보고서",
+        "importance" : 5,
+        "deadlineDate" : "2026-12-04",
+        "defaultMinutes" : 240,
+        "calibrationFactor" : null,
+        "scheduleStart" : null,
+        "preselected" : true
+      } ],
+      "saved" : null
+    },
+    "request" : {
+      "date" : "2026-12-02",
+      "expectedVersion" : 0,
+      "items" : [ {
+        "taskId" : 201,
+        "scheduleId" : null,
+        "impact" : null,
+        "impactSource" : null,
+        "doneCondition" : null,
+        "doneConditionSource" : null,
+        "plannedMinutes" : null,
+        "plannedStart" : null,
+        "deferred" : true
+      } ],
+      "firstTaskId" : null,
+      "firstScheduleId" : null,
+      "picking" : null,
+      "focus" : null,
+      "shrink" : null
+    },
+    "response" : null,
+    "error" : {
+      "status" : 400,
+      "field" : "items",
+      "rejectedValue" : "ALL_DEFERRED"
+    }
+  } ]
+}

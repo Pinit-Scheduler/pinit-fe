@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { getRequestFailureMessage, readFailureMessage } from '@shared/api/errorMessage'
+import { ClientGuardError, getRequestFailureMessage, readFailureMessage } from '@shared/api/errorMessage'
 import { useScheduleCache } from '@contexts/ScheduleCacheContext'
 import { useToast } from '@contexts/ToastContext'
 import { fetchScheduleDetail, startSchedule } from '@features/schedules/api/schedules'
-import { fetchTaskDetail } from '@features/tasks/api/tasks'
 import { currentAccountScope } from '@shared/hooks/useRevalidatingQuery'
 import { dispatchScheduleChanged } from '@shared/utils/events'
 import { accountStorageKey, readText, STORAGE_KEYS, writeText } from '@shared/utils/safeStorage'
@@ -15,57 +14,27 @@ import {
   reopenDayOpening,
   saveDayOpeningConsent,
   saveOutcome,
-  toSaveRequest,
+  toPlanRequest,
+  type DayOpeningPlanView,
   type DayOpeningToday,
+  type DraftKind,
   type FinishFailure,
+  type FocusRequest,
+  type FocusView,
   type Outcome,
+  type PickEntryView,
+  type PlanBudget,
+  type PlanItemView,
+  type Ref,
+  type SaveFailure,
+  type StepRef,
 } from '../api/dayOpeningApi'
 import { refreshToday } from '../api/dayOpeningQuery'
-import { calibrationOffer, optionsFor, timeChips, type Option } from '../model/answers'
-import { declinedValue, shouldAskConsent } from '../model/consent'
+import { optionsFor, type Option } from '../model/answers'
+import { askConsentHere, declinedValue } from '../model/consent'
+import { localDateTimeOf } from '../model/format'
 import {
-  activeItems,
-  advance,
-  afterPick,
-  applyDeferrals,
-  applyPick,
-  applyShrink,
-  askClearedWhens,
-  budgetOf,
-  budgetRows,
-  budgetWith,
-  catalogFromToday,
-  clearOverlapsAfter,
-  current,
-  deferChanged,
-  deferredKeys,
-  draftFromOpening,
-  firstKeyOf,
-  goBack as flowGoBack,
-  goTo,
-  hasUntimedTask,
-  isTaskItem,
-  MAX_ITEMS,
-  pickedCount,
-  taskKey,
-  minutesOf,
-  previousIndex,
-  progressOf,
-  reopenFlow,
-  resumeFlow,
-  showBudgetList,
-  startFlow,
-  stepCountOf,
-  toggleDefer,
-  type BudgetView,
-  type Draft,
-  type DraftItem,
-  type Flow,
-  type FlowContext,
-  type PickCatalogEntry,
-  type Step,
-} from '../model/flow'
-import {
+  calibrationChips,
   calibrationLine,
   DAY_OPENING_DISCLOSURE_VERSION,
   deferBand,
@@ -76,26 +45,44 @@ import {
   timeBand,
   whenBand,
 } from '../model/labels'
-import { localDateTimeOf } from '../model/format'
-import { pendingAnswer, planPanelView, type PlanPanelView } from '../model/planPanel'
-import { streakTransition } from '../model/streak'
+import { itemOf, refOf, withEdit, type Edit } from '../model/plan'
+import { panelFrom, type PlanPanelView } from '../model/planPanel'
+import {
+  advance,
+  afterPick,
+  current,
+  focusAfter,
+  focusNow,
+  goBack as stepBack,
+  goTo,
+  indexOf,
+  insertReask,
+  previousIndex,
+  progressOf,
+  reopenFlow,
+  resumeFlow,
+  startFlow,
+  stepCountOf,
+  type Flow,
+  type FlowContext,
+  type Step,
+} from '../model/steps'
 import { gradeWarmup, type WarmupResult } from '../model/warmup'
-import { activeKeysOf, formatWhen, freeOf, remainingOf, startFits, takenBefore, whenOptions } from '../model/when'
+import { formatWhen } from '../model/when'
+import { createEvaluator } from './dayOpeningEvaluator'
 import { currentSaver, startSaver, type DayOpeningSaver } from './dayOpeningSaver'
 import { useSuggestions } from './useSuggestions'
 
-/**
- * `deferred`는 오늘 가능한가에서 확인한 미루기의 결과. 띠의 계속에서 초안에 넣고 저장한다(돌아가면 버린다).
- */
+/** 단계가 확인한 답을 보이는 띠. 계속에서 그 답을 저장한다(돌아가면 버린다). */
 export type Band = {
   tone: 'good' | 'miss'
   title: string
   body?: string
+  /** 얼마나의 보정 칩: 서버가 권한 분과 고른 분, 그 이름. */
   chips?: { values: number[]; labels: string[] }
-  deferred?: { flow: Flow; draft: Draft }
 }
 
-/** 단계마다 화면이 들고 있는 답(아직 초안에 넣지 않은 것). 단계가 바뀌면 처음부터. */
+/** 단계마다 화면이 들고 있는 답(아직 저장하지 않은 것). 단계가 바뀌면 저장된 계획에서 다시. */
 export type Selection = {
   yesterday: Record<number, Exclude<Outcome, 'NONE'>>
   warmup: number | null
@@ -128,206 +115,55 @@ const EMPTY_SELECTION: Selection = {
   first: null,
 }
 
+/**
+ * 흐름이 든 두 계획. `saved`는 마지막 저장 응답(또는 R1)의 계획이고 모든 요청이 이것을 에코한다.
+ * `view`는 화면이 그리는 계획이며 저장 전 변경마다 계산 응답으로 바뀐다(`saved`·흐름은 바꾸지 않는다).
+ */
 export type Session = {
   today: DayOpeningToday
+  saved: DayOpeningPlanView
+  view: DayOpeningPlanView
+  /** 얼마나·언제에 들어설 때의 focus. 단계 동안 칩·보기를 고정한다(판단 5). */
+  entry: FocusView | null
+  entryState: 'ready' | 'loading' | 'failed'
   flow: Flow
-  draft: Draft
   ctx: FlowContext
-  catalog: PickCatalogEntry[]
+  catalog: PickEntryView[]
   finished: boolean
   /** 이번 흐름에서 확인한 어제 다짐의 결과. 돌아오면 고른 채로 보이고, 다시 확인하면 바뀐 것만 보낸다. */
   yesterdayAnswers: Record<number, Exclude<Outcome, 'NONE'>>
 }
 
-/** 지금 계정의 저장 줄. 보내기 전에 계정을 다시 보아 로그아웃·다른 계정 로그인 뒤에는 쌓인 것을 보내지 않는다. */
-const startSaverFor = (date: string, version: number): DayOpeningSaver =>
-  startSaver({ account: currentAccountScope(), date, version, accountNow: currentAccountScope })
-
-/**
- * 검색으로 더한 할 일의 값(예상 시간 등). 서버 기록에는 고를 때의 분이 저장되기 전까지 없어서, 충돌 뒤 다시 읽거나 닫았다 이어 할 때
- * 예상 시간을 잃지 않게 날마다·계정마다 기억한다(페이지가 사라져도 남는다).
- */
-const searchedEntries = new Map<string, PickCatalogEntry[]>()
-const searchedKey = (date: string) => `${currentAccountScope()}|${date}`
-
-const rememberSearched = (session: Session) => {
-  const known = new Set(catalogFromToday(session.today).map((entry) => entry.key))
-  const key = searchedKey(session.today.date)
-  // 목록에는 기록에서 되살린 항목(예상 시간을 모르는 기본값)도 있으므로 뒤에 더한 것이 앞의 것을 덮는다.
-  const byKey = new Map((searchedEntries.get(key) ?? []).map((entry) => [entry.key, entry]))
-  for (const entry of session.catalog) if (!known.has(entry.key)) byKey.set(entry.key, entry)
-  if (byKey.size > 0) searchedEntries.set(key, [...byKey.values()])
+/** 오늘 가능한가의 한 줄. 값은 모두 서버 계획에서 읽는다. */
+export type BudgetRow = {
+  key: string
+  kind: DraftKind
+  title: string
+  minutes: number
+  scheduleStart: string | null
+  /** 켠 줄(내일로 미룰 것). */
+  deferred: boolean
+  /** 서버가 미룰 수 없다고 한 켜지 않은 줄(마지막 한 줄). */
+  locked: boolean
+  /** 얼마나를 묻는 켜지 않은 줄(판단 21). */
+  shrinkable: boolean
 }
 
-const entryOf = (item: DraftItem): PickCatalogEntry => {
-  const { key, kind, taskId, scheduleId, taskVersion, scheduleStart, title, importance, deadlineDate, defaultMinutes, calibrationFactor } = item
-  return { key, kind, taskId, scheduleId, taskVersion, scheduleStart, title, importance, deadlineDate, defaultMinutes, calibrationFactor, preselected: false }
+export type BudgetStepView = {
+  budget: PlanBudget
+  rows: BudgetRow[]
+  list: boolean
+  changed: boolean
+  notes?: Readonly<Record<string, string>>
 }
 
-/** 고르기 목록: R1의 두 후보 묶음, 검색으로 더한 할 일, 그리고 목록에 없는 초안 항목. */
-const catalogOf = (today: DayOpeningToday, draft: Draft): PickCatalogEntry[] => {
-  const entries = catalogFromToday(today)
-  for (const entry of searchedEntries.get(searchedKey(today.date)) ?? []) {
-    if (!entries.some((known) => known.key === entry.key)) entries.push(entry)
-  }
-  for (const item of draft.items) {
-    if (!entries.some((entry) => entry.key === item.key)) entries.push(entryOf(item))
-  }
-  return entries
-}
-
-/**
- * 마무리 409 `TASK_CHANGED` 뒤: 바뀐 할 일 가운데 R1 후보가 아닌 것(검색으로 더한 할 일)은 다시 읽어도 검색할 때의 version이
- * 남으므로, 작업 상세의 지금 version을 그 할 일의 기억에 넣는다. 다시 세우는 초안이 이 값을 쓴다.
- */
-const refreshSearchedVersions = async (today: DayOpeningToday, itemIds: readonly number[]): Promise<void> => {
-  const candidates = new Set(today.candidates.map((candidate) => candidate.taskId))
-  const records = (today.opening?.items ?? []).filter(
-    (record) => itemIds.includes(record.id) && record.taskId !== null && !candidates.has(record.taskId),
-  )
-  if (records.length === 0) return
-  const key = searchedKey(today.date)
-  const remembered = new Map((searchedEntries.get(key) ?? []).map((entry) => [entry.key, entry]))
-  const draft = sessionFrom(today).draft
-  await Promise.all(
-    records.map(async (record) => {
-      const taskId = record.taskId as number
-      const { version } = await fetchTaskDetail(taskId)
-      if (version === undefined) return
-      const entryKey = taskKey(taskId)
-      const known = remembered.get(entryKey) ?? draft.items.find((item) => item.key === entryKey)
-      if (known) remembered.set(entryKey, { ...('preselected' in known ? known : entryOf(known)), taskVersion: version })
-    }),
-  )
-  searchedEntries.set(key, [...remembered.values()])
-}
-
-const itemOf = (draft: Draft, step: Step): DraftItem | undefined =>
-  'key' in step ? draft.items.find((item) => item.key === step.key) : undefined
-
-const EMPTY_DRAFT: Draft = { items: [], firstKey: null }
-
-/** "언제" 보기 하나: 시작(LocalDateTime)과 이름("지금 10:20", "14:30"). */
-export type WhenOption = { value: string; label: string }
-/** "언제" 단계가 그리는 것. 보기가 없으면 얼마나를 줄이거나(`time`으로) 미룬다. `canDefer`는 남은 항목이 둘 이상일 때. */
-export type WhenView = { options: WhenOption[]; canDefer: boolean }
-
-/** 그 항목의 보기 계산 입력. 빈 칸은 R1 빈 구간에, 다시 정하기로 연 날 내가 만든 칸을 되돌린 것이다. */
-const whenInputOf = (session: Session, item: DraftItem, now: number) => ({
-  free: freeOf(session.today, session.today.opening, now, activeKeysOf(session.draft)).free,
-  taken: takenBefore(session.draft, item.key, session.today.zoneId, now),
-  minutes: minutesOf(item),
-  now,
-  zone: session.today.zoneId,
-})
-
-/** 저장된 시각이 아직 그대로 들어가면 그 시각(고른 채로 들어간다), 아니면 null. */
-const savedStart = (session: Session, item: DraftItem, now: number): string | null =>
-  item.plannedStart !== null && startFits({ ...whenInputOf(session, item, now), start: item.plannedStart }) ? item.plannedStart : null
-
-const whenViewOf = (session: Session, item: DraftItem, now: number): WhenView => {
-  const values = whenOptions(whenInputOf(session, item, now))
-  const saved = savedStart(session, item, now)
-  // 보인 값 그대로: 저장된 시각이 보기에 없으면 끼운다(시간 순서).
-  if (saved !== null && !values.includes(saved)) values.push(saved)
-  values.sort()
-  const nowLocal = localDateTimeOf(now, session.today.zoneId)
-  return {
-    options: values.map((value) => ({ value, label: formatWhen(value, nowLocal) })),
-    canDefer: activeItems(session.draft).length > 1,
-  }
-}
-
-/** 단계에 들어설 때의 답: 저장된 답을 고른 채로. */
-const selectionFor = (session: Session): Selection => {
-  const step = current(session.flow)
-  const item = itemOf(session.draft, step)
-  switch (step.kind) {
-    case 'pick':
-      return {
-        ...EMPTY_SELECTION,
-        pick:
-          session.draft.items.length > 0
-            ? activeItems(session.draft).map((entry) => entry.key)
-            : session.catalog.filter((entry) => entry.preselected).map((entry) => entry.key),
-      }
-    case 'why':
-      return {
-        ...EMPTY_SELECTION,
-        choice: item?.impact ? { text: item.impact, source: item.impactSource ?? 'TYPED' } : null,
-      }
-    case 'done':
-      return {
-        ...EMPTY_SELECTION,
-        choice: item?.doneCondition ? { text: item.doneCondition, source: item.doneConditionSource ?? 'TYPED' } : null,
-      }
-    case 'time':
-      return { ...EMPTY_SELECTION, minutes: item ? (item.plannedMinutes ?? item.defaultMinutes) : null }
-    case 'when':
-      return { ...EMPTY_SELECTION, when: item ? savedStart(session, item, Date.now()) : null }
-    case 'budget':
-      return { ...EMPTY_SELECTION, defer: deferredKeys(session.draft) }
-    case 'first':
-      return { ...EMPTY_SELECTION, first: session.draft.firstKey }
-    case 'yesterday':
-      return { ...EMPTY_SELECTION, yesterday: session.yesterdayAnswers }
-    default:
-      return EMPTY_SELECTION
-  }
-}
-
-/** 새로 읽은 R1로 흐름을 세운다: 기록이 없으면 처음부터, 진행 중이면 이어 하기, 마친 날이면 마무리. */
-export const sessionFrom = (today: DayOpeningToday): Session => {
-  const account = currentAccountScope()
-  const declined = readText(accountStorageKey(STORAGE_KEYS.dayOpeningAiDeclined, account))
-  const ctx: FlowContext = {
-    hasYesterday: today.yesterdayPending.length > 0,
-    hasWarmup: today.warmup !== null,
-    askConsent: shouldAskConsent(today.suggestions, declined, account, DAY_OPENING_DISCLOSURE_VERSION),
-    preselectedCount: catalogFromToday(today).filter((entry) => entry.preselected).length,
-  }
-  const opening = today.opening
-  if (!opening) {
-    return { today, flow: startFlow(ctx), draft: EMPTY_DRAFT, ctx, catalog: catalogOf(today, EMPTY_DRAFT), finished: false, yesterdayAnswers: {} }
-  }
-  const base = draftFromOpening(opening.items, firstKeyOf(opening), catalogOf(today, EMPTY_DRAFT), today.date, today.zoneId)
-  const flow = resumeFlow(base, ctx)
-  const finished = opening.finishedAt !== null
-  return {
-    today,
-    flow: finished ? { ...flow, at: flow.steps.length - 1, shownProgress: 100 } : flow,
-    draft: base,
-    ctx: { ...ctx, askConsent: false },
-    catalog: catalogOf(today, base),
-    finished,
-    yesterdayAnswers: {},
-  }
-}
-
-/** 마무리 409의 항목(`itemId`)이 가리키는 초안 키. 새로 읽은 기록의 항목으로 할 일·일정을 찾는다. */
-const failedKeys = (today: DayOpeningToday, draft: Draft, failed: { itemId: number; message: string }[]): Map<string, string> => {
-  const keys = new Map<string, string>()
-  for (const { itemId, message } of failed) {
-    const record = today.opening?.items.find((candidate) => candidate.id === itemId)
-    if (!record) continue
-    const item = draft.items.find(
-      (candidate) =>
-        (record.scheduleId !== null && candidate.scheduleId === record.scheduleId) ||
-        (record.taskId !== null && candidate.taskId === record.taskId),
-    )
-    if (item && !keys.has(item.key)) keys.set(item.key, message)
-  }
-  return keys
-}
+/** "언제" 단계가 그리는 것. 보기가 없으면 얼마나를 줄이거나 미룬다(`canDefer`는 서버 값). */
+export type WhenView = { options: { value: string; label: string }[]; canDefer: boolean }
 
 /** 첫 일 시작하기가 갈 곳. 일정을 시작했거나(이미 실행 중이어도) 일정이 없으면 오늘 화면, 일정 없는 할 일은 그 작업 상세. */
 export type FirstTarget = { to: 'today' } | { to: 'task'; taskId: number }
 
-const STARTABLE = new Set(['NOT_STARTED', 'SUSPENDED'])
-
-type LoadState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready' }
-
-/** 마무리(R4). `celebrate`는 이번에 처음 마쳤을 때만(마친 날을 다시 열면 축하 없이). */
+/** 마무리(R4). `celebrate`는 이번에 마쳤을 때만(마친 날을 다시 열면 축하 없이). */
 export type FinishState =
   | { status: 'idle' }
   | { status: 'finishing' }
@@ -341,8 +177,215 @@ export type CtaView = {
   secondary?: { label: string; onClick: () => void } | null
 }
 
+type LoadState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready' }
+
+/** 저장 응답 뒤 흐름을 세운다(저장된 계획은 이미 응답으로 바뀌어 있다). */
+type AfterSave = (saved: Session, plan: DayOpeningPlanView) => Session
+
+/** 응답을 잃은 저장 지점. 다시 시도가 되면 이어서 다음 단계로 간다. */
+type PendingSave = {
+  saver: DayOpeningSaver
+  body: object
+  /** 보낼 때의 흐름. 응답이 왔을 때 흐름이 다르면(잃은 뒤 돌아가 다시 시도) 저장된 계획만 바꾸고 그 자리에 머문다. */
+  flow: Flow
+  after: AfterSave
+  then?: (next: Session) => void
+}
+
+const STARTABLE = new Set(['NOT_STARTED', 'SUSPENDED'])
+
+/** 지금 계정의 저장 줄. 보내기 전에 계정을 다시 보아 로그아웃·다른 계정 로그인 뒤에는 쌓인 것을 보내지 않는다. */
+const startSaverFor = (date: string, version: number): DayOpeningSaver =>
+  startSaver({ account: currentAccountScope(), date, version, accountNow: currentAccountScope })
+
+/** 세션이 없을 때 판이 그리는 빈 계획. */
+const EMPTY_PLAN: DayOpeningPlanView = {
+  items: [],
+  first: null,
+  picked: null,
+  panel: { rows: [], firstTime: null, untimedFrom: null, focusIndex: null, deferred: [] },
+  budget: { selectedMinutes: 0, capacityMinutes: 0, overMinutes: 0, fits: true, deferChanged: false, showList: false },
+  focus: null,
+  finish: { ready: false, blocking: [] },
+  reask: [],
+  resume: null,
+  limits: { max: 8, count: 0, full: false },
+}
+
+const ITEM_KEY = /^[ts]:[1-9]\d*$/
+
+const soundRef = (ref: StepRef | null): boolean =>
+  ref === null || ref.step === 'BUDGET' || ref.step === 'FIRST' || (ref.key !== null && ITEM_KEY.test(ref.key))
+
 /**
- * 하루 열기 흐름의 상태: 단계, 초안, 단계의 답, 피드백 띠, 저장 줄, R3. 규칙은 `model/`의 함수에 있다.
+ * 흐름이 세울 수 있는 계획인가: 항목·첫 순서의 키 모양과 다시 묻기·이어 하기의 항목 단계에 키가 있는지만 본다.
+ * 아니면 단계를 세우다 화면이 깨지므로, 서버 값이 들어오는 곳(R1·저장·계산 응답)에서 먼저 거른다.
+ */
+const soundPlan = (plan: DayOpeningPlanView): boolean =>
+  plan.items.every((item) => ITEM_KEY.test(item.key)) &&
+  (plan.first === null || ITEM_KEY.test(plan.first.key)) &&
+  plan.reask.every(soundRef) &&
+  soundRef(plan.resume)
+
+const keyOf = (step: Step | null): string | undefined => (step && 'key' in step ? step.key : undefined)
+
+const focusStepOf = (step: Step): 'TIME' | 'WHEN' | null =>
+  step.kind === 'time' ? 'TIME' : step.kind === 'when' ? 'WHEN' : null
+
+/** 그 단계에 맞는 focus(같은 키와 단계)가 계획에 있으면 그것. */
+const entryFrom = (plan: DayOpeningPlanView, step: Step): FocusView | null => {
+  const wanted = focusStepOf(step)
+  const key = keyOf(step)
+  const focus = plan.focus
+  return wanted !== null && focus !== null && focus.key === key && focus.step === wanted ? focus : null
+}
+
+const deferredKeysOf = (plan: DayOpeningPlanView): string[] => plan.items.filter((item) => item.deferred).map((item) => item.key)
+
+/** 회원이 켠 줄이 저장된 미룸과 같은 집합인가(화면 상태: 저장할 편집이 있는지). */
+const sameKeys = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((key) => b.includes(key))
+
+const activeOf = (plan: DayOpeningPlanView): PlanItemView[] => plan.items.filter((item) => !item.deferred)
+
+/** 판단 9: 고르기에 들어설 때의 눌림. 저장된 항목이 있으면 그 가운데 미루지 않은 것, 없으면 서버의 `pickInitial`. */
+const pickedKeysFor = (session: Session): string[] =>
+  session.saved.items.length > 0
+    ? activeOf(session.saved).map((item) => item.key)
+    : session.today.pickInitial.map((ref) => ref.key).filter((key) => ITEM_KEY.test(key))
+
+/** 단계에 들어설 때의 답: 저장된 계획의 답을 고른 채로. */
+const selectionFor = (session: Session): Selection => {
+  const step = current(session.flow)
+  const item = itemOf(session.saved, keyOf(step))
+  switch (step.kind) {
+    case 'pick':
+      return { ...EMPTY_SELECTION, pick: pickedKeysFor(session) }
+    case 'why':
+      return { ...EMPTY_SELECTION, choice: item?.impact ? { text: item.impact, source: item.impactSource ?? 'TYPED' } : null }
+    case 'done':
+      return {
+        ...EMPTY_SELECTION,
+        choice: item?.doneCondition ? { text: item.doneCondition, source: item.doneConditionSource ?? 'TYPED' } : null,
+      }
+    case 'time':
+      return { ...EMPTY_SELECTION, minutes: item ? item.minutes : null }
+    case 'when':
+      return { ...EMPTY_SELECTION, when: session.entry?.selected ?? null }
+    case 'budget':
+      return { ...EMPTY_SELECTION, defer: deferredKeysOf(session.saved) }
+    case 'first':
+      return { ...EMPTY_SELECTION, first: session.saved.first?.key ?? null }
+    case 'yesterday':
+      return { ...EMPTY_SELECTION, yesterday: session.yesterdayAnswers }
+    default:
+      return EMPTY_SELECTION
+  }
+}
+
+/** 확인한 왜·끝의 글과 출처. 직접 쓴 글이 고른 선택지보다 앞선다. */
+const answerOf = (selection: Selection): { text: string; source: Option['source'] } => {
+  const typed = selection.typed.trim()
+  return typed ? { text: typed, source: 'TYPED' } : { text: selection.choice?.text ?? '', source: selection.choice?.source ?? 'TYPED' }
+}
+
+/** "언제"의 보기: 들어설 때 받은 서버 보기에 이름만 붙인다. */
+const whenChoicesOf = (entry: FocusView | null, zone: string, now: number): WhenView | null => {
+  if (!entry || entry.options === null) return null
+  const nowLocal = localDateTimeOf(now, zone)
+  return {
+    options: entry.options.map((value) => ({ value, label: formatWhen(value, nowLocal) })),
+    canDefer: entry.canDefer,
+  }
+}
+
+/** 오늘 가능한가의 줄: 화면이 켠 줄과 서버 계획의 값. */
+const budgetRowsOf = (view: DayOpeningPlanView, on: readonly string[]): BudgetRow[] =>
+  view.items.map((item) => {
+    const deferred = on.includes(item.key)
+    return {
+      key: item.key,
+      kind: item.kind,
+      title: item.title,
+      minutes: item.minutes,
+      scheduleStart: item.scheduleStart,
+      deferred,
+      locked: !item.deferrable && !deferred,
+      shrinkable: item.asks.includes('TIME') && !deferred,
+    }
+  })
+
+/** 판단 15: 마무리에 싣는 할 일 version. 미루지 않은 NEW·MOVE 가운데 서버가 version을 준 것. */
+const taskVersionsOf = (plan: DayOpeningPlanView): { taskId: number; expectedVersion: number }[] =>
+  activeOf(plan).flatMap((item) =>
+    (item.kind === 'NEW' || item.kind === 'MOVE') && item.taskId !== null && item.taskVersion !== null
+      ? [{ taskId: item.taskId, expectedVersion: item.taskVersion }]
+      : [],
+  )
+
+/**
+ * R3의 id: 할 일이 있는 항목(할 일 항목과 할 일이 붙은 오늘 일정)은 할 일 id로, 할 일 없는 일정 항목만 일정 id로 묻는다.
+ * 서버는 `scheduleIds`에서 할 일 없는 일정만 받는다(ADR-0039 §5).
+ */
+const suggestionIdsOf = (plan: DayOpeningPlanView): { taskIds: number[]; scheduleIds: number[] } => {
+  const active = activeOf(plan)
+  return {
+    taskIds: active.flatMap((item) => (item.taskId !== null ? [item.taskId] : [])),
+    scheduleIds: active.flatMap((item) => (item.taskId === null && item.scheduleId !== null ? [item.scheduleId] : [])),
+  }
+}
+
+/** 판단 14: 마무리 409의 항목(`itemId`)이 가리키는 키. 다시 읽은 계획의 `itemId`로 찾고, 초안 차례로 둔다. */
+const failedKeysOf = (plan: DayOpeningPlanView, failed: { itemId: number; message: string }[]): Map<string, string> => {
+  const keys = new Map<string, string>()
+  for (const item of plan.items) {
+    const hit = failed.find((entry) => item.itemId !== null && entry.itemId === item.itemId)
+    if (hit) keys.set(item.key, hit.message)
+  }
+  return keys
+}
+
+/** 새로 읽은 R1로 흐름을 세운다: 기록이 없으면 처음부터, 진행 중이면 서버 `resume`에서, 마친 날이면 마무리. */
+export const sessionFrom = (today: DayOpeningToday): Session => {
+  if (!soundPlan(today.plan)) throw new ClientGuardError(LABELS.todayCard.failed)
+  const account = currentAccountScope()
+  const declined = readText(accountStorageKey(STORAGE_KEYS.dayOpeningAiDeclined, account))
+  const catalog = today.pickCatalog.filter((entry) => ITEM_KEY.test(entry.key))
+  const { consent } = today.suggestions
+  const ctx: FlowContext = {
+    hasYesterday: today.yesterdayPending.length > 0,
+    hasWarmup: today.warmup !== null,
+    askConsent: askConsentHere(consent.ask, consent.currentVersion, declined, account, DAY_OPENING_DISCLOSURE_VERSION),
+    preselectedCount: catalog.filter((entry) => entry.preselected).length,
+  }
+  const base = {
+    today,
+    saved: today.plan,
+    view: today.plan,
+    entry: null,
+    entryState: 'ready' as const,
+    catalog,
+    yesterdayAnswers: {},
+  }
+  const opening = today.opening
+  if (!opening) return { ...base, flow: startFlow(ctx), ctx, finished: false }
+  const resumed = { ...ctx, askConsent: false }
+  const flow = resumeFlow(today.plan, resumed)
+  const finished = opening.finishedAt !== null
+  return {
+    ...base,
+    ctx: resumed,
+    finished,
+    flow: finished ? { ...flow, at: flow.steps.length - 1, shownProgress: 100 } : flow,
+  }
+}
+
+/** 저장 응답의 다시 묻기를 지금 뒤에 끼우고 한 단계 간다(판단 11·12). */
+const advanceAfterSave: AfterSave = (saved, plan) => ({ ...saved, flow: advance(insertReask(saved.flow, plan.reask), plan) })
+
+/**
+ * 하루 열기 흐름의 상태: 단계, 두 계획(`saved`·`view`), 단계의 답, 띠, 저장 줄, 계산 줄, R3.
+ * 규칙은 서버에 있다. 여기서는 서버 값을 그리고, 회원이 바꾼 값을 에코하고, 단계를 옮긴다.
  */
 export const useDayOpeningFlow = (dayKey: string) => {
   const { addToast } = useToast()
@@ -355,6 +398,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
   /** 마무리 409 `NOT_SCHEDULABLE`의 항목별 서버 문구(키마다). 확인 단계의 그 줄 아래에 보인다. */
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [saveFailed, setSaveFailed] = useState(false)
+  /** 저장 지점의 응답을 기다리는 중. 단추와 뒤로 가기를 막는다. */
+  const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState(false)
   /** 첫 일 시작하기를 보내는 중. 두 번 눌러 두 번째가 409로 실패를 알리지 않게 막는다. */
   const [starting, setStarting] = useState(false)
@@ -366,26 +411,95 @@ export const useDayOpeningFlow = (dayKey: string) => {
   const saverRef = useRef<DayOpeningSaver | null>(null)
   const savedAtRef = useRef(0)
   const seenFailure = useRef<unknown>(null)
+  // 응답·누름은 렌더를 기다리지 않고 지금 값을 읽어야 해서, 세션·선택·띠는 바꿀 때 ref에도 넣는다.
   const sessionRef = useRef<Session | null>(null)
-  useEffect(() => {
-    sessionRef.current = session
+  const selectionRef = useRef<Selection>(EMPTY_SELECTION)
+  const bandRef = useRef<Band | null>(null)
+  const savingRef = useRef(false)
+  /** 마지막 계산이 실패했는가. 그때 얼마나의 띠는 보정 칩 없이 뜬다(판단 7). */
+  const evaluateFailedRef = useRef(false)
+  /** 계산이 거절한 문구(판단 10). 다음 계산이 되면 걷는다. */
+  const evaluateRejectionRef = useRef<string | null>(null)
+  const pendingSaveRef = useRef<PendingSave | null>(null)
+  const handlersRef = useRef<{ onPlan: (plan: DayOpeningPlanView) => void; onFailure: (failure: SaveFailure) => void }>({
+    onPlan: () => {},
+    onFailure: () => {},
   })
+  const [evaluator] = useState(() =>
+    createEvaluator({
+      saver: () => saverRef.current,
+      onPlan: (plan) => handlersRef.current.onPlan(plan),
+      onFailure: (failure) => handlersRef.current.onFailure(failure),
+    }),
+  )
 
-  const enter = useCallback((next: Session) => {
+  const commit = useCallback((next: Session | null) => {
+    sessionRef.current = next
     setSession(next)
-    setSelection(selectionFor(next))
-    setBand(null)
+  }, [])
+  const select = useCallback((next: Selection) => {
+    selectionRef.current = next
+    setSelection(next)
+  }, [])
+  const showBand = useCallback((next: Band | null) => {
+    bandRef.current = next
+    setBand(next)
+  }, [])
+  const markSaving = useCallback((value: boolean) => {
+    savingRef.current = value
+    setSaving(value)
   }, [])
 
+  /** 얼마나·언제에 들어설 때 맞는 focus가 없으면 계산으로 받는다(판단 6). 그동안 칩·보기는 기다린다. */
+  const requestEntry = useCallback(
+    (target: Session) => {
+      const step = current(target.flow)
+      const focus = focusNow(step, itemOf(target.saved, keyOf(step)))
+      if (!focus) {
+        commit({ ...target, entryState: 'failed' })
+        return
+      }
+      evaluator.request(toPlanRequest(target.saved, target.today.date, { focus }))
+    },
+    [evaluator, commit],
+  )
+
   /**
-   * R3: 할 일이 있는 항목(할 일 항목과 할 일이 붙은 오늘 일정)은 할 일 id로, 할 일 없는 일정 항목만 일정 id로 묻는다.
-   * 서버는 `scheduleIds`에서 할 일 없는 일정만 받는다(ADR-0039 §5).
+   * 단계에 들어선다: 계산 줄을 비우고 판을 저장된 계획으로 되돌리고, 답을 저장된 계획에서 고른 채로 둔다.
+   * 고르기면 골라 둔 것으로 계산하고(판단 8), 얼마나·언제면 들어설 때의 focus를 잡는다(판단 5·6).
    */
+  const enter = useCallback(
+    (next: Session) => {
+      evaluator.reset()
+      evaluateFailedRef.current = false
+      evaluateRejectionRef.current = null
+      const step = current(next.flow)
+      const entry = entryFrom(next.saved, step)
+      const entered: Session = {
+        ...next,
+        view: next.saved,
+        entry,
+        entryState: focusStepOf(step) === null || entry !== null ? 'ready' : 'loading',
+      }
+      commit(entered)
+      const chosen = selectionFor(entered)
+      select(chosen)
+      showBand(null)
+      if (entered.entryState === 'loading') requestEntry(entered)
+      else if (step.kind === 'pick' && chosen.pick.length > 0) {
+        evaluator.request(toPlanRequest(entered.saved, entered.today.date, { picking: chosen.pick.map(refOf) }))
+      } else if (step.kind === 'budget') {
+        // R12: 저장 응답의 막대(`deferChanged`·`showList`)는 그 저장 전 초안과 견준 값이다. 들어설 때 편집 없이 계산해 저장된 초안과
+        // 견준 막대를 그린다. 응답은 `view`만 바꾼다(판단 3). 실패하면 저장된 막대를 둔다(판단 10).
+        evaluator.request(toPlanRequest(entered.saved, entered.today.date, {}))
+      }
+    },
+    [evaluator, commit, select, showBand, requestEntry],
+  )
+
   const askSuggestions = useCallback(
     (next: Session) => {
-      const active = activeItems(next.draft)
-      const taskIds = active.flatMap((item) => (item.taskId !== null ? [item.taskId] : []))
-      const scheduleIds = active.flatMap((item) => (item.taskId === null && item.scheduleId !== null ? [item.scheduleId] : []))
+      const { taskIds, scheduleIds } = suggestionIdsOf(next.saved)
       if (taskIds.length > 0 || scheduleIds.length > 0) request(next.today.date, taskIds, scheduleIds)
     },
     [request],
@@ -400,6 +514,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
       saverRef.current = startSaverFor(today.date, today.opening?.version ?? 0)
       setSaverEpoch((n) => n + 1)
       setSaveFailed(false)
+      markSaving(false)
       setRejection(null)
       setNotes({})
       setFinish(
@@ -419,7 +534,7 @@ export const useDayOpeningFlow = (dayKey: string) => {
       if (!next.finished && (step === 'why' || step === 'done')) askSuggestions(next)
       return next
     },
-    [enter, askSuggestions],
+    [enter, askSuggestions, markSaving],
   )
 
   const reload = useCallback(async () => {
@@ -441,16 +556,34 @@ export const useDayOpeningFlow = (dayKey: string) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // 저장 줄: 충돌·날짜 바뀜은 서버 문구를 한 번 알리고 새 기록으로 다시 세운다. 규칙 위반은 그 단계로 돌아간다.
+  /** 충돌·날짜 바뀜(R4·R4b): 서버 문구를 한 번 알리고 새 기록으로 다시 세운다. */
+  const restartFrom = useCallback(
+    (message: string) => {
+      addToast(message, 'info')
+      // `begin`이 그릴 수 없는 계획으로 던져도 같은 길로 알린다(then의 두 번째 인자는 첫 처리기의 throw를 받지 않는다).
+      refreshToday(dayKey)
+        .then((today) => {
+          begin(today)
+        })
+        // 다시 읽기가 실패하면 죽은 화면에 두지 않고 불러오기 실패 화면으로 둔다(다시 시도가 R1을 새로 읽는다, 다시 정하기와 같다).
+        .catch((error: unknown) => setLoad({ status: 'error', message: getRequestFailureMessage(error, LABELS.todayCard.failed) }))
+    },
+    [addToast, dayKey, begin],
+  )
+
+  // 저장 줄: 충돌·날짜 바뀜은 서버 문구를 한 번 알리고 새 기록으로 다시 세운다. 규칙 위반은 그 단계에 서버 문구를 보인다.
   useEffect(() => {
     const saver = saverRef.current
     if (!saver) return
     saver.setOnEffect((effect) => {
       addToast(effect.message, 'info')
-      refreshToday(dayKey).then(
-        (today) => begin(today),
-        (error: unknown) => addToast(getRequestFailureMessage(error, LABELS.todayCard.failed), 'error'),
-      )
+      // `begin`이 그릴 수 없는 계획으로 던져도 같은 길로 알린다(then의 두 번째 인자는 첫 처리기의 throw를 받지 않는다).
+      refreshToday(dayKey)
+        .then((today) => {
+          begin(today)
+        })
+        // 다시 읽기가 실패하면 죽은 화면에 두지 않고 불러오기 실패 화면으로 둔다(다시 시도가 R1을 새로 읽는다, 다시 정하기와 같다).
+        .catch((error: unknown) => setLoad({ status: 'error', message: getRequestFailureMessage(error, LABELS.todayCard.failed) }))
     })
     const sync = () => {
       const state = saver.state()
@@ -459,12 +592,12 @@ export const useDayOpeningFlow = (dayKey: string) => {
       if (failure && failure.kind === 'rejected' && seenFailure.current !== failure) {
         seenFailure.current = failure
         const active = sessionRef.current
-        if (active) {
-          const back = { ...active, flow: { ...active.flow, at: savedAtRef.current } }
-          setSession(back)
-          setSelection(selectionFor(back))
-          setBand(null)
-        }
+        // 같은 단계면 회원이 고른 값을 두고(다시 고칠 수 있게) 띠만 걷는다. 마무리에서 기다리던 것이면 그 단계로 돌아간다.
+        if (active && active.flow.at === savedAtRef.current) {
+          showBand(null)
+          // 회원이 고쳐 다음 계산이 성공하면 계산의 거절 줄처럼 지운다(들어설 때의 계산이 곧바로 지우지 않게 같은 단계에서만).
+          evaluateRejectionRef.current = failure.message
+        } else if (active) enter({ ...active, flow: { ...active.flow, at: savedAtRef.current } })
         // 마무리에서 기다리던 중이었으면 그 결과는 버린다. 고친 뒤 다시 마무리에 오면 새로 마친다.
         setFinish((previous) => (previous.status === 'done' ? previous : { status: 'idle' }))
         setRejection(failure.message)
@@ -474,79 +607,187 @@ export const useDayOpeningFlow = (dayKey: string) => {
     return () => {
       stop()
     }
-  }, [session?.today, saverEpoch, dayKey, addToast, begin])
+  }, [saverEpoch, dayKey, addToast, begin, enter, showBand])
 
   useEffect(
     () => () => {
-      // 페이지가 사라져도 보내던 저장은 끝까지 간다. 결과를 들을 곳만 떼어 낸다.
+      // 페이지가 사라져도 보내던 저장은 끝까지 간다. 결과를 들을 곳만 떼어 내고 계산은 버린다.
       saverRef.current?.setOnEffect(null)
+      evaluator.reset()
     },
-    [],
+    [evaluator],
   )
 
-  const persist = useCallback((active: Session, draft: Draft) => {
+  // 계산 응답은 `view`만 바꾼다(판단 3). 들어설 때의 focus를 기다리던 단계면 그것도 잡는다.
+  const onPlan = useCallback(
+    (plan: DayOpeningPlanView) => {
+      const active = sessionRef.current
+      if (!active) return
+      const step = current(active.flow)
+      const waiting = active.entryState !== 'ready'
+      if (!soundPlan(plan)) {
+        // 그릴 수 없는 응답은 잃은 응답처럼 둔다.
+        evaluateFailedRef.current = true
+        if (waiting) commit({ ...active, entryState: 'failed' })
+        return
+      }
+      evaluateFailedRef.current = false
+      const entry = waiting ? entryFrom(plan, step) : active.entry
+      commit({ ...active, view: plan, entry, entryState: waiting ? (entry ? 'ready' : 'failed') : active.entryState })
+      if (waiting && entry && step.kind === 'when' && selectionRef.current.when === null) {
+        select({ ...selectionRef.current, when: entry.selected })
+      }
+      if (step.kind === 'pick' && plan.picked !== null) {
+        select({ ...selectionRef.current, pick: plan.picked.map((ref) => ref.key) })
+      }
+      const shown = evaluateRejectionRef.current
+      if (shown !== null) {
+        evaluateRejectionRef.current = null
+        setRejection((previous) => (previous === shown ? null : previous))
+      }
+    },
+    [commit, select],
+  )
+
+  // 판단 10: 400은 서버 문구를 거절 줄에, 충돌·마친 날·날짜 바뀜은 한 번 알리고 다시 읽기, 잃은 응답은 조용히 둔다.
+  const onFailure = useCallback(
+    (failure: SaveFailure) => {
+      if (failure.kind === 'conflict' || failure.kind === 'day-changed') {
+        restartFrom(failure.message)
+        return
+      }
+      evaluateFailedRef.current = true
+      const active = sessionRef.current
+      if (active && active.entryState === 'loading') commit({ ...active, entryState: 'failed' })
+      if (failure.kind === 'rejected') {
+        evaluateRejectionRef.current = failure.message
+        setRejection(failure.message)
+      }
+    },
+    [restartFrom, commit],
+  )
+
+  useEffect(() => {
+    handlersRef.current = { onPlan, onFailure }
+  }, [onPlan, onFailure])
+
+  /** 저장된 계획에 회원이 바꾼 한 칸을 넣어 계산한다(저장 전 변경). */
+  const evaluateEdit = (active: Session, edit: Edit | null, extras: { picking?: Ref[]; focus?: FocusRequest } = {}) =>
+    evaluator.request(toPlanRequest(withEdit(active.saved, edit), active.today.date, extras))
+
+  /** 저장 지점의 응답을 기다린다. 이 본문의 응답이 오면 저장된 계획을 바꾸고 다음 단계로, 잃으면 다시 시도를 기다린다. */
+  const awaitSave = useCallback(
+    async (pending: PendingSave) => {
+      const { saver, body, flow, after, then } = pending
+      markSaving(true)
+      await saver.whenIdle()
+      // 그사이 다시 읽어 새 줄로 세웠으면 그 흐름을 건드리지 않는다.
+      if (saverRef.current !== saver) return
+      markSaving(false)
+      const state = saver.state()
+      if (state.status !== 'saved' || state.plan === null || state.lastSent !== body) {
+        pendingSaveRef.current = state.failure?.kind === 'lost' ? pending : null
+        return
+      }
+      pendingSaveRef.current = null
+      const active = sessionRef.current
+      if (!active) return
+      if (!soundPlan(state.plan)) {
+        restartFrom(LABELS.todayCard.failed)
+        return
+      }
+      if (active.flow !== flow) {
+        // 응답을 잃은 뒤 돌아가 다시 시도한 저장: 저장된 계획은 이 응답이 되고(다음 요청이 에코한다), 회원은 지금 단계에 머문다.
+        commit({ ...active, saved: state.plan, view: state.plan })
+        return
+      }
+      setRejection(null)
+      setNotes({})
+      const next = after({ ...active, saved: state.plan }, state.plan)
+      enter(next)
+      then?.(next)
+    },
+    [markSaving, restartFrom, enter, commit],
+  )
+
+  /** 저장 지점(R2): 같은 편집을 저장하고, 응답을 기다린 뒤 `after`로 흐름을 세운다(낙관적 다음 화면 없음). */
+  const savePoint = (
+    edit: Edit | null,
+    extras: { picking?: Ref[]; focus?: FocusRequest; shrink?: Ref },
+    after: AfterSave = advanceAfterSave,
+    then?: (next: Session) => void,
+  ) => {
+    const active = sessionRef.current
     const saver = saverRef.current
-    if (!saver) return
-    const { date, items, firstTaskId, firstScheduleId } = toSaveRequest(draft, active.today.date, 0)
+    if (!active || !saver || savingRef.current) return
+    const body = toPlanRequest(withEdit(active.saved, edit), active.today.date, extras)
     savedAtRef.current = active.flow.at
     setRejection(null)
     setNotes({})
-    saver.change({ date, items, firstTaskId, firstScheduleId })
-  }, [])
+    // 판단 2: 보내는 중인 계산은 이 저장 앞의 version이라 저장이 먼저 닿으면 자기 저장과 부딪친다(G5). 저장 응답이 판을 바꾸므로 버린다.
+    evaluator.reset()
+    evaluateRejectionRef.current = null
+    pendingSaveRef.current = null
+    saver.change(body)
+    void awaitSave({ saver, body, flow: active.flow, after, then })
+  }
+
+  const retrySave = () => {
+    const saver = saverRef.current
+    if (!saver) return
+    saver.retry()
+    if (saver.state().inFlight === null) return
+    // 다시 보내는 저장도 보내는 중인 계산을 앞지를 수 있다(판단 2). 계산을 버리고, 들어설 보기를 기다리던 단계면 저장 뒤 version으로 다시 묻는다.
+    evaluator.reset()
+    evaluateRejectionRef.current = null
+    const active = sessionRef.current
+    if (active?.entryState === 'loading') requestEntry(active)
+    const pending = pendingSaveRef.current
+    if (pending && pending.saver === saver) void awaitSave(pending)
+  }
 
   const goNext = useCallback(
-    (active: Session, draft: Draft = active.draft, flow: Flow = active.flow) => {
+    (active: Session, flow: Flow = active.flow) => {
       // 마무리 거절 문구(띠·줄 아래)는 그 단계에만 둔다. 다음 단계로 가져가지 않는다.
       setRejection(null)
       setNotes({})
-      enter({ ...active, draft, flow: advance(flow) })
+      enter({ ...active, flow: advance(flow, active.saved) })
     },
     [enter],
   )
 
-  /** 충돌·날짜 바뀜(R4·R4b): 서버 문구를 한 번 알리고 새 기록으로 다시 세운다. */
-  const restartFrom = useCallback(
+  /** 마무리 409 `ANSWER_MISSING`(판단 13): 다시 읽어 서버가 준 이어 할 단계로 가고 서버 문구를 거절 줄에 보인다. */
+  const recoverAnswer = useCallback(
     (message: string) => {
-      addToast(message, 'info')
-      refreshToday(dayKey).then(
-        (today) => begin(today),
-        (error: unknown) => addToast(getRequestFailureMessage(error, LABELS.todayCard.failed), 'error'),
-      )
+      refreshToday(dayKey)
+        .then((today) => {
+          begin(today)
+          setRejection(message)
+        })
+        .catch((error: unknown) => setFinish({ status: 'failed', message: getRequestFailureMessage(error, LABELS.todayCard.failed) }))
     },
-    [addToast, dayKey, begin],
+    [dayKey, begin],
   )
 
   /**
-   * 일정을 만들지 못한 마무리(409). R1을 다시 읽어 세우고 저절로 다시 보내지 않는다.
-   * - 칸이 찼다(`SLOT_TAKEN`): 그 항목들의 시각을 비우고 첫 해당 항목의 "언제"로. 서버 문구는 띠로.
+   * 일정을 만들지 못한 마무리(409). R1을 다시 읽어 세우고 저절로 다시 보내지 않는다. 항목은 다시 읽은 `plan.items`의 `itemId`로 찾는다.
+   * - 칸이 찼다(`SLOT_TAKEN`): 첫 해당 항목의 "언제"로(보기는 계산으로 받는다, 판단 14). 서버 문구는 띠로.
    * - 일정을 만들 수 없다(`NOT_SCHEDULABLE`): 확인 단계로, 그 줄 아래에 항목별 문구. 서버 문구는 띠로.
-   * - 협업 할 일이 바뀌었다(`TASK_CHANGED`): 토스트 한 번, 최신 후보로 확인 단계로.
+   * - 협업 할 일이 바뀌었다(`TASK_CHANGED`): 토스트 한 번, 최신 계획으로 확인 단계로.
    */
   const recoverFinish = useCallback(
     (failure: Extract<FinishFailure, { kind: 'schedule' }>) => {
-      const read = async () => {
-        const today = await refreshToday(dayKey)
-        if (failure.code === 'TASK_CHANGED') {
-          await refreshSearchedVersions(
-            today,
-            failure.items.map((entry) => entry.itemId),
-          ).catch(() => {})
-        }
-        return today
-      }
-      read().then(
-        (today) => {
+      refreshToday(dayKey)
+        .then((today) => {
           let keys = new Map<string, string>()
           begin(today, (next) => {
-            keys = failedKeys(today, next.draft, failure.items)
+            keys = failedKeysOf(next.saved, failure.items)
             if (failure.code === 'SLOT_TAKEN') {
-              const draft: Draft = {
-                ...next.draft,
-                items: next.draft.items.map((item) => (keys.has(item.key) ? { ...item, plannedStart: null } : item)),
-              }
-              return { ...next, draft, flow: resumeFlow(draft, next.ctx) }
+              const [key] = keys.keys()
+              const at = key === undefined ? -1 : indexOf(next.flow, 'when', key)
+              return at >= 0 ? { ...next, flow: goTo(next.flow, at) } : next
             }
-            return { ...next, flow: goTo(next.flow, next.flow.steps.findIndex((step) => step.kind === 'budget')) }
+            return { ...next, flow: goTo(next.flow, indexOf(next.flow, 'budget')) }
           })
           if (failure.code === 'TASK_CHANGED') {
             addToast(failure.message, 'info')
@@ -554,47 +795,54 @@ export const useDayOpeningFlow = (dayKey: string) => {
           }
           setRejection(failure.message)
           if (failure.code === 'NOT_SCHEDULABLE') setNotes(Object.fromEntries(keys))
-        },
-        (error: unknown) => setFinish({ status: 'failed', message: getRequestFailureMessage(error, LABELS.todayCard.failed) }),
-      )
+        })
+        .catch((error: unknown) => setFinish({ status: 'failed', message: getRequestFailureMessage(error, LABELS.todayCard.failed) }))
     },
     [dayKey, begin, addToast],
   )
 
-  /** 첫 순서 저장이 끝나기를 기다린 뒤 마친다. 성공해야 축하로 간다. */
+  /** 마무리(판단 13·15): 서버가 마칠 수 있다고 할 때만 저장 줄이 빈 뒤 마친다. 성공해야 축하로 간다. */
   const finishDay = useCallback(async () => {
     const active = sessionRef.current
     const saver = saverRef.current
     if (!active || !saver) return
-    // 안전망: 시각이나 분이 빠진 할 일이 있으면 마치지 않고 그 항목의 첫 빈 단계로 간다.
-    if (hasUntimedTask(active.draft)) {
-      enter({ ...active, flow: resumeFlow(active.draft, active.ctx) })
+    if (!active.saved.finish.ready) {
+      enter({ ...active, flow: resumeFlow(active.saved, active.ctx) })
       return
     }
     const before = saver.state().failure
     setFinish({ status: 'finishing' })
     await saver.whenIdle()
-    const saved = saver.state()
-    if (saved.stopped) return
+    const state = saver.state()
+    if (state.stopped) return
     // 기다리는 동안 거절된 저장은 저장 줄이 그 단계로 돌려보냈다(마무리 상태는 그때 처음으로 돌린다).
-    if (saved.failure?.kind === 'rejected' && saved.failure !== before) return
-    if (saved.status === 'failed' && saved.failure) {
-      setFinish({ status: 'failed', message: saved.failure.message })
+    if (state.failure?.kind === 'rejected' && state.failure !== before) return
+    if (state.status === 'failed' && state.failure) {
+      setFinish({ status: 'failed', message: state.failure.message })
       return
     }
-    // 미루지 않은 할 일 항목(NEW·MOVE)만 R1 후보의 version을 싣는다. 일정 항목은 일정을 만들지 않는다.
-    const taskVersions = activeItems(active.draft).flatMap((item) =>
-      isTaskItem(item) && item.taskId !== null && item.taskVersion !== null
-        ? [{ taskId: item.taskId, expectedVersion: item.taskVersion }]
-        : [],
-    )
+    const latest = sessionRef.current ?? active
     try {
-      const response = await finishDayOpening({ date: active.today.date, expectedVersion: saved.version, taskVersions })
-      const transition = streakTransition(active.today.streak, response.streak)
-      setFinish({ status: 'done', version: response.version, celebrate: true, ...transition })
-      setSession((previous) => (previous ? { ...previous, finished: true, today: { ...previous.today, streak: response.streak } } : previous))
+      const response = await finishDayOpening({
+        date: latest.today.date,
+        expectedVersion: state.version,
+        taskVersions: taskVersionsOf(latest.saved),
+      })
+      setFinish({
+        status: 'done',
+        version: response.version,
+        celebrate: true,
+        from: latest.today.streak.current,
+        to: response.streak.current,
+        bumped: response.streakBumped,
+      })
+      const done = sessionRef.current
+      if (done) commit({ ...done, finished: true, today: { ...done.today, streak: response.streak } })
       refreshToday(dayKey).then(
-        (today) => setSession((previous) => (previous ? { ...previous, today } : previous)),
+        (today) => {
+          const shown = sessionRef.current
+          if (shown) commit({ ...shown, today })
+        },
         () => {},
       )
     } catch (error) {
@@ -603,13 +851,17 @@ export const useDayOpeningFlow = (dayKey: string) => {
         recoverFinish(failure)
         return
       }
+      if (failure.kind === 'answer-missing') {
+        recoverAnswer(failure.message)
+        return
+      }
       if (failure.kind === 'conflict' || failure.kind === 'day-changed') {
         restartFrom(failure.message)
         return
       }
       setFinish({ status: 'failed', message: failure.message })
     }
-  }, [dayKey, enter, restartFrom, recoverFinish])
+  }, [dayKey, enter, commit, restartFrom, recoverFinish, recoverAnswer])
 
   /** 마친 날의 다시 정하기(R4b): 저장된 답을 모두 고른 채 고르기부터. */
   const reopen = useCallback(async () => {
@@ -617,48 +869,60 @@ export const useDayOpeningFlow = (dayKey: string) => {
     if (!active || finish.status !== 'done') return
     setBusy(true)
     try {
-      const response = await reopenDayOpening({ date: active.today.date, expectedVersion: finish.version })
-      saverRef.current?.setOnEffect(null)
-      saverRef.current = startSaverFor(active.today.date, response.version)
-      setSaverEpoch((n) => n + 1)
-      setFinish({ status: 'idle' })
-      const ctx = { ...active.ctx, askConsent: false }
-      enter({ ...active, finished: false, ctx, flow: reopenFlow(active.draft, ctx) })
-    } catch (error) {
-      const failure = classifySaveError(error)
-      if (failure.kind === 'conflict' || failure.kind === 'day-changed') restartFrom(failure.message)
-      else addToast(failure.message, 'error')
+      let version: number
+      try {
+        version = (await reopenDayOpening({ date: active.today.date, expectedVersion: finish.version })).version
+      } catch (error) {
+        const failure = classifySaveError(error)
+        if (failure.kind === 'conflict' || failure.kind === 'day-changed') restartFrom(failure.message)
+        else addToast(failure.message, 'error')
+        return
+      }
+      try {
+        // 다시 정하기는 시작 전 일정의 시작·분을 달력 값에 맞춘다(계약 규칙 6). 옛 계획을 에코하면 그것을 덮으므로 R1을 다시 읽는다.
+        const today = await refreshToday(dayKey)
+        const fresh = sessionFrom(today)
+        saverRef.current?.setOnEffect(null)
+        saverRef.current = startSaverFor(today.date, today.opening?.version ?? version)
+        setSaverEpoch((n) => n + 1)
+        setSaveFailed(false)
+        setRejection(null)
+        setNotes({})
+        setFinish({ status: 'idle' })
+        const ctx = { ...fresh.ctx, askConsent: false }
+        enter({ ...fresh, finished: false, ctx, flow: reopenFlow(fresh.saved, ctx) })
+      } catch (error) {
+        // 기록은 이미 다시 열렸다. 옛 계획으로 잇지 않고 불러오기 실패 화면으로 둔다(다시 시도가 R1을 새로 읽어 이어 하기로 세운다).
+        setLoad({ status: 'error', message: getRequestFailureMessage(error, LABELS.todayCard.failed) })
+      }
     } finally {
       setBusy(false)
     }
-  }, [finish, enter, restartFrom, addToast])
+  }, [dayKey, finish, enter, restartFrom, addToast])
 
   /**
-   * 첫 일 시작하기: 첫 항목의 일정을 기존 일정 시작 경로로 시작한다. 할 일 항목의 일정은 마무리가 만든 것이라
-   * 새로 읽은 기록(`opening.items`)에서 찾는다. 실패하면 알리고 null. 보내는 중에 다시 부르면 아무것도 하지 않고 null.
+   * 첫 일 시작하기(판단 20): `saved.first`, 없으면 판의 첫 줄의 일정을 기존 일정 시작 경로로 시작한다. 할 일 항목의 일정은
+   * 마무리가 만든 것이라 새로 읽은 기록(`opening.items`)에서 `itemId`로 찾는다. 실패하면 알리고 null. 보내는 중에 다시 부르면 null.
    */
   const startFirst = useCallback(async (): Promise<FirstTarget | null> => {
     const active = sessionRef.current
     if (!active || startingRef.current) return null
-    const draft = active.draft
-    const first = draft.items.find((entry) => entry.key === draft.firstKey && !entry.deferred) ?? activeItems(draft)[0]
+    const first = itemOf(active.saved, active.saved.first?.key ?? active.saved.panel.rows[0]?.key)
     if (!first) return { to: 'today' }
     startingRef.current = true
     setStarting(true)
     try {
       const today = await refreshToday(dayKey)
-      const record = today.opening?.items.find((candidate) =>
-        first.scheduleId !== null ? candidate.scheduleId === first.scheduleId : candidate.taskId === first.taskId,
-      )
-      const scheduleId = first.scheduleId ?? record?.scheduleId ?? null
+      const record = first.itemId === null ? undefined : today.opening?.items.find((candidate) => candidate.id === first.itemId)
+      const scheduleId = (first.kind === 'SCHEDULE' ? first.scheduleId : null) ?? record?.scheduleId ?? null
       if (scheduleId === null) return first.taskId !== null ? { to: 'task', taskId: first.taskId } : { to: 'today' }
       // 마무리가 만들거나 옮긴 일정은 version이 바뀌었으니 새로 읽어 그 version과 상태로 시작한다.
       const detail = await fetchScheduleDetail(scheduleId)
       if (STARTABLE.has(detail.state)) {
-        const saved = await startSchedule(scheduleId, undefined, detail.version)
-        upsertSchedule(saved)
-        setActiveSchedule(saved.id)
-        dispatchScheduleChanged({ scheduleId: saved.id, reason: 'state-mutated', payload: { state: saved.state } })
+        const started = await startSchedule(scheduleId, undefined, detail.version)
+        upsertSchedule(started)
+        setActiveSchedule(started.id)
+        dispatchScheduleChanged({ scheduleId: started.id, reason: 'state-mutated', payload: { state: started.state } })
       }
       return { to: 'today' }
     } catch (error) {
@@ -677,67 +941,91 @@ export const useDayOpeningFlow = (dayKey: string) => {
   }, [shouldFinish, finishDay])
 
   const step = session ? current(session.flow) : null
-  const item = session && step ? itemOf(session.draft, step) : undefined
-  const now = Date.now()
-  /** 오늘 가능한가의 남은 시간: 다시 정하기로 연 날은 내가 만든 칸을 되돌려 넣는다. */
-  const remainingMinutes = session ? remainingOf(session.today, now, activeKeysOf(session.draft)) : 0
+  const item = session ? itemOf(session.saved, keyOf(step)) : undefined
+  const entryReady = session?.entryState === 'ready'
 
   const optionsView = useMemo(() => {
     if (!step || !item || (step.kind !== 'why' && step.kind !== 'done')) return null
     return optionsFor(suggestions, item, step.kind === 'why' ? 'impact' : 'doneCondition', selection.choice)
   }, [step, item, suggestions, selection.choice])
 
-  const whenView = session && item && step?.kind === 'when' ? whenViewOf(session, item, now) : null
+  const entry = session?.entry ?? null
+  const zone = session?.today.zoneId ?? 'Asia/Seoul'
+  const whenView = useMemo(
+    () => (step?.kind === 'when' && entryReady ? whenChoicesOf(entry, zone, Date.now()) : null),
+    [step?.kind, entryReady, entry, zone],
+  )
+  const chips = step?.kind === 'time' && entryReady ? (entry?.chips ?? null) : null
 
-  const answerText = selection.typed.trim() ? selection.typed.trim() : (selection.choice?.text ?? '')
+  /**
+   * 오늘 가능한가의 계속: 켠 줄이 저장된 미룸과 다르면 단추 모양과 상관없이 그대로 저장한다(서버가 판단한다, 판단 22).
+   * 계산이 거절됐거나 응답을 잃어 판이 앞 값이어도 회원이 켠 줄을 버리지 않는다. 같으면 저장 없이 다음 단계로.
+   */
+  const continueBudget = (active: Session) => {
+    const keys = selectionRef.current.defer
+    if (sameKeys(keys, deferredKeysOf(active.saved))) goNext(active)
+    else savePoint({ kind: 'defer', keys }, {})
+  }
+
+  /** 계산을 기다린 뒤 한다(판단 7). 그사이 단계가 바뀌었으면 하지 않는다. */
+  const afterEvaluate = (act: (active: Session) => void) => {
+    const flowAtPress = sessionRef.current?.flow
+    const run = () => {
+      const active = sessionRef.current
+      if (active && active.flow === flowAtPress) act(active)
+    }
+    if (evaluator.pending()) void evaluator.whenSettled().then(run)
+    else run()
+  }
 
   const cta = ((): CtaView | null => {
     if (!session || !step) return null
-    const { today, draft, flow } = session
+    const { today } = session
     const confirm = LABELS.common.confirm
     const next = LABELS.common.next
     if (step.kind === 'finish') {
       if (finish.status === 'failed')
-        return { label: LABELS.common.retry, enabled: true, run: () => {
-          // 응답을 못 받은 저장은 같은 것을 다시, 거절된 저장은 지금 초안을 새로 보낸다(누를 때만).
-          if (saverRef.current?.state().failure?.kind === 'rejected') persist(session, draft)
-          else saverRef.current?.retry()
-          setFinish({ status: 'idle' })
-        } }
+        return {
+          label: LABELS.common.retry,
+          enabled: true,
+          run: () => {
+            saverRef.current?.retry()
+            setFinish({ status: 'idle' })
+          },
+        }
       return { label: LABELS.finish.startFirst, enabled: finish.status === 'done' && !starting, run: () => {}, secondary: null }
     }
     if (band) {
       return {
         label: next,
-        enabled: true,
+        enabled: !saving,
         run: () => {
-          if (step.kind === 'why' || step.kind === 'done') {
+          const active = sessionRef.current
+          if (!active) return
+          const chosen = selectionRef.current
+          const focusItem = item
+          if ((step.kind === 'why' || step.kind === 'done') && focusItem) {
+            const { text, source } = answerOf(chosen)
             const field = step.kind === 'why' ? 'impact' : 'doneCondition'
-            const source = selection.typed.trim() ? 'TYPED' : (selection.choice?.source ?? 'TYPED')
-            const items = draft.items.map((entry) =>
-              entry.key === step.key ? { ...entry, [field]: answerText, [`${field}Source`]: source } : entry,
-            )
-            const nextDraft = { ...draft, items }
-            persist(session, nextDraft)
-            goNext(session, nextDraft)
+            savePoint({ kind: 'answer', key: step.key, field, text, source }, { focus: focusAfter(active.flow, focusItem) })
             return
           }
-          if (step.kind === 'time' || step.kind === 'when') {
-            const patch =
-              step.kind === 'time' ? { plannedMinutes: selection.bandMinutes ?? selection.minutes } : { plannedStart: selection.when }
-            const items = draft.items.map((entry) => (entry.key === step.key ? { ...entry, ...patch } : entry))
-            // 칸이 바뀌면 뒤 항목 가운데 겹치는 것의 시각을 비운다(그 항목의 "언제"를 다시 묻는다).
-            const nextDraft = clearOverlapsAfter({ ...draft, items }, step.key)
-            persist(session, nextDraft)
-            goNext(session, nextDraft, askClearedWhens(flow, draft, nextDraft))
+          if (step.kind === 'time' && focusItem) {
+            const minutes = chosen.bandMinutes ?? chosen.minutes
+            if (minutes === null) return
+            savePoint({ kind: 'minutes', key: step.key, minutes }, { focus: focusAfter(active.flow, focusItem) })
             return
           }
-          if (step.kind === 'budget' && band.deferred) {
-            persist(session, band.deferred.draft)
-            goNext(session, band.deferred.draft, band.deferred.flow)
+          if (step.kind === 'when' && focusItem) {
+            if (chosen.when === null) return
+            savePoint({ kind: 'start', key: step.key, start: chosen.when }, { focus: focusAfter(active.flow, focusItem) })
             return
           }
-          goNext(session)
+          if (step.kind === 'budget') {
+            continueBudget(active)
+            return
+          }
+          goNext(active)
         },
       }
     }
@@ -757,16 +1045,15 @@ export const useDayOpeningFlow = (dayKey: string) => {
               saveOutcome(Number(itemId), { outcome, via: 'NEXT_MORNING' }).catch((error: unknown) => {
                 addToast(getRequestFailureMessage(error, LABELS.completionSheet.failed), 'error')
                 // 보내지 못한 결과는 확인한 것으로 남기지 않는다. 돌아와 같은 결과로 확인하면 다시 보낸다.
-                setSession((previous) => {
-                  if (!previous || previous.yesterdayAnswers[Number(itemId)] !== outcome) return previous
-                  const rest = { ...previous.yesterdayAnswers }
-                  delete rest[Number(itemId)]
-                  return { ...previous, yesterdayAnswers: rest }
-                })
+                const previous = sessionRef.current
+                if (!previous || previous.yesterdayAnswers[Number(itemId)] !== outcome) return
+                const rest = { ...previous.yesterdayAnswers }
+                delete rest[Number(itemId)]
+                commit({ ...previous, yesterdayAnswers: rest })
               })
             }
-            setSession({ ...session, yesterdayAnswers: { ...selection.yesterday } })
-            setBand({ tone: 'good', title: LABELS.yesterday.bandTitle, body: LABELS.yesterday.bandBody })
+            commit({ ...session, yesterdayAnswers: { ...selection.yesterday } })
+            showBand({ tone: 'good', title: LABELS.yesterday.bandTitle, body: LABELS.yesterday.bandBody })
           },
         }
       }
@@ -777,22 +1064,26 @@ export const useDayOpeningFlow = (dayKey: string) => {
           run: () => {
             if (selection.warmup === null || !today.warmup) return
             const result = gradeWarmup(today.warmup, selection.warmup)
-            setSelection((previous) => ({ ...previous, warmupResult: result }))
-            setBand({ tone: result.tone, title: result.title, body: result.body })
+            select({ ...selectionRef.current, warmupResult: result })
+            showBand({ tone: result.tone, title: result.title, body: result.body })
           },
         }
       case 'pick':
         return {
           label: pickCta(selection.pick.length),
-          enabled: selection.pick.length > 0 && pickedCount(draft, selection.pick) <= MAX_ITEMS,
+          enabled: selection.pick.length > 0 && !saving,
           run: () => {
-            const picked = applyPick(draft, selection.pick, session.catalog)
-            persist(session, picked)
-            const nextFlow = afterPick(flow, picked, session.ctx)
-            // 동의는 답했을 때만 끈다. 동의 단계에서 고르기로 돌아와 다시 골라도 동의를 다시 묻는다.
-            const nextSession: Session = { ...session, draft: picked, flow: nextFlow }
-            enter(nextSession)
-            if (current(nextFlow).kind !== 'consent') askSuggestions(nextSession)
+            const picked = selectionRef.current.pick
+            if (picked.length === 0) return
+            savePoint(
+              null,
+              { picking: picked.map(refOf) },
+              (saved, plan) => ({ ...saved, flow: afterPick(saved.flow, plan, saved.ctx) }),
+              // 동의는 답했을 때만 끈다. 동의 단계에서 고르기로 돌아와 다시 골라도 동의를 다시 묻는다.
+              (entered) => {
+                if (current(entered.flow).kind !== 'consent') askSuggestions(entered)
+              },
+            )
           },
         }
       case 'consent': {
@@ -814,8 +1105,8 @@ export const useDayOpeningFlow = (dayKey: string) => {
                 declinedValue(account, today.suggestions.consent.currentVersion),
               )
               askSuggestions(answered)
-              setSession(answered)
-              setBand({ tone: 'good', title: LABELS.consent.declinedTitle, body: LABELS.consent.declinedBody })
+              commit(answered)
+              showBand({ tone: 'good', title: LABELS.consent.declinedTitle, body: LABELS.consent.declinedBody })
             },
           },
           run: () => {
@@ -832,83 +1123,96 @@ export const useDayOpeningFlow = (dayKey: string) => {
         }
       }
       case 'why':
-      case 'done':
+      case 'done': {
+        const { text, source } = answerOf(selection)
         return {
           label: confirm,
-          enabled: answerText.length > 0,
+          enabled: text.length > 0 && !saving,
           run: () => {
-            if (!answerText) return
-            setBand({
-              tone: 'good',
-              title: step.kind === 'why' ? LABELS.why.bandTitle : LABELS.done.bandTitle,
-              body: answerText,
-            })
+            if (!text) return
+            showBand({ tone: 'good', title: step.kind === 'why' ? LABELS.why.bandTitle : LABELS.done.bandTitle, body: text })
+            // 확인한 답으로 판을 계산한다(입력 중인 글은 부르지 않는다).
+            const field = step.kind === 'why' ? 'impact' : 'doneCondition'
+            evaluateEdit(session, { kind: 'answer', key: step.key, field, text, source }, { focus: focusNow(step, item) })
           },
         }
+      }
       case 'time':
         return {
           label: confirm,
-          enabled: selection.minutes !== null,
+          enabled: selection.minutes !== null && entryReady && !saving,
           run: () => {
-            const minutes = selection.minutes
-            if (minutes === null || !item) return
-            const offer = calibrationOffer(minutes, item.calibrationFactor)
-            setSelection((previous) => ({ ...previous, bandMinutes: offer ? offer.adjusted : minutes }))
-            setBand({
-              tone: 'good',
-              title: timeBand(minutes),
-              body: offer ? calibrationLine(offer.factor) : undefined,
-              chips: offer ? { values: [offer.adjusted, minutes], labels: [] } : undefined,
+            if (selectionRef.current.minutes === null) return
+            // 판단 7: 보내는 계산을 기다린 뒤 그 응답의 보정으로 띠를 만든다. 계산이 실패했으면 보정 칩 없이.
+            afterEvaluate((active) => {
+              // 기다리는 사이 다른 칩을 눌렀을 수 있다. 띠와 저장은 지금 눌려 있는 칩을 따른다.
+              const minutes = selectionRef.current.minutes
+              if (minutes === null) return
+              const focus = active.view.focus
+              const calibration =
+                !evaluateFailedRef.current && focus && focus.key === step.key && focus.step === 'TIME' ? focus.calibration : null
+              const offer = calibration?.offer ? calibration : null
+              select({ ...selectionRef.current, bandMinutes: offer ? offer.suggestedMinutes : minutes })
+              showBand({
+                tone: 'good',
+                title: timeBand(minutes),
+                body: offer ? calibrationLine(offer.factor) : undefined,
+                chips: offer
+                  ? {
+                      values: [offer.suggestedMinutes, minutes],
+                      labels: calibrationChips(offer.suggestedMinutes, minutes, offer.factor),
+                    }
+                  : undefined,
+              })
             })
           },
         }
       case 'when':
         return {
           label: confirm,
-          enabled: selection.when !== null,
+          enabled: selection.when !== null && entryReady && !saving,
           run: () => {
-            const start = selection.when
+            const start = selectionRef.current.when
             if (start === null) return
             const label = whenView?.options.find((option) => option.value === start)?.label ?? formatWhen(start)
-            setBand({ tone: 'good', title: whenBand(label) })
+            showBand({ tone: 'good', title: whenBand(label) })
           },
         }
       case 'budget': {
-        // 켠 줄이 지금 미룬 일과 같으면 바뀐 것이 없다. 넘치면 그대로 해 보기, 시간 안이면 계속.
-        if (!deferChanged(draft, selection.defer)) {
-          if (budgetOf(draft, remainingMinutes).fits) return { label: next, enabled: true, run: () => goNext(session) }
-          return {
-            label: LABELS.budget.keep,
-            enabled: true,
-            run: () => setBand({ tone: 'good', title: LABELS.budget.keepTitle, body: LABELS.budget.keepBody }),
-          }
-        }
+        // 단추 모양은 서버 막대: 바뀐 것이 없으면 시간 안이면 계속, 넘치면 그대로 해 보기. 바뀌었으면 미루기 띠.
+        const { budget } = session.view
         const on = selection.defer.length
+        const label = budget.deferChanged ? (on > 0 ? deferCta(on) : confirm) : budget.fits ? next : LABELS.budget.keep
         return {
-          label: on > 0 ? deferCta(on) : confirm,
-          enabled: true,
-          run: () => {
-            // 띠에 들고 있다가 계속에서 넣는다. 그동안 줄·막대·판은 켠 줄을 뺀 값으로 보인다.
-            const result = applyDeferrals(flow, draft, selection.defer)
-            const after = budgetOf(result.draft, remainingMinutes)
-            setBand({
-              tone: 'good',
-              title: on > 0 ? LABELS.budget.deferTitle : LABELS.budget.undeferTitle,
-              body: after.fits ? deferBand(after.total) : deferOverBand(after.total, after.over),
-              deferred: { flow: result.flow, draft: result.draft },
-            })
-          },
+          label,
+          enabled: !saving,
+          run: () =>
+            afterEvaluate((active) => {
+              const latest = active.view.budget
+              if (!latest.deferChanged) {
+                if (latest.fits) continueBudget(active)
+                else showBand({ tone: 'good', title: LABELS.budget.keepTitle, body: LABELS.budget.keepBody })
+                return
+              }
+              const count = selectionRef.current.defer.length
+              showBand({
+                tone: 'good',
+                title: count > 0 ? LABELS.budget.deferTitle : LABELS.budget.undeferTitle,
+                body: latest.fits
+                  ? deferBand(latest.selectedMinutes)
+                  : deferOverBand(latest.selectedMinutes, latest.overMinutes),
+              })
+            }),
         }
       }
       case 'first':
         return {
           label: confirm,
-          enabled: selection.first !== null,
+          enabled: selection.first !== null && !saving,
           run: () => {
-            if (selection.first === null) return
-            const nextDraft = { ...draft, firstKey: selection.first }
-            persist(session, nextDraft)
-            goNext(session, nextDraft)
+            const key = selectionRef.current.first
+            if (key === null) return
+            savePoint({ kind: 'first', key }, {})
           },
         }
       default:
@@ -916,126 +1220,196 @@ export const useDayOpeningFlow = (dayKey: string) => {
     }
   })()
 
-  /** 오늘 가능한가: 켠 줄을 미룬 것으로 보고 센다. 띠가 떠 있는 동안은 줄을 그대로 둔다. 서버 문구가 있으면 줄을 보인다. */
-  const budgetView = ((): BudgetView | null => {
+  /** 저장 전 변경: 선택을 바로 바꾸고 저장된 계획에 그 한 칸을 넣어 계산한다. 서버 값으로 판·막대가 바뀐다. */
+  const choose = {
+    pick: (key: string) => {
+      const active = sessionRef.current
+      if (!active || current(active.flow).kind !== 'pick' || savingRef.current) return
+      const before = selectionRef.current.pick
+      const pick = before.includes(key) ? before.filter((entry) => entry !== key) : [...before, key]
+      select({ ...selectionRef.current, pick })
+      if (pick.length === 0) {
+        // 판단 8: 고른 것이 없으면 계산하지 않는다(남는 것이 미룬 항목뿐이면 서버가 거절한다).
+        evaluator.reset()
+        commit({ ...active, view: active.saved })
+        return
+      }
+      evaluateEdit(active, null, { picking: pick.map(refOf) })
+    },
+    addSearched: (found: PickEntryView) => {
+      const active = sessionRef.current
+      if (!active || current(active.flow).kind !== 'pick' || savingRef.current || !ITEM_KEY.test(found.key)) return
+      const catalog = active.catalog.some((known) => known.key === found.key) ? active.catalog : [...active.catalog, found]
+      const withEntry = { ...active, catalog }
+      commit(withEntry)
+      const before = selectionRef.current.pick
+      if (before.includes(found.key)) return
+      const pick = [...before, found.key]
+      select({ ...selectionRef.current, pick })
+      evaluateEdit(withEntry, null, { picking: pick.map(refOf) })
+    },
+    minutes: (minutes: number) => {
+      const active = sessionRef.current
+      const now = active ? current(active.flow) : null
+      if (!active || now?.kind !== 'time' || active.entryState !== 'ready' || bandRef.current || savingRef.current) return
+      select({ ...selectionRef.current, minutes, bandMinutes: null })
+      evaluateEdit(active, { kind: 'minutes', key: now.key, minutes }, { focus: focusNow(now, itemOf(active.saved, now.key)) })
+    },
+    bandMinutes: (minutes: number) => {
+      const active = sessionRef.current
+      const now = active ? current(active.flow) : null
+      if (!active || now?.kind !== 'time' || !bandRef.current || savingRef.current) return
+      select({ ...selectionRef.current, bandMinutes: minutes })
+      evaluateEdit(active, { kind: 'minutes', key: now.key, minutes }, { focus: focusNow(now, itemOf(active.saved, now.key)) })
+    },
+    when: (start: string) => {
+      const active = sessionRef.current
+      const now = active ? current(active.flow) : null
+      if (!active || now?.kind !== 'when' || active.entryState !== 'ready' || bandRef.current || savingRef.current) return
+      select({ ...selectionRef.current, when: start })
+      evaluateEdit(active, { kind: 'start', key: now.key, start }, { focus: focusNow(now, itemOf(active.saved, now.key)) })
+    },
+    defer: (key: string) => {
+      const active = sessionRef.current
+      if (!active || current(active.flow).kind !== 'budget' || bandRef.current || savingRef.current) return
+      const before = selectionRef.current.defer
+      let defer: string[]
+      if (before.includes(key)) defer = before.filter((entry) => entry !== key)
+      else {
+        // 판단 22: 서버가 미룰 수 없다고 한 줄은 켜지 않는다.
+        const row = itemOf(active.view, key)
+        if (!row || !row.deferrable) return
+        defer = [...before, key]
+      }
+      select({ ...selectionRef.current, defer })
+      evaluateEdit(active, { kind: 'defer', keys: defer })
+    },
+    first: (key: string) => {
+      const active = sessionRef.current
+      if (!active || current(active.flow).kind !== 'first' || savingRef.current) return
+      select({ ...selectionRef.current, first: key })
+      evaluateEdit(active, { kind: 'first', key })
+    },
+    choice: (option: Option) => select({ ...selectionRef.current, choice: option, typed: '' }),
+    typed: (text: string) => {
+      const before = selectionRef.current
+      select({ ...before, typed: text, choice: text ? null : before.choice })
+    },
+    yesterday: (itemId: number, outcome: Exclude<Outcome, 'NONE'>) => {
+      const before = selectionRef.current
+      select({ ...before, yesterday: { ...before.yesterday, [itemId]: outcome } })
+    },
+    warmup: (index: number) => select({ ...selectionRef.current, warmup: index }),
+  }
+
+  /** 들어설 때의 보기·칩 계산이 실패했으면 다시 부른다. */
+  const retryEntry = () => {
+    const active = sessionRef.current
+    if (!active || active.entryState !== 'failed') return
+    const loading: Session = { ...active, entryState: 'loading' }
+    commit(loading)
+    requestEntry(loading)
+  }
+
+  /** 오늘 가능한가: 서버 막대와 줄. 띠가 떠 있거나 서버 문구가 있으면 줄을 보인다. */
+  const budgetView = ((): BudgetStepView | null => {
     if (!session || step?.kind !== 'budget') return null
-    const { draft } = session
+    const { view } = session
     const noted = Object.keys(notes).length > 0
     return {
-      budget: budgetWith(draft, selection.defer, remainingMinutes),
-      rows: budgetRows(draft, selection.defer),
-      list: band !== null || noted || showBudgetList(draft, remainingMinutes),
-      changed: deferChanged(draft, selection.defer),
+      budget: view.budget,
+      rows: budgetRowsOf(view, selection.defer),
+      list: view.budget.showList || band !== null || noted,
+      changed: view.budget.deferChanged,
       notes,
     }
   })()
 
-  const toggleDeferRow = (key: string) => {
-    const active = sessionRef.current
-    if (!active) return
-    setSelection((previous) => ({ ...previous, defer: toggleDefer(active.draft, previous.defer, key) }))
-  }
-
-  /** 줄이기: 켜 둔 미루기를 저장하고 그 일의 어디까지로 간다(띠 없이). */
+  /** 줄이기: 켜 둔 미루기와 함께 `shrink`를 저장하고 서버의 다시 묻기로 간다(띠 없이). */
   const shrink = (key: string) => {
-    if (!session || step?.kind !== 'budget' || band !== null || selection.defer.includes(key)) return
-    const result = applyShrink(session.flow, session.draft, selection.defer, key)
-    persist(session, result.draft)
-    enter({ ...session, ...result })
+    const active = sessionRef.current
+    if (!active || current(active.flow).kind !== 'budget' || bandRef.current || savingRef.current) return
+    const defer = selectionRef.current.defer
+    if (defer.includes(key) || !itemOf(active.view, key)?.asks.includes('TIME')) return
+    savePoint({ kind: 'defer', keys: defer }, { shrink: refOf(key) })
   }
 
   /** "언제"에 들어갈 칸이 없을 때: 얼마나를 줄이기(그 항목의 얼마나로). 저장하지 않는다. */
   const whenShrink = () => {
-    if (!session || step?.kind !== 'when' || band !== null) return
-    for (let index = session.flow.at - 1; index >= 0; index -= 1) {
-      const candidate = session.flow.steps[index]
-      if (candidate.kind === 'time' && candidate.key === step.key) {
-        enter({ ...session, flow: goTo(session.flow, index) })
+    const active = sessionRef.current
+    const now = active ? current(active.flow) : null
+    if (!active || now?.kind !== 'when' || bandRef.current || savingRef.current) return
+    for (let index = active.flow.at - 1; index >= 0; index -= 1) {
+      const candidate = active.flow.steps[index]
+      if (candidate.kind === 'time' && candidate.key === now.key) {
+        enter({ ...active, flow: goTo(active.flow, index) })
         return
       }
     }
   }
 
-  /** "언제"에 들어갈 칸이 없을 때: 내일로 미루기(저장하고 다음 단계로). 남은 항목이 하나면 없다. */
+  /** "언제"에 들어갈 칸이 없을 때: 내일로 미루기(저장하고 다음 단계로). 서버가 미룰 수 없다고 하면 없다. */
   const whenDefer =
-    session && step?.kind === 'when' && band === null && whenView?.canDefer
+    session && step?.kind === 'when' && band === null && !saving && whenView?.canDefer
       ? () => {
-          const result = applyDeferrals(session.flow, session.draft, [...deferredKeys(session.draft), step.key])
-          persist(session, result.draft)
-          goNext(session, result.draft, result.flow)
+          const active = sessionRef.current
+          const now = active ? current(active.flow) : null
+          if (!active || now?.kind !== 'when') return
+          savePoint(
+            { kind: 'defer', keys: [...deferredKeysOf(active.saved), now.key] },
+            { focus: focusAfter(active.flow, itemOf(active.saved, now.key)) },
+          )
         }
       : null
 
   /** 앞 단계가 있는지. 저장 중이라 지금 돌아갈 수 없어도 참이다(뒤로 키는 그때 흐름을 떠나지 않는다). */
-  const hasPreviousStep = session !== null && previousIndex(session.flow, session.draft) !== null
+  const hasPreviousStep = session !== null && previousIndex(session.flow, session.saved) !== null
   /** 저장하지 않고 한 단계 돌아간다. 띠·거절 문구·선택을 비우고 그 단계의 저장된 답을 고른 채 들어간다. */
-  const canGoBack = hasPreviousStep && finish.status !== 'finishing' && !busy
+  const canGoBack = hasPreviousStep && finish.status !== 'finishing' && !busy && !saving
   const goBack = () => {
-    if (!session || !canGoBack) return
+    const active = sessionRef.current
+    if (!active || !canGoBack) return
     setRejection(null)
-    enter({ ...session, flow: flowGoBack(session.flow, session.draft) })
+    setNotes({})
+    enter({ ...active, flow: stepBack(active.flow, active.saved) })
   }
 
-  // 판은 흐름의 지금 답에서 계산한다. 값이 바뀔 때만 새 판(화면은 판이 바뀐 것을 보고 새로 들어간 칸을 밝힌다).
-  const confirmed = band !== null
-  // 확인하기 전에는 판에 글을 보이지 않으니, 직접 쓰기의 글자마다 판을 새로 만들지 않는다.
-  const panelText = confirmed ? answerText : ''
-  const panelMinutes = selection.bandMinutes ?? selection.minutes
+  // 판은 서버 판 그대로다. 지금 묻는 줄(판단 19)만 밝히고, 마친 화면에서는 꽂는다.
   const pinned = step?.kind === 'finish' && finish.status === 'done'
-  const panel = useMemo(
-    (): PlanPanelView =>
-      planPanelView({
-        zone: session?.today.zoneId ?? 'Asia/Seoul',
-        draft: session?.draft ?? EMPTY_DRAFT,
-        step,
-        pending: pendingAnswer(step, { confirmed, text: panelText, minutes: panelMinutes }),
-        picking:
-          session && step?.kind === 'pick'
-            ? selection.pick.flatMap((key) => session.catalog.filter((entry) => entry.key === key))
-            : null,
-        deferPreview: step?.kind === 'budget' ? selection.defer : null,
-        remainingMinutes,
-        pinned,
-      }),
-    [session, step, confirmed, panelText, panelMinutes, selection.pick, selection.defer, remainingMinutes, pinned],
-  )
+  const askingKey = step && (step.kind === 'why' || step.kind === 'done' || step.kind === 'time' || step.kind === 'when') ? step.key : null
+  const view = session?.view ?? EMPTY_PLAN
+  const panel = useMemo((): PlanPanelView => panelFrom(view, { askingKey, pinned }), [view, askingKey, pinned])
 
   return {
     load,
     reload,
     session,
-    setSession: (next: Session) => {
-      rememberSearched(next)
-      setSession(next)
-    },
     step,
     item,
     selection,
-    setSelection,
     band,
-    setBand,
     rejection,
     saveFailed,
-    retrySave: () => saverRef.current?.retry(),
-    saver: saverRef,
+    retrySave,
+    saving,
     progress: session ? progressOf(session.flow) : 0,
     count: session ? stepCountOf(session.flow) : { n: 0, m: 0 },
     panel,
     optionsView,
-    timeChips: item ? timeChips(item.plannedMinutes ?? item.defaultMinutes) : [],
+    chips,
     whenView,
+    entryState: session?.entryState ?? 'ready',
+    retryEntry,
+    choose,
     whenShrink,
     whenDefer,
-    remainingMinutes,
     budgetView,
-    toggleDeferRow,
     shrink,
     canGoBack,
     hasPreviousStep,
     goBack,
     cta,
     begin,
-    enter,
     finish,
     reopen,
     startFirst,

@@ -1,149 +1,162 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+import ts from 'typescript'
+import { errorMessage } from './support/errors.mjs'
+import { hookRunner, settle } from './support/hooks.mjs'
 import { loadModules } from './support/mocks.mjs'
 
 const load = loadModules()
 const today = load('src/features/day-opening/model/today.ts')
-const ZONE = 'Asia/Seoul'
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
-const row = (id, taskId, position, extra = {}) => ({
-  id,
-  taskId,
-  position,
-  taskTitle: '할 일 ' + taskId,
-  taskState: 'ACTIVE',
-  impact: null,
-  impactSource: null,
-  doneCondition: '조건 ' + taskId,
-  doneConditionSource: 'TYPED',
-  plannedMinutes: 30,
-  deferred: false,
-  outcome: 'NONE',
-  outcomeVia: null,
-  actualMinutes: null,
+const cardRow = (itemId, extra = {}) => ({
+  itemId,
+  taskId: itemId,
   scheduleId: null,
-  plannedStart: null,
+  time: null,
+  title: '할 일 ' + itemId,
+  doneCondition: '조건 ' + itemId,
+  plannedMinutes: 30,
+  available: true,
+  outcome: 'NONE',
+  taskState: 'ACTIVE',
   ...extra,
 })
-const opening = (items, extra = {}) => ({
-  id: 1,
-  date: '2026-11-28',
-  startedAt: '2026-11-28T00:10:00Z',
-  finishedAt: '2026-11-28T00:20:00Z',
-  firstTaskId: null,
-  version: 3,
-  items,
-  ...extra,
-})
-const day = (openingValue, extra = {}) => ({
-  date: '2026-11-28',
-  opening: openingValue,
-  candidates: [{ taskId: 1 }, { taskId: 2 }],
-  streak: { current: 12, todayDone: false },
-  ...extra,
-})
+const served = (state, rows = []) => ({ streak: { current: 12, todayDone: false }, card: { state, rows } })
 
-test('카드는 처음·중간·마친 뒤 셋', () => {
-  assert.deepEqual(plain(today.cardState(day(null), ZONE)), { kind: 'start', streak: 12 })
-  assert.deepEqual(plain(today.cardState(day(opening([row(1, 1, 0)], { finishedAt: null })), ZONE)), { kind: 'resume', streak: 12 })
-  const done = plain(today.cardState(day(opening([row(2, 5, 1), row(1, 4, 0), row(3, 6, 2, { deferred: true })])), ZONE))
+test('카드는_서버_state대로_처음_중간_마친_뒤', () => {
+  assert.deepEqual(plain(today.cardFrom(served('START'))), { kind: 'start', streak: 12, rows: [] })
+  assert.deepEqual(plain(today.cardFrom(served('RESUME'))), { kind: 'resume', streak: 12, rows: [] })
+  const done = plain(today.cardFrom(served('DONE', [cardRow(1, { taskId: 4, time: '09:00' })])))
   assert.equal(done.kind, 'commitments')
-  assert.deepEqual(done.rows.map((r) => r.taskId), [4, 5])
-  assert.deepEqual(done.rows[0], {
-    itemId: 1,
-    taskId: 4,
-    scheduleId: null,
-    time: null,
-    title: '할 일 4',
-    doneCondition: '조건 4',
-    plannedMinutes: 30,
-    action: 'share',
-    outcome: null,
-    taskState: 'ACTIVE',
-  })
-})
-
-test('오늘 몫 단추는 빈 결과의 살아 있는 할 일에만', () => {
-  const rows = plain(
-    today.cardState(
-      day(
-        opening([
-          row(1, 1, 0),
-          row(2, 2, 1, { outcome: 'MET', outcomeVia: 'COMPLETION' }),
-          row(3, 3, 2, { taskState: 'TRASHED' }),
-          row(4, 4, 3, { taskState: 'NOT_ASSIGNED', outcome: 'PARTLY' }),
-        ]),
-      ),
-      ZONE,
-    ).rows,
-  )
-  assert.deepEqual(rows.map((r) => [r.action, r.outcome]), [
-    ['share', null],
-    ['outcome', 'MET'],
-    ['unavailable', null],
-    ['unavailable', 'PARTLY'],
+  assert.equal(done.streak, 12)
+  assert.deepEqual(done.rows, [
+    {
+      itemId: 1,
+      taskId: 4,
+      scheduleId: null,
+      time: '09:00',
+      title: '할 일 1',
+      doneCondition: '조건 1',
+      plannedMinutes: 30,
+      action: 'share',
+      outcome: null,
+      taskState: 'ACTIVE',
+    },
   ])
 })
 
-test('자동 열기는 하루에 한 번, 시작 전, 후보가 있을 때만', () => {
-  const input = (extra = {}) => ({ enabled: true, nativeShell: false, today: day(null), openedOn: null, account: 'a', ...extra })
-  assert.equal(today.shouldAutoOpen(input()), true)
-  assert.equal(today.shouldAutoOpen(input({ openedOn: today.openedOnValue('a', '2026-11-28') })), false)
-  assert.equal(today.shouldAutoOpen(input({ openedOn: today.openedOnValue('a', '2026-11-27') })), true)
-  assert.equal(today.shouldAutoOpen(input({ openedOn: today.openedOnValue('b', '2026-11-28') })), true)
-  assert.equal(today.shouldAutoOpen(input({ enabled: false })), false)
-  assert.equal(today.shouldAutoOpen(input({ nativeShell: true })), false)
-  assert.equal(today.shouldAutoOpen(input({ today: day(opening([row(1, 1, 0)], { finishedAt: null })) })), false)
-  assert.equal(today.shouldAutoOpen(input({ today: day(opening([row(1, 1, 0)])) })), false)
-  assert.equal(today.shouldAutoOpen(input({ today: day(null, { candidates: [] }) })), false)
+test('마친_날의_줄은_서버_차례이고_가능하지_않은_줄은_unavailable', () => {
+  const rows = [
+    cardRow(1, { time: '11:00', available: false, taskState: 'TRASHED' }),
+    cardRow(2, { time: '13:00', outcome: 'MET' }),
+    cardRow(3, { time: null, outcome: 'NONE' }),
+  ]
+  const done = plain(today.cardFrom(served('DONE', rows)))
+  assert.deepEqual(done.rows.map((r) => r.action), ['unavailable', 'outcome', 'share'])
+  assert.deepEqual(done.rows.map((r) => r.itemId), [1, 2, 3], '서버 차례 그대로(다시 정렬하지 않는다)')
+  assert.deepEqual(done.rows.map((r) => r.outcome), [null, 'MET', null])
+})
+
+test('자동_열기는_서버_eligible과_이_기기의_설정·셸·오늘_연_기록을_본다', () => {
+  const input = (extra = {}) => ({ eligible: true, enabled: true, nativeShell: false, openedOn: null, account: 'a', date: '2026-11-28', ...extra })
+  assert.equal(today.autoOpenNow(input({ eligible: false })), false)
+  assert.equal(today.autoOpenNow(input()), true)
+  assert.equal(today.autoOpenNow(input({ openedOn: today.openedOnValue('a', '2026-11-28') })), false)
+  assert.equal(today.autoOpenNow(input({ openedOn: today.openedOnValue('a', '2026-11-27') })), true)
+  assert.equal(today.autoOpenNow(input({ openedOn: today.openedOnValue('b', '2026-11-28') })), true)
+  assert.equal(today.autoOpenNow(input({ enabled: false })), false)
+  assert.equal(today.autoOpenNow(input({ nativeShell: true })), false)
   assert.equal(today.openedOnValue('a', '2026-11-28'), 'a|2026-11-28')
 })
 
-test('완료 확인은 오늘 기록의 빈 결과에만', () => {
-  const items = [row(70, 7, 0), row(80, 8, 1, { outcome: 'MET' }), row(90, 9, 2, { deferred: true })]
-  const finished = day(opening(items))
-  assert.deepEqual(plain(today.completionTarget(finished, { taskId: 7, scheduleId: null })), { itemId: 70, title: '할 일 7', doneCondition: '조건 7' })
-  for (const taskId of [8, 9, 10]) assert.equal(today.completionTarget(finished, { taskId, scheduleId: null }), null)
-  assert.equal(today.completionTarget(day(null), { taskId: 7, scheduleId: null }), null)
-  assert.equal(today.completionTarget(undefined, { taskId: 7, scheduleId: null }), null)
-  assert.equal(today.completionTarget(day(opening(items, { finishedAt: null })), { taskId: 7, scheduleId: null })?.itemId, 70)
+test('완료_확인은_outcomeTargets에서_일정_id_먼저_찾는다', () => {
+  const target = (itemId, taskId, scheduleId, extra = {}) => ({ itemId, taskId, scheduleId, title: '일 ' + itemId, doneCondition: null, ...extra })
+  const served = { outcomeTargets: [target(70, 7, 700, { doneCondition: '조건' }), target(71, 7, 701), target(80, null, 800)] }
+  assert.deepEqual(plain(today.outcomeTargetFor(served, { taskId: 7, scheduleId: 701 })), { itemId: 71, title: '일 71', doneCondition: null })
+  assert.equal(today.outcomeTargetFor(served, { taskId: 7, scheduleId: 700 }).itemId, 70)
+  assert.equal(today.outcomeTargetFor(served, { taskId: 7, scheduleId: 999 }).itemId, 70, '일정 항목이 없으면 할 일 id로')
+  assert.equal(today.outcomeTargetFor(served, { taskId: 7, scheduleId: null }).itemId, 70)
+  assert.equal(today.outcomeTargetFor(served, { taskId: null, scheduleId: 800 }).itemId, 80, '할 일 없는 일정')
+  assert.equal(today.outcomeTargetFor(served, { taskId: null, scheduleId: 999 }), null)
+  assert.equal(today.outcomeTargetFor(served, { taskId: 99, scheduleId: null }), null)
+  assert.equal(today.outcomeTargetFor({ outcomeTargets: [] }, { taskId: 7, scheduleId: null }), null)
+  assert.equal(today.outcomeTargetFor(undefined, { taskId: 7, scheduleId: null }), null)
 })
 
-test('일정을_완료하면_그_일정의_항목을_묻는다', () => {
-  // 일정 항목이 할 일도 달고 있어도 일정 id가 먼저다. 같은 할 일의 다른 일정은 찾지 않는다.
-  const items = [
-    row(70, 7, 0, { scheduleId: 700, plannedStart: '2026-11-28T10:00:00' }),
-    row(71, 7, 1, { scheduleId: 701, plannedStart: '2026-11-28T15:00:00', taskTitle: '같은 할 일 오후' }),
-  ]
-  const finished = day(opening(items))
-  assert.equal(today.completionTarget(finished, { taskId: 7, scheduleId: 701 })?.itemId, 71)
-  assert.equal(today.completionTarget(finished, { taskId: 7, scheduleId: 700 })?.itemId, 70)
-  assert.equal(today.completionTarget(finished, { taskId: 7, scheduleId: 999 })?.itemId, 70, '일정 항목이 없으면 할 일 id로')
-  assert.equal(today.completionTarget(finished, { taskId: null, scheduleId: 999 }), null)
-})
-
-test('할_일_없는_회의를_완료해도_묻는다', () => {
-  const meeting = row(80, null, 0, { scheduleId: 800, taskTitle: '주간 회의', taskState: null, doneCondition: null, plannedStart: '2026-11-28T10:00:00' })
-  const finished = day(opening([meeting, row(81, 8, 1, { outcome: 'MET', scheduleId: 810 })]))
-  assert.deepEqual(plain(today.completionTarget(finished, { taskId: null, scheduleId: 800 })), { itemId: 80, title: '주간 회의', doneCondition: null })
-  assert.equal(today.completionTarget(finished, { taskId: null, scheduleId: 810 }), null, '결과가 있으면 묻지 않는다')
-})
-
-test('오늘_카드는_시각_순서로_보인다', () => {
-  const items = [
-    row(1, 4, 0, { scheduleId: 40, plannedStart: '2026-11-28T15:00:00' }),
-    row(2, null, 1, { scheduleId: 50, taskTitle: '회의', taskState: null, plannedStart: '2026-11-28T09:30:00' }),
-    row(3, 6, 2, { scheduleId: 60, plannedStart: '2026-11-28T00:00:00Z', taskTitle: '오전 일' }),
-    row(4, 7, 3, { plannedStart: null }),
-    row(5, 9, 4, { deferred: true, plannedStart: '2026-11-28T08:00:00' }),
-  ]
-  const state = plain(today.cardState(day(opening(items)), ZONE))
-  assert.deepEqual(state.rows.map((r) => r.time), ['09:00', '09:30', '15:00', null])
-  assert.equal(state.rows[1].taskId, null)
-  assert.equal(state.rows[1].scheduleId, 50)
-  assert.equal(state.rows[1].action, 'share', '할 일 없는 회의도 오늘 몫을 확인한다')
-  assert.deepEqual(state.rows.map((r) => r.itemId), [3, 2, 1, 4], '시각 순(00:00Z = 09:00 서울), 시각 없는 것은 뒤로')
+test('결과를_남기면_오늘을_다시_읽는다', async () => {
+  const source = readFileSync(new URL('../src/features/day-opening/components/CompletionCheckHost.tsx', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    fileName: 'CompletionCheckHost.tsx',
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  })
+  const runner = hookRunner()
+  const saved = []
+  const refreshed = []
+  const remembered = []
+  const toasts = []
+  const store = loadModules()('src/features/day-opening/completionCheckStore.ts')
+  const servedToday = { outcomeTargets: [{ itemId: 70, taskId: 7, scheduleId: null, title: '할 일 7', doneCondition: '조건 7' }] }
+  const element = (type, props) => ({ type, props })
+  const dependencies = {
+    react: { ...runner.react, useId: () => 'id' },
+    'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'fragment' },
+    'react-dom': { createPortal: (children) => children },
+    '@contexts/ToastContext': { useToast: () => ({ addToast: (message, tone) => toasts.push([message, tone]) }) },
+    '@shared/components/common/Modal': { default: 'Modal' },
+    '@shared/motion/usePresence': { usePresence: (value) => ({ value: value ?? undefined, mounted: Boolean(value), closing: false }) },
+    '../api/dayOpeningApi': { saveOutcome: async (itemId, body) => saved.push([itemId, body]) },
+    '../api/dayOpeningQuery': {
+      refreshToday: async (dayKey) => {
+        refreshed.push(dayKey)
+        return servedToday
+      },
+      rememberToday: (...args) => remembered.push(args),
+    },
+    '../completionCheckStore': store,
+    '../hooks/useDayOpeningToday': { useDayKey: () => '2026-11-28@0' },
+    '../model/labels': loadModules()('src/features/day-opening/model/labels.ts'),
+    '../model/today': today,
+    './day-opening-card.css': {},
+  }
+  const module = { exports: {} }
+  vm.runInNewContext(outputText, {
+    module,
+    exports: module.exports,
+    require: (name) => {
+      if (name === '@shared/api/errorMessage') return errorMessage
+      assert.ok(name in dependencies, `Unexpected dependency ${name}`)
+      return dependencies[name]
+    },
+    document: { querySelector: () => null, body: 'body' },
+    Promise,
+  })
+  const Host = module.exports.default
+  const buttons = (node, found = []) => {
+    if (Array.isArray(node)) node.forEach((child) => buttons(child, found))
+    else if (node && typeof node === 'object') {
+      if (node.type === 'button') found.push(node)
+      buttons(node.props?.children, found)
+    }
+    return found
+  }
+  runner.render(Host)
+  store.requestCompletionCheck({ taskId: 7, scheduleId: null, via: 'COMPLETION' })
+  runner.render(Host)
+  await settle()
+  const shown = runner.render(Host)
+  assert.deepEqual(plain(refreshed), ['2026-11-28@0'], '요청을 받으면 오늘을 읽어 대상을 찾는다')
+  const met = buttons(shown).find((button) => button.props.children === dependencies['../model/labels'].LABELS.completionSheet.met)
+  assert.ok(met, '시트에 결과 단추가 있다')
+  met.props.onClick()
+  await settle()
+  assert.deepEqual(plain(saved), [[70, { outcome: 'MET', via: 'COMPLETION' }]])
+  assert.equal(refreshed.length, 2, '결과를 남긴 뒤 오늘을 한 번 더 읽는다')
+  assert.deepEqual(plain(remembered), [], '기억한 기록을 손으로 고치지 않는다')
+  assert.deepEqual(plain(toasts.map(([, tone]) => tone)), ['success'])
+  runner.unmount()
 })
 
 test('닫기는 오늘에서 연 것만 뒤로', () => {
