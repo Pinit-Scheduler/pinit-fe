@@ -118,10 +118,35 @@
 ## BE A1 의존과 병합 조건
 
 - **A1이 운영에 나간 뒤에 병합한다.** FE에 A1 없는 서버를 위한 분기를 두지 않는다. A1 전 서버에 이 FE가 붙으면 `plan`·`card`가 없어 흐름과 오늘 카드가 깨진다. 병합 조건은 ADR-0041의 A1·운영(A4 전 단계) 체크와 A1 evidence의 운영 확인 기록이다. FE `master` 병합은 Vercel 배포로 이어진다.
-- A1(`pinit-monolith` PR #275, `main` `5436224d`)은 2026-12-02 11:15Z에 운영에 나갔다(컨트롤러 기록). 이 문서는 그 기록을 옮겼을 뿐이고 운영 서버를 직접 확인하지 않았다.
+- A1(`pinit-monolith` PR #275, `main` `5436224d`)은 2026-12-02 11:15Z에 운영에 나갔다(컨트롤러 기록). 브랜치에서 작업할 때는 그 기록을 옮겼을 뿐이었고, 2026-12-03 병합 직전에 운영 API 문서로 직접 확인했다(아래 "운영 반영").
 - 계약 예시 fixture `tests/fixtures/day-opening/plan-examples.json`은 BE `5436224d`(`pinit-monolith` `origin/main`, A1 병합)의 `docs/day-opening/contract/plan-examples.json`을 바이트 그대로 옮겼다(형식 `pinit.day-opening.plan-examples/1`).
 - 실제 BE 하네스도 같은 BE `5436224d`의 `:modules:task:replanBrowserFixture`에 붙여 돌렸다(소스를 바꾸지 않았다).
 - **되돌리는 차례.** 이 FE가 운영에 있는 동안 BE는 A1 아래로 내려갈 수 없다. 오늘 카드가 `data.autoOpen`·`data.card`를 그대로 읽고 흐름이 `plan`을 읽기 때문이다(A1 없는 서버를 위한 분기가 없다). 둘 다 되돌려야 하면 FE를 먼저 되돌리고(`e161fef` 모양) 그 배포가 나간 뒤 BE를 되돌린다.
+
+## 운영 반영 (2026-12-03)
+
+유지관리자 지시("배포까지") 뒤에 병합했다. 시각은 UTC다(KST는 9시간을 더한다).
+
+| 확인 | 결과 |
+|---|---|
+| A1 운영 확인 | 04:48Z 운영 `https://mono.pinit.go-gradually.me/v3/api-docs`를 읽었다. `/v2/day-openings` 경로 9개에 `today/evaluate`·`today/pickable-tasks`가 있다. `GET /today`에 `plan`·`pickCatalog`·`pickInitial`·`autoOpen`·`card`·`outcomeTargets`가 있고 옛 칸 넷도 그대로다. `PUT /today`·`evaluate`는 `version`·`plan`, 마무리는 `version`·`streak`·`streakBumped`. readiness `UP` |
+| 병합 전 | pinit-fe#76 head `037b0761`, `master`(`e161fef`)보다 뒤처진 커밋 0. PR의 `Frontend validation` 통과(04:53:28Z), Vercel 미리보기 READY |
+| 병합 | head를 `037b0761`로 지정해 병합했다. 병합 커밋 `e2498db747a25f8af03cdc3046b63366990edcbb`(04:53:55Z). 병합 커밋의 트리는 `037b0761`과 같다 |
+| Vercel | Production `dpl_4GCS8Sp7KcGmYRNcoRWqARvXx4to` READY(04:54:22Z), GitHub deployment(Production) `success`(04:54:23Z) |
+| SW | `https://pinit.go-gradually.me/sw.js`·`/sw/constants.js`의 SHA-256이 `e2498db7`의 `public/`과 같다(`e8a61b41…`, `d76efe50…`), `pinit-cache-v49`(04:54:40Z). 배포 전에는 `pinit-cache-v48`(`c07e832a…`, `21a0ba96…`)이었다 |
+| 번들 | `/assets/index-Brnq4AJ8.js`(`40bcfb31…`)에 `today/evaluate`·`pickable-tasks`·`streakBumped`·`쓸 수 있는 시간`이 있고 `freeIntervals`·`remainingMinutes`·`scheduleCandidates`·`127.0.0.1:5187`은 없다 |
+| postdeploy | GitHub Actions `Canonical postdeploy smoke`(push `e2498db7`) 통과: `{"ok":true,"count":2,"cache":"pinit-cache-v49"}`. 같은 단언을 따로 돌려 같은 결과를 봤다(04:54:47Z: 자산 해시 둘, 390px 로그인 화면, 가로 넘침 없음, 서비스 워커 활성과 `pinit-cache-v49` 캐시) |
+| `master` CI | push `e2498db7`의 `Frontend validation` 통과(04:56:52Z) |
+| 사본 | pinit-ui-design#14 병합(`main` `62d445ff`). README의 기준 FE는 `master` `e2498db7` |
+
+확인하지 않은 것(유지관리자 확인 전):
+
+- 로그인한 운영 화면의 흐름: 고르기, 답, 얼마나, 언제, 오늘 가능한가, 마무리, 오늘 카드·자동 열기·완료 확인, 배포 전에 옛 FE로 저장한 초안을 이어 하기, PC·태블릿·폰.
+- 서버 쪽 기록(배포 뒤 `/v2/day-openings` 요청 수와 4xx·5xx, 앱 로그). 운영 자격이 있는 곳에서만 볼 수 있다.
+
+되돌리기: Vercel에서 `dpl_SKdTqhuxsDdvJQ11A3qAUdtJZEat`(`e161fef`)으로 되돌린다. 다음 release는 명시적으로 promote한다. BE까지 되돌려야 하면 FE를 먼저 되돌린다.
+
+남은 것: ADR-0041의 A1·A2 칸은 유지관리자가 기록을 보고 체크한다. A3(BE의 옛 `GET /today` 칸 넷과 `FIRST_TASK_NOT_PICKED` 제거)는 2026-12-04 이후에, 운영 FE가 `pinit-cache-v49`를 쓰는 것을 유지관리자가 확인한 뒤에 한다(A3 계획 Task 1).
 
 ## 확인한 것
 
@@ -179,7 +204,7 @@
 
 ## 확인하지 않은 것 / 미실행
 
-- 운영 서버(A1 운영 반영은 컨트롤러 기록을 옮겼을 뿐이다), 운영 배포, 운영 MySQL.
+- 로그인한 운영 화면, 운영 MySQL과 서버 쪽 기록. 운영 배포와 공개 주소로 볼 수 있는 것은 2026-12-03에 확인했다(위 "운영 반영 (2026-12-03)").
 - 실제 BE의 넘치는 날(여러 줄 미루기·다시 넣기·줄이기의 다시 묻기, 마지막 줄 잠금), `TASK_CHANGED`·`NOT_SCHEDULABLE`, `MOVE`, 자정(`DAY_CHANGED` 화면), AI 동의·AI 선택지, `MEMBER_WITHDRAWN`: fixture가 보여 줄 수 없어 mock 장면으로만 봤다.
 - 실제 BE에서 화면이 마무리 409 `ANSWER_MISSING`을 받는 길: 하네스는 서버가 그 409와 본문을 내는 것만 직접 불러 봤다. 화면이 그 응답으로 다시 읽어 이어 하는 것은 단위 시험과 mock으로만 봤다.
 - 계산과 저장이 겹치는 빠르기(판단 2, 응답 잃은 뒤의 계산 409): 단위 시험으로만 봤다.
@@ -204,7 +229,7 @@
 
 이 브랜치는 pinit-docs와 BE를 바꾸지 않는다. 병합할 때 다음 네 가지가 필요하다.
 
-2026-12-03: 아래 네 가지는 다른 브랜치에 준비해 두었고 둘 다 병합 전이다. pinit-docs `claude/dreamy-thompson-mhrpo5`(하루 열기 프로젝트 문서의 상태와 API 절, `docs/start-here.md`의 하루 열기 행, 설계 지도 `docs/design/README.md`·`frontend.md`·`task.md`의 "하루 열기와 규칙의 소유"), pinit-monolith `claude/dreamy-thompson-mhrpo5` `f5933bf7`(계약 문서: 저장 응답의 `deferChanged`·`showList` 기준과 mock 규칙 사본의 위치). 이 FE를 병합할 때 그 두 브랜치도 함께 병합한다.
+2026-12-03: 아래 네 가지는 PR 둘로 올렸다. pinit-docs#48(하루 열기 프로젝트 문서의 상태와 API 절, `docs/start-here.md`의 하루 열기 행, 설계 지도 `docs/design/README.md`·`frontend.md`·`task.md`의 "하루 열기와 규칙의 소유"), pinit-monolith#277(계약 문서: 저장 응답의 `deferChanged`·`showList` 기준과 mock 규칙 사본의 위치). 병합됐는지는 각 PR을 본다.
 
 - pinit-docs 하루 열기 프로젝트 문서: A2 상태(FE가 서버 규칙을 그린다, 캐시 `v49`, 병합 = 배포, A1 운영 뒤 병합)와 이 문서의 링크.
 - pinit-docs 설계 지도: 하루 열기 규칙의 소유가 FE에서 BE로 옮겨졌다(FE에는 단계 이동·화면 상태·형식·저장 줄·계산 줄만 남고 규칙 사본은 FE mock에만 있다).
