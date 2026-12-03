@@ -17,7 +17,7 @@ const load = (file, dependencies = {}, globals = {}) => {
   } })
   const module = { exports: {} }
   vm.runInNewContext(outputText, {
-    module, exports: module.exports, console, AbortController, Error, Set, Date,
+    module, exports: module.exports, console, AbortController, Error, Set, Date, queueMicrotask,
     require: requireFrom(dependencies), ...globals,
   })
   return module.exports
@@ -765,6 +765,52 @@ test('the delay starts from the value the page kept and reports each change back
   host.render().changeDelay('50')
   assert.deepEqual(reported, ['50'])
   assert.equal(harness().render().delay, '0', 'the default stays 0')
+})
+
+test('with autoPreview the hook loads a preview on mount with the kept delay; without it nothing is sent', async () => {
+  const bodies = []
+  const host = harness({ previewApi: async (body) => { bodies.push(body); return preview() }, options: { initialDelay: '15', autoPreview: true } })
+  host.render()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(plain(bodies), [{ date: '2026-11-09', zoneId: 'Asia/Seoul', delayMinutes: 15 }])
+  assert.equal(host.render().preview.snapshotToken, 'server-snapshot')
+  assert.deepEqual(plain(host.render().selectedIds), [101, 102])
+  let calls = 0
+  harness({ previewApi: async () => { ++calls; return preview() } }).render()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(calls, 0)
+})
+
+test('an unmount during the first preview frees the hook, so a remount (StrictMode) can load again', async () => {
+  const first = deferred()
+  let calls = 0
+  const host = harness({ previewApi: () => { ++calls; return calls === 1 ? first.promise : Promise.resolve(preview()) }, options: { autoPreview: true } })
+  host.render()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(calls, 1)
+  host.unmount()
+  await host.render().loadPreview()
+  assert.equal(calls, 2, 'the cut-off first request no longer holds the lock')
+  first.resolve(preview())
+})
+
+test('an unmount before the first preview starts sends nothing', async () => {
+  let calls = 0
+  const host = harness({ previewApi: async () => { ++calls; return preview() }, options: { autoPreview: true } })
+  host.render()
+  host.unmount()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(calls, 0)
+})
+
+test('the panel asks its hook to load the preview on open', () => {
+  let received
+  const Panel = loadPanel((...args) => {
+    received = args[3]
+    return { delay: '0', phase: 'idle', selectedIds: [], appliedCount: null, preview: null, pinning: null }
+  })
+  renderToStaticMarkup(React.createElement(Panel, { date: '2026-11-09', zoneId: 'Asia/Seoul', onApplied() {} }))
+  assert.equal(received.autoPreview, true)
 })
 
 /* ---------------------------------------------------------------- */

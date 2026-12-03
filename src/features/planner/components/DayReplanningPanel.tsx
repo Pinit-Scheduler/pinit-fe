@@ -56,7 +56,7 @@ const timetable = (preview: DayReplanPreview, selectedIds: number[]): Row[] => {
 }
 
 const DayReplanningPanel = ({ date, zoneId, onApplied, disabled = false, initialDelay, onDelayChange, onBusyChange }: Props) => {
-  const replan = useDayReplan(date, zoneId, onApplied, { initialDelay, onDelayChange, onBusyChange })
+  const replan = useDayReplan(date, zoneId, onApplied, { initialDelay, onDelayChange, onBusyChange, autoPreview: true })
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
