@@ -36,6 +36,8 @@ type Options = {
   onDelayChange?: (value: string) => void
   /** 적용·시각 고정을 저장하는 동안 true. 끝나거나 화면이 지워지면 false. 패널이 살아 있는 동안 같은 함수여야 한다. */
   onBusyChange?: (busy: boolean) => void
+  /** 켜면 패널이 열릴 때 미리보기를 한 번 받는다. 빈 화면 대신 오늘 배치를 바로 보인다. */
+  autoPreview?: boolean
 }
 
 /**
@@ -73,6 +75,7 @@ const useDayReplan = (
    */
   const deselected = useRef(new Set<number>())
   const reportBusy = useRef(options.onBusyChange)
+  const autoPreview = useRef(options.autoPreview)
   /** 화면의 단계를 바꾸고, 저장 중인지 페이지에 알린다. */
   const showPhase = (next: Phase) => {
     setPhase(next)
@@ -123,13 +126,20 @@ const useDayReplan = (
     }
     window.addEventListener('auth:changed', authChanged)
     window.addEventListener('workspace:resources-evicted', changedResources)
+    // 렌더가 끝난 뒤에 받는다. StrictMode의 두 번째 마운트가 끝난 뒤라 요청은 한 번만 나간다.
+    if (autoPreview.current) queueMicrotask(() => { if (alive.current) void fetchPreview(false) })
     return () => {
       alive.current = false
       cancelRequest()
+      // StrictMode는 같은 상태로 다시 마운트한다. 끊긴 요청이 잠금을 쥔 채 남지 않게 푼다.
+      busy.current = false
+      work.current = 'idle'
       releaseBusy?.(false)
       window.removeEventListener('auth:changed', authChanged)
       window.removeEventListener('workspace:resources-evicted', changedResources)
     }
+    // 마운트 때 한 번만 돈다. 첫 미리보기는 마운트 때의 여유로 받는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const currentRequest = (sequence: number, subject: string | null, revision: number) =>
