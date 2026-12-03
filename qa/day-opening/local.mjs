@@ -914,47 +914,6 @@ const panelTitles = (page) =>
     els.map((el) => [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join('').trim()),
   )
 
-/**
- * 하루 열기가 하루 계획으로 넘기는 길은 없어졌다(마무리가 일정을 직접 만든다). 하루 계획 화면의 `?taskIds=&minutes=` 처리만 남아 있으니
- * 그 주소를 앱 안에서 열어 고른 일만 보이는 것을 본다.
- */
-const scenePlan = async (browser, viewport) => {
-  const page = await newPage(browser, viewport)
-  await login(page)
-  await recordRequests(page)
-  await page.waitForURL(/\/app\/day-opening$/)
-  await button(page, '그만하기').click()
-  await page.waitForURL(/\/app\/today$/)
-  await step(page, viewport, 'plan-focus', async () => {
-    const ids = [4, 5, 6]
-    const minutes = [30, 45, 60]
-    await page.evaluate(
-      ([taskIds, mins]) => {
-        window.history.pushState({}, '', `/app/plan?taskIds=${taskIds.join(',')}&minutes=${mins.join(',')}`)
-        window.dispatchEvent(new PopStateEvent('popstate'))
-      },
-      [ids, minutes],
-    )
-    await page.waitForURL(/\/app\/plan\?taskIds=4,5,6&minutes=30,45,60$/)
-    await page.getByText(`하루 열기에서 고른 ${ids.length}개만 오늘 몫 시간으로 보여 줘요.`).waitFor()
-    await page.waitForFunction(() => window.__qaRequests.some((r) => r.path === '/v2/plans' && r.url?.includes('taskIds=') && r.done))
-    const plan = await page.evaluate(() => JSON.parse(window.__qaRequests.filter((r) => r.path === '/v2/plans' && r.url?.includes('taskIds=')).at(-1).response))
-    assert.ok(plan.blocks.length > 0, '고른 일의 블록')
-    for (const block of plan.blocks) {
-      const index = ids.indexOf(block.taskId)
-      assert.ok(index >= 0, `고른 일만: ${block.taskId}`)
-      const m = /^PT(?:(\d+)H)?(?:(\d+)M)?/.exec(block.duration)
-      assert.equal(Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0), minutes[index], '고른 분')
-    }
-  })
-  await step(page, viewport, 'plan-all', async () => {
-    await button(page, '모든 작업 보기').click()
-    await page.waitForFunction(() => !window.location.search.includes('taskIds'))
-    await page.locator('.plan-page__focus').waitFor({ state: 'detached' })
-  })
-  await page.close()
-}
-
 const sceneRevisit = async (browser, viewport) => {
   const page = await newPage(browser, viewport)
   await login(page)
@@ -2337,7 +2296,6 @@ const scenes = {
   'auto-off': sceneAutoOff,
   flow: sceneFlow,
   reduced: sceneReduced,
-  plan: scenePlan,
   revisit: sceneRevisit,
   'start-first': sceneStartFirst,
   'close-resume': sceneCloseResume,

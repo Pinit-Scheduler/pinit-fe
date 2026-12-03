@@ -111,6 +111,7 @@
 - 서버 판단으로 옮긴 것: `conflict`·`midnight`는 답 확인의 계산이 먼저 409(`VERSION_CONFLICT`·`DAY_CHANGED`)를 받는 것을 본다(저장은 보내지 않는다). `save-lost`는 실패한 저장 뒤 그 단계에 머물고 다시 시도가 저장된 뒤 다음 단계로 가는 것을 본다.
 - 넘치는 날(`flow`·`budget`·`shrink-twice`·`defer-many`): 서버는 "언제" 보기를 쓸 수 있는 시간창 안에서만 낸다. 그래서 시간창을 처음부터 좁히면 큰 할 일의 "언제"에 보기가 없어(`오늘은 들어갈 칸이 없어요`) 오늘 가능한가까지 가지 못한다. 장면은 "언제"를 고른 뒤 하루가 짧아진 날을 본다: `tightDay(page, n)`을 건 장면은 "언제"의 "계속" 직전에만 `setRemainingMinutes(n)`을 걸고 다른 문제에 들어서면 푼다.
 - 환경 허용: 계산·검색의 취소(AbortError)를 앱의 `httpClient`가 `Network Error`로 남기는 것은 모든 장면에서 기대한 것으로 센다(실제 BE 하네스의 `ENVIRONMENT`와 같은 이유).
+- 지운 장면: `plan`(2026-12-03). 하루 계획 화면의 옛 `?taskIds=&minutes=` 처리(고른 일만 보이기, `모든 작업 보기`)를 보던 장면이다. 그 처리는 하루 배치 A2(`e161fef`에 병합)에서 없어져(`src/features/planner/pages/PlanPage.tsx`는 URL 파라미터를 읽지 않는다) 이 장면은 기준 `e161fef`부터 늘 실패했고, 하네스가 첫 실패에서 멈추므로 뒤의 장면까지 가지 못하게 막았다. 지운 뒤에는 `QA_SCENE` 없이 한 번에 모든 장면(33개)을 돈다.
 
 `qa/day-opening-real/local.mjs`(실제 BE): `KEYS.today`에 새 칸, `KEYS.plan`·`planItem`·`panel`·`panelRow`·`budget`·`focus`·`planResponse`·`pickEntry`·`pickable`·`card`·`cardRow`·`outcomeTarget`·`answerMissing`·`answerMissingItem`, `finish`에 `streakBumped`, 동의에 `ask`. 옛 네 칸은 `LEGACY_TODAY_KEYS`(판단 25). `seed`의 후보 단언은 `pickCatalog`로, 검색은 `pickable-tasks`로, "언제" 보기 대조는 계산·저장 응답의 `options`로, 막대 숫자는 `budget`으로 바꿨다. 첫 저장 뒤 하네스가 직접 부른 마무리로 409 `ANSWER_MISSING`을 본다. `failNext = 'lost'`는 저장(`PUT /today`)에만 건다. 자세한 장면은 [qa/day-opening-real/README.md](../qa/day-opening-real/README.md).
 
@@ -133,15 +134,15 @@
 | build | `npm run build`(기본 설정, 마지막 빌드) | 통과 |
 | mock QA desktop(Task 10 뒤) | `QA_SCENE=flow`·`budget`·`commitments`, `QA_VIEWPORT=desktop`, `node qa/day-opening/local.mjs` | 셋 모두 `day-opening QA: 모든 단계 통과`(`GET /today`가 옛 네 칸을 싣지 않는 mock) |
 | 캐시 이름 | `node --test tests/service-worker-cache-version.test.mjs` | `# pass 1`, `# fail 0`(`v49`, 두 파일 같음). FE `master` `e161fef`는 `v48`(`git show e161fef:public/sw.js`) |
-| mock QA desktop(1280x860) | `QA_ORIGIN=… QA_VIEWPORT=desktop QA_SCENE=<장면> node qa/day-opening/local.mjs`를 장면 34개마다(R12 뒤) | 33개 통과(통과 장면의 `ok` 60줄), 실패 1: `plan`(기존) |
-| mock QA tablet(768x1024) | 같은 명령, `QA_VIEWPORT=tablet`(R12 뒤) | 33개 통과(`ok` 60줄), 실패 1: `plan`(기존) |
-| mock QA mobile(390x800) | 같은 명령, `QA_VIEWPORT=mobile`(R12 뒤) | 33개 통과(`ok` 61줄), 실패 1: `plan`(기존) |
+| mock QA desktop(1280x860) | `QA_ORIGIN=… QA_VIEWPORT=desktop QA_SCENE=<장면> node qa/day-opening/local.mjs`를 장면 34개마다(R12 뒤) | 33개 통과(통과 장면의 `ok` 60줄), 실패 1: 지금은 지운 `plan`(아래) |
+| mock QA tablet(768x1024) | 같은 명령, `QA_VIEWPORT=tablet`(R12 뒤) | 33개 통과(`ok` 60줄), 실패 1: 지금은 지운 `plan` |
+| mock QA mobile(390x800) | 같은 명령, `QA_VIEWPORT=mobile`(R12 뒤) | 33개 통과(`ok` 61줄), 실패 1: 지금은 지운 `plan` |
 | 실제 BE desktop | `REAL_VIEWPORT=desktop node qa/day-opening-real/local.mjs`(새 fixture) | `day-opening real QA: 모든 단계 통과`, `ok` 29줄, `fallbacks`·`escaped` 빈 목록 |
 | 실제 BE tablet | `REAL_VIEWPORT=tablet …`(새 fixture) | 같다, `ok` 29줄 |
 | 실제 BE mobile | `REAL_VIEWPORT=mobile …`(새 fixture) | 같다, `ok` 29줄 |
 
 - mock QA는 하네스가 첫 실패에서 멈추므로 장면마다 따로 돌렸다(`QA_SCENE`). 개발 서버는 `VITE_USE_MOCK_API=true npx vite --port 5199`로 한 번 띄웠다. desktop의 `flow`는 첫 돌림에서 판 줄 수를 고르기 계산 응답 전에 세어 실패했고, 그 기다림을 고친 뒤 `flow`만 다시 돌려 통과했다(`ok` 14줄).
-- `plan`은 이 브랜치와 상관없는 기존 실패다. 하루 계획 화면의 `?taskIds=&minutes=` 처리는 하루 배치 A2(`e161fef`에 병합)에서 없어졌는데 장면이 남아 있다. 기준 `e161fef`를 따로 띄워 같은 장면이 같은 곳(`하루 열기에서 고른 3개만 …` 글 기다림)에서 실패하는 것을 봤다. 기준에서 desktop 34장면을 돌리면 실패는 `flow`(바뀐 띠 글)와 `plan` 둘이다.
+- 그때의 `plan` 실패는 이 브랜치와 상관없는 기존 실패였다. 하루 계획 화면의 `?taskIds=&minutes=` 처리는 하루 배치 A2(`e161fef`에 병합)에서 없어졌는데 장면이 남아 있었다. 이 장면은 2026-12-03에 지웠다(위 "QA 장면에서 바꾼 것", 아래 "QA 장면 정리 뒤"). 기준 `e161fef`를 따로 띄워 같은 장면이 같은 곳(`하루 열기에서 고른 3개만 …` 글 기다림)에서 실패하는 것을 봤다. 기준에서 desktop 34장면을 돌리면 실패는 `flow`(바뀐 띠 글)와 `plan` 둘이다.
 - `defer-many`는 처음 돌림(세 폭 32개 통과)에서 R12가 고친 화면 결함으로 실패했다. 고친 뒤 장면은 줄을 끈 계산·들어설 때의 계산 응답을 기다려 단추 글을 본다(`waitCta`, 단언은 그대로). 위 표는 R12 뒤 34장면을 세 폭에서 다시 돌린 결과다.
 - 실제 BE: `pinit-monolith` `5436224d`의 `LC_ALL=C.UTF-8 LANG=C.UTF-8 ./gradlew --no-daemon :modules:task:replanBrowserFixture --max-workers=2 --console=plain`(이 환경에는 Gradle 캐시가 없어 `--offline` 없이, 첫 받기는 Maven Central 429로 한 번 실패한 뒤 다시 돌려 받았다). FE는 README대로 로컬 서버 주소를 박아 빌드했고, 끝난 뒤 기본 설정으로 다시 빌드했다. `pinit-monolith`의 추적 파일은 바꾸지 않았다.
 - 실제 BE 세 폭은 R12 뒤에(오늘 일정 묶음을 서버 차례 그대로 견주는 하네스로) 폭마다 새 fixture로 다시 돌렸다. 세 폭 모두 `day-opening real QA: 모든 단계 통과`, `ok` 29줄, `fallbacks`·`escaped` 빈 목록.
@@ -159,10 +160,26 @@
 
 이 고침 뒤에 tablet 폭, 위 일곱 밖의 mock 장면, 실제 BE tablet·mobile은 다시 돌리지 않았다.
 
+**QA 장면 정리 뒤**(2026-12-03, mock `plan` 장면을 지운 커밋). 아래는 이 커밋에서 다시 돌린 것이다. 위 두 표의 숫자는 그 전의 기록이고, 이 커밋은 `src/`·`tests/`를 바꾸지 않는다.
+
+| 확인 | 명령 | 결과 |
+|---|---|---|
+| 전체 시험 | `set -o pipefail; node --test --test-concurrency=1 2>&1 \| tail -n 8` | `# tests 1317`, `# pass 1317`, `# fail 0` |
+| lint | `npm run lint` | 오류 0 |
+| build | `npm run build`(기본 설정, 마지막 빌드) | 통과, `grep -rl '127.0.0.1:5187' dist \| wc -l` = 0 |
+| mock QA desktop(1280x860) | `VITE_USE_MOCK_API=true npx vite --port 5199 --host 127.0.0.1`을 띄우고 `QA_ORIGIN=http://127.0.0.1:5199 QA_VIEWPORT=desktop node qa/day-opening/local.mjs`(`QA_SCENE` 없이, 33장면 한 번에) | 종료 코드 0, `ok` 60줄, 마지막 줄 `day-opening QA: 모든 단계 통과` |
+| mock QA tablet(768x1024) | 같은 명령, `QA_VIEWPORT=tablet` | 종료 코드 0, `ok` 60줄, `day-opening QA: 모든 단계 통과` |
+| mock QA mobile(390x800) | 같은 명령, `QA_VIEWPORT=mobile` | 종료 코드 0, `ok` 61줄, `day-opening QA: 모든 단계 통과` |
+| 실제 BE desktop | `REAL_VIEWPORT=desktop node qa/day-opening-real/local.mjs`(BE `5436224d`(+ 문서 커밋 `f5933bf7`, 코드 같음), 새 fixture) | 종료 코드 0, `ok` 29줄, `day-opening real QA: 모든 단계 통과`, `fallbacks`·`escaped` 빈 목록 |
+| 실제 BE tablet | `REAL_VIEWPORT=tablet …`(새 fixture) | 같다, `ok` 29줄 |
+| 실제 BE mobile | `REAL_VIEWPORT=mobile …`(새 fixture) | 같다, `ok` 29줄 |
+
+- 한 번에 돈 mock 세 폭의 `ok` 수(60·60·61)는 R12 뒤 장면마다 따로 돌린 통과 장면의 수와 같다. 장면 사이에 상태가 새어 실패한 장면은 없었다.
+- 실제 BE는 `--offline` 없이 띄웠고, 폭마다 fixture를 새로 띄웠다. FE는 README의 로컬 서버 주소로 빌드했고 끝난 뒤 기본 설정으로 다시 빌드했다. `pinit-monolith`의 추적 파일은 바꾸지 않았다.
+
 ## 확인하지 않은 것 / 미실행
 
 - 운영 서버(A1 운영 반영은 컨트롤러 기록을 옮겼을 뿐이다), 운영 배포, 운영 MySQL.
-- mock `plan` 장면(하루 계획의 옛 `?taskIds=` 처리, 기존 실패).
 - 실제 BE의 넘치는 날(여러 줄 미루기·다시 넣기·줄이기의 다시 묻기, 마지막 줄 잠금), `TASK_CHANGED`·`NOT_SCHEDULABLE`, `MOVE`, 자정(`DAY_CHANGED` 화면), AI 동의·AI 선택지, `MEMBER_WITHDRAWN`: fixture가 보여 줄 수 없어 mock 장면으로만 봤다.
 - 실제 BE에서 화면이 마무리 409 `ANSWER_MISSING`을 받는 길: 하네스는 서버가 그 409와 본문을 내는 것만 직접 불러 봤다. 화면이 그 응답으로 다시 읽어 이어 하는 것은 단위 시험과 mock으로만 봤다.
 - 계산과 저장이 겹치는 빠르기(판단 2, 응답 잃은 뒤의 계산 409): 단위 시험으로만 봤다.
@@ -182,7 +199,6 @@
 - M8 흐름 중 계정을 바꾸면 버린 저장이 `saved`로 남아 "계속" 한 번이 옛 계획으로 다음 단계에 간다. 다른 계정에는 아무것도 가지 않고, 그 뒤 누름은 아무것도 하지 않는다.
 - M10 `tests/day-opening-plan-examples.test.mjs`는 BE 예시 이름 여덟을 고정한다. BE가 예시를 더하면 목록을 고칠 때까지 이 시험이 실패한다(일부러 둔 걸림줄).
 - M11 얼마나 "확인"과 오늘 가능한가의 단추는 계산 응답을 조용히 기다린다. 공용 `httpClient`에 시간 제한이 없어 연결이 멈추면 다른 탭이 그 계산을 취소할 때까지 단추가 죽은 듯 보인다.
-- mock QA의 `plan` 장면은 하루 계획의 옛 `?taskIds=` 처리를 보는 죽은 장면이다(기존 실패, 위 "확인한 것"). 지우는 것은 뒤로 미룬다.
 
 ## pinit-docs 갱신 필요
 

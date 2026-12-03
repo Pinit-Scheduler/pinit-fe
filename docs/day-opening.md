@@ -205,7 +205,7 @@ A2부터 계산·검색·`plan`·`card` 따위는 `src/mocks/dayOpeningPlan.ts`�
 node qa/day-opening/local.mjs
 ```
 
-개발 서버를 5199번에 스스로 띄우고 PC 1280x860, 태블릿 768x1024, 폰 390x800에서 장면마다 새 탭으로 로그인해 메뉴와 단추로만 옮겨 다닌다. 단계마다 가로 넘침과 기대하지 않은 console error를 보고 화면을 `qa/day-opening/screenshots/`에 밝은·어두운 테마로 찍는다(`deviceScaleFactor: 1`, 커밋하지 않는다). 환경 변수: `QA_ORIGIN`(이미 띄운 앱 사용), `QA_VIEWPORT=desktop|tablet|mobile`, `QA_SCENE=<장면>`(예: `flow`, `midnight`, `reopen-conflict`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`. 같은 내용이 ui-design README "하루 열기 화면 확인"에 있다.
+개발 서버를 5199번에 스스로 띄우고 PC 1280x860, 태블릿 768x1024, 폰 390x800에서 장면마다 새 탭으로 로그인해 메뉴와 단추로만 옮겨 다닌다. 단계마다 가로 넘침과 기대하지 않은 console error를 보고 화면을 `qa/day-opening/screenshots/`에 밝은·어두운 테마로 찍는다(`deviceScaleFactor: 1`, 커밋하지 않는다). 환경 변수: `QA_ORIGIN`(이미 띄운 앱 사용), `QA_VIEWPORT=desktop|tablet|mobile`, `QA_SCENE=<장면>`(예: `flow`, `midnight`, `reopen-conflict`), `QA_SCREENSHOT_DIR`, `QA_FAILED_DIR`. 같은 내용이 ui-design README "하루 열기 화면 확인"에 있다. 하네스는 첫 실패에서 멈춘다. 하루 계획 화면의 옛 `?taskIds=&minutes=` 처리를 보던 `plan` 장면은 2026-12-03에 지웠다(그 처리는 하루 배치 A2에서 없어져 `e161fef`부터 늘 실패했고, 뒤의 장면까지 가지 못하게 막았다). 그래서 `QA_SCENE` 없이 한 번에 모든 장면을 돈다.
 
 ## 실제 BE 확인
 
