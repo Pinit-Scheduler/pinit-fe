@@ -24,7 +24,7 @@ const RECENT_LOGIN_MINUTES = 10
 /** 소셜 로그인은 언제나 demo 회원으로 끝난다. */
 const DEMO_MEMBER_ID = 1
 
-/** 서버는 state로만 로그인과 연결을 구분한다. 모크는 state의 앞부분으로 알아본다. */
+/** 서버는 state로만 로그인과 연결을 구분한다. 모크는 state의 앞부분 `link-{시도 번호}-`로 알아본다. */
 const LINK_STATE = 'link-'
 const REFUSED_CODE = 'mock-refused-'
 
@@ -44,13 +44,15 @@ type MockLoginMember = {
 type MockSocialState = {
   members: Record<string, MockLoginMember>
   /** 시작했지만 돌아오지 않은 연결. 돌아오면 지워 같은 state를 두 번 쓰지 못하게 한다. */
-  pendingLink: { provider: AuthProvider; memberId: number } | null
+  pendingLink: { provider: AuthProvider; memberId: number; attempt: number } | null
+  /** 지금까지 시작한 연결의 수. 버려졌거나 끝난 연결의 state가 다음 연결을 끝내지 못하게 한다. */
+  linkAttempts: number
   /** 다음에 돌아올 로그인·연결을 끝낼 오류 코드. */
   failure: string | null
 }
 
 const readState = (): MockSocialState => {
-  const empty: MockSocialState = { members: {}, pendingLink: null, failure: null }
+  const empty: MockSocialState = { members: {}, pendingLink: null, linkAttempts: 0, failure: null }
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY)
     return stored ? { ...empty, ...(JSON.parse(stored) as Partial<MockSocialState>) } : empty
@@ -106,9 +108,12 @@ const addMethod = (memberId: number, provider: AuthProvider) =>
     )
   })
 
-const takePendingLink = (provider: AuthProvider) => {
+const linkStatePrefix = (attempt: number) => `${LINK_STATE}${attempt}-`
+
+/** state가 지금 기다리는 연결의 것이면 그 연결을 꺼낸다. 다른 연결의 state는 기다리는 연결을 건드리지 않는다. */
+const takePendingLink = (provider: AuthProvider, state: string) => {
   const { pendingLink } = readState()
-  if (pendingLink?.provider !== provider) return null
+  if (pendingLink?.provider !== provider || !state.startsWith(linkStatePrefix(pendingLink.attempt))) return null
   updateState((state) => { state.pendingLink = null })
   return pendingLink
 }
@@ -151,8 +156,8 @@ export const landMockAuthorization = (pathname: string, search: string): string 
     return callback
   }
 
-  const link = takePendingLink(provider)
-  // 이미 쓴 state는 연결이었는지 알 수 없어 로그인처럼 끝난다.
+  const link = takePendingLink(provider, state)
+  // 이미 썼거나 버려진 state는 연결이었는지 알 수 없어 로그인처럼 끝난다.
   if (!link) return `${callback}?error=login_not_completed`
   const failure = takeFailure()
     ?? (readMockRefreshCookie() === link.memberId ? null : 'login_not_completed')
@@ -173,8 +178,7 @@ export const exchangeMockSocialLogin = (searchParams: URLSearchParams) => {
 
 const completeNaverLink = (memberId: number, body: { code?: unknown; state?: unknown }) => {
   const code = typeof body.code === 'string' ? body.code : ''
-  const isLinkState = typeof body.state === 'string' && body.state.startsWith(LINK_STATE)
-  const link = isLinkState ? takePendingLink('naver') : null
+  const link = typeof body.state === 'string' ? takePendingLink('naver', body.state) : null
   if (link?.memberId !== memberId || !code) return refusal(LINK_NOT_COMPLETED)
   if (code === `${REFUSED_CODE}already_linked`) return refusal('이미 다른 핀잇 계정에 연결된 네이버 계정이에요.')
   if (code === `${REFUSED_CODE}provider_already_linked` || isLinked(memberId, 'naver'))
@@ -217,9 +221,13 @@ const startLink = (memberId: number, name: string, password: unknown) => {
   const provider = parseProvider(name)
   if (!provider) return refusal('지원하지 않는 로그인 방법이에요. 설정에서 다른 방법을 선택해 주세요.')
   if (isLinked(memberId, provider)) return refusal(LOGIN_METHOD_ALREADY_LINKED)
-  updateState((state) => { state.pendingLink = { provider, memberId } })
+  const attempt = readState().linkAttempts + 1
+  updateState((state) => {
+    state.linkAttempts = attempt
+    state.pendingLink = { provider, memberId, attempt }
+  })
   return json({
-    authorizationUrl: `${window.location.origin}${AUTHORIZE_PATH}${provider}?state=${newState(LINK_STATE)}`,
+    authorizationUrl: `${window.location.origin}${AUTHORIZE_PATH}${provider}?state=${newState(linkStatePrefix(attempt))}`,
   })
 }
 

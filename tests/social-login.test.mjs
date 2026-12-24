@@ -432,6 +432,36 @@ test('모의 네이버 연결은 연결의 state로 한 번만 끝난다', async
   )
 })
 
+test('모의 연결은 가장 최근에 시작한 연결의 state만 받는다', async () => {
+  const start = async (browser, provider) => (await browser.link(provider, PASSWORD)).body.authorizationUrl
+
+  const browser = mockBrowser()
+  await browser.login()
+  const abandoned = await start(browser, 'google')
+  browser.reload()
+  const current = await start(browser, 'google')
+  assert.equal(browser.land(abandoned), '/login/callback/google?error=login_not_completed')
+  assert.deepEqual(await linkedProviders(browser), [])
+  assert.equal(browser.land(current), '/app/settings?linked=google', 'a stale state does not use up the current one')
+  // 끝난 연결의 주소는 다음 연결이 시작되어도 다시 쓸 수 없다.
+  await browser.unlink('google', PASSWORD)
+  const next = await start(browser, 'google')
+  for (const used of [abandoned, current]) {
+    assert.equal(browser.land(used), '/login/callback/google?error=login_not_completed')
+  }
+  assert.equal(browser.land(next), '/app/settings?linked=google')
+
+  const naver = mockBrowser()
+  await naver.login()
+  const complete = (address) => {
+    const { searchParams } = new URL(naver.land(address), APP)
+    return naver.api('/v0/me/login-methods/naver/link/complete', 'POST', Object.fromEntries(searchParams))
+  }
+  const [first, second] = [await start(naver, 'naver'), await start(naver, 'naver')]
+  assert.deepEqual(await complete(first), { status: 400, body: { message: LINK_NOT_COMPLETED } })
+  assert.equal((await complete(second)).status, 204)
+})
+
 test('모의 해제는 비밀번호를 확인하고 연결하지 않은 수단을 거절한다', async () => {
   const browser = mockBrowser()
   await browser.login()
