@@ -1,23 +1,50 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { refreshSession } from '@shared/api/authSession'
 import { getRequestFailureMessage } from '@shared/api/errorMessage'
-import { exchangeSocialLogin, type AuthProvider } from '../api/auth'
+import { exchangeSocialLogin } from '../api/auth'
 import useNavigateAfterLogin from '../hooks/useNavigateAfterLogin'
+import {
+  callbackExit,
+  finishRedirectLogin,
+  planCallback,
+  SOCIAL_LOGIN_FAILED,
+  type CallbackPlan,
+} from '../utils/socialCallback'
 import './LoginPage.css'
 
+type Progress =
+  | { kind: 'working' }
+  | { kind: 'done' }
+  | { kind: 'stopped'; message: string; canRetry: boolean }
+
+const WORKING: Progress = { kind: 'working' }
+
+const stopped = (message: string, canRetry = false): Progress => ({ kind: 'stopped', message, canRetry })
+
+/** 요청하기 전에 정해지는 상태. */
+const initialProgress = (plan: CallbackPlan): Progress => {
+  if (plan.kind === 'unsupported') return stopped('지원하지 않는 소셜 로그인 경로예요.')
+  return plan.kind === 'failed' ? stopped(plan.message) : WORKING
+}
+
+const STATUS: Record<Progress['kind'], string> = {
+  working: 'OP에서 받은 토큰을 전달하는 중이에요...',
+  done: '로그인 완료! 이전 화면으로 이동해요.',
+  stopped: '로그인을 멈췄어요.',
+}
+
 const SocialCallbackPage = () => {
-  const { provider: rawProvider } = useParams<{ provider?: string }>()
-  const provider: AuthProvider | null = rawProvider === 'naver' ? 'naver' : null
+  const { provider } = useParams<{ provider?: string }>()
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
   const navigateAfterLogin = useNavigateAfterLogin()
-  const providerError = useMemo(
-    () => (!provider ? '지원하지 않는 소셜 로그인 경로예요.' : null),
-    [provider],
+  const plan = useMemo(
+    () => planCallback(provider, searchParams.toString(), null),
+    [provider, searchParams],
   )
-  const [error, setError] = useState<string | null>(providerError)
-  const [status, setStatus] = useState(
-    provider ? 'OP에서 받은 토큰을 전달하는 중이에요...' : '로그인을 멈췄어요.',
-  )
+  const [progress, setProgress] = useState(() => initialProgress(plan))
+  const [attempt, setAttempt] = useState(0)
 
   const payload = useMemo(
     () => ({
@@ -31,27 +58,43 @@ const SocialCallbackPage = () => {
   )
 
   useEffect(() => {
-    if (providerError || !provider) return
-
     let isCancelled = false
 
-    // code/state/access_token 등을 백엔드로 전달해 토큰 교환
-    exchangeSocialLogin(provider, payload)
-      .then((response) => {
+    if (plan.kind === 'refresh') {
+      finishRedirectLogin(refreshSession).then((outcome) => {
         if (isCancelled) return
-        setStatus('로그인 완료! 이전 화면으로 이동해요.')
-        navigateAfterLogin(response)
+        if (outcome.kind !== 'done') {
+          setProgress(stopped(outcome.message, outcome.kind === 'retry'))
+          return
+        }
+        setProgress({ kind: 'done' })
+        navigateAfterLogin()
       })
-      .catch((err) => {
-        if (isCancelled) return
-        setError(getRequestFailureMessage(err, '소셜 로그인을 마치지 못했어요.'))
-        setStatus('로그인을 멈췄어요.')
-      })
+    } else if (plan.kind === 'naver-login') {
+      // code/state/access_token 등을 백엔드로 전달해 토큰 교환
+      exchangeSocialLogin('naver', payload)
+        .then((response) => {
+          if (isCancelled) return
+          setProgress({ kind: 'done' })
+          navigateAfterLogin(response)
+        })
+        .catch((err) => {
+          if (isCancelled) return
+          setProgress(stopped(getRequestFailureMessage(err, SOCIAL_LOGIN_FAILED)))
+        })
+    }
 
     return () => {
       isCancelled = true
     }
-  }, [providerError, provider, payload, navigateAfterLogin])
+  }, [plan, payload, attempt, navigateAfterLogin])
+
+  const retry = () => {
+    setProgress(WORKING)
+    setAttempt((count) => count + 1)
+  }
+
+  const exit = callbackExit()
 
   return (
     <div className="login login--callback">
@@ -67,19 +110,36 @@ const SocialCallbackPage = () => {
             <span className="login__status-dot" />
             <div>
               <p className="login__status-label">상태</p>
-              <p className="login__status-value">{status}</p>
+              <p className="login__status-value">{STATUS[progress.kind]}</p>
             </div>
           </div>
-          {error ? (
+          {progress.kind === 'stopped' ? (
             <div className="login__status-item login__status-item--error">
               <span className="login__status-dot login__status-dot--amber" />
               <div>
                 <p className="login__status-label">오류</p>
-                <p className="login__status-value">{error}</p>
+                <p className="login__status-value">{progress.message}</p>
               </div>
             </div>
           ) : null}
         </div>
+
+        {progress.kind === 'stopped' ? (
+          <div className="login__actions">
+            {progress.canRetry ? (
+              <button type="button" className="login__btn login__btn--primary" onClick={retry}>
+                다시 시도
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="login__btn login__btn--secondary"
+              onClick={() => navigate(exit.path, { replace: true })}
+            >
+              {exit.label}
+            </button>
+          </div>
+        ) : null}
 
         <p className="login__helper">
           브라우저에 access·refresh 토큰을 안전하게 세팅한 뒤 대시보드로 이동합니다.

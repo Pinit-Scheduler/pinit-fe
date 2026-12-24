@@ -2,20 +2,25 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import vm from 'node:vm'
+import * as jsxRuntime from 'react/jsx-runtime'
+import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
-import { errorMessage } from './support/errors.mjs'
+import { apiError, errorMessage } from './support/errors.mjs'
+import { deferred, hookRunner, settle } from './support/hooks.mjs'
 import { setup } from './support/mocks.mjs'
 
 const loadModule = (relativePath, dependencies = {}, globals = {}) => {
   const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    fileName: relativePath,
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   })
   const module = { exports: {} }
   vm.runInNewContext(outputText, {
     module,
     exports: module.exports,
     require: (name) => {
+      if (name.endsWith('.css')) return {}
       assert.ok(name in dependencies, `Unexpected dependency: ${name}`)
       return dependencies[name]
     },
@@ -518,4 +523,338 @@ test('인가 주소로 열린 모의 앱은 결과 주소로 옮기고 화면을
   assert.equal(outcome, 'waiting')
   assert.deepEqual(replaced, ['/login/callback/google'])
   assert.equal(window.fetch, fetch)
+})
+
+// ---------------------------------------------------------------------------
+// 콜백 화면
+// ---------------------------------------------------------------------------
+
+const REDIRECT_PROVIDERS = ['google', 'apple', 'kakao']
+const LOGOUT_MARKER = 'pinit.logoutMarker'
+const ACCESS_TOKEN = 'pinit.accessToken'
+const NO_ANSWER_MESSAGE = '소셜 로그인을 마치지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
+
+const jwt = (sub, seconds = 3600) =>
+  `h.${btoa(JSON.stringify({ sub, exp: Math.floor(Date.now() / 1000) + seconds }))}.s`
+
+/**
+ * 브라우저 하나의 콜백 화면. 저장소, 세션 갱신, 네이버 교환은 실제 모듈이고 서버의 답만 정한다.
+ * `answers`는 /v0/refresh의 답을 차례로 준다. `open()`은 같은 문서에서 화면을 새로 마운트한다.
+ */
+const callback = (address, { answers = [], stored = {}, exchange } = {}) => {
+  const { pathname, search } = new URL(address, APP)
+  const values = new Map(Object.entries(stored))
+  const window = Object.assign(new EventTarget(), {
+    localStorage: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  })
+  const refreshes = []
+  const exchanges = []
+  const entered = []
+  const moves = []
+  const logs = []
+  const log = (...args) => logs.push(args.map((arg) => (arg instanceof Error ? arg.stack : JSON.stringify(arg))).join(' '))
+  const globals = { window, Event, atob, console: { log, warn: log, error: log } }
+  const config = { buildAuthUrl: (path) => `${API}${path}`, USES_MOCK_API: false }
+
+  const tokens = loadModule('../src/shared/api/authTokens.ts', {}, globals)
+  const session = loadModule('../src/shared/api/authSession.ts', { './config': config, './authTokens': tokens }, {
+    ...globals,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    fetch: async (url, init) => {
+      refreshes.push({ url, method: init.method, credentials: init.credentials })
+      assert.ok(answers.length > 0, 'an unexpected refresh')
+      return answers.shift()()
+    },
+  })
+  const authApi = loadModule('../src/features/auth/api/auth.ts', {
+    '@shared/api/authTokens': tokens,
+    '@shared/api/config': config,
+    '@shared/api/httpClient': {
+      httpClient: async (url, init) => {
+        exchanges.push({ url, method: init.method, anonymous: init.anonymous })
+        return exchange()
+      },
+    },
+    '@shared/api/authSession': session,
+  }, globals)
+  const social = loadModule('../src/features/auth/utils/socialCallback.ts', {
+    '@shared/api/authTokens': tokens,
+    '@shared/api/errorMessage': errorMessage,
+    './authEntry': loadModule('../src/features/auth/utils/authEntry.ts'),
+    './providers': providers,
+    './socialResult': results,
+  }, globals)
+
+  const navigateAfterLogin = (response) => entered.push(response)
+  const navigate = (path, options) => moves.push([path, plain(options)])
+  const open = () => {
+    const runner = hookRunner()
+    const Page = loadModule('../src/features/auth/pages/SocialCallbackPage.tsx', {
+      react: runner.react,
+      'react/jsx-runtime': jsxRuntime,
+      'react-router-dom': {
+        useParams: () => ({ provider: pathname.split('/').at(-1) }),
+        useSearchParams: () => runner.react.useState(() => new URLSearchParams(search)),
+        useNavigate: () => navigate,
+      },
+      '@shared/api/authSession': session,
+      '@shared/api/errorMessage': errorMessage,
+      '../api/auth': authApi,
+      '../hooks/useNavigateAfterLogin': { default: () => navigateAfterLogin },
+      '../utils/socialCallback': social,
+    }, globals).default
+    const render = () => runner.render(() => Page())
+    const buttons = (node = render()) => {
+      if (Array.isArray(node)) return Array.from(node).flatMap((child) => buttons(child))
+      if (!node?.props) return []
+      return node.type === 'button' ? [node] : buttons(node.props.children ?? [])
+    }
+    render()
+    return {
+      html: () => renderToStaticMarkup(render()),
+      buttons: () => buttons().map((button) => button.props.children),
+      click(label) {
+        buttons().find((button) => button.props.children === label).props.onClick()
+        render()
+      },
+      unmount: runner.unmount,
+    }
+  }
+  return { open, social, session, tokens, values, refreshes, exchanges, entered, moves, logs }
+}
+
+const signsInAs = (sub) => () => Response.json({ token: jwt(sub) })
+const noSession = () => new Response(null, { status: 401 })
+const offline = () => { throw new TypeError('Failed to fetch') }
+
+test('BE가 끝낸 로그인은 갱신만 한다', async () => {
+  for (const provider of REDIRECT_PROVIDERS) {
+    const env = callback(`/login/callback/${provider}`, { answers: [signsInAs('7')] })
+    assert.deepEqual(plain(env.social.planCallback(provider, '', null)), { kind: 'refresh' })
+    // 주소에 code가 붙어 와도 이 제공자들의 code는 화면이 교환하지 않는다.
+    assert.deepEqual(plain(env.social.planCallback(provider, '?code=c&state=s', 's')), { kind: 'refresh' })
+    env.open()
+    await settle()
+    assert.deepEqual(env.refreshes, [{ url: `${API}/refresh`, method: 'POST', credentials: 'include' }])
+    assert.equal(env.exchanges.length, 0)
+    assert.equal(env.tokens.getTokenSubject(env.values.get(ACCESS_TOKEN)), '7')
+    assert.ok(env.values.get('pinit.deviceId'))
+    assert.deepEqual(env.entered, [undefined], 'enters the app once')
+  }
+})
+
+test('error가 있으면 갱신하지 않는다', async () => {
+  const env = callback('/login/callback/google?error=cancelled', { stored: { [LOGOUT_MARKER]: '1' } })
+  const page = env.open()
+  await settle()
+  assert.match(page.html(), /로그인을 취소했어요\./)
+  assert.deepEqual(page.buttons(), ['로그인 화면으로'], 'nothing to try again here')
+  assert.equal(env.refreshes.length + env.exchanges.length, 0)
+  assert.equal(env.values.get(LOGOUT_MARKER), '1')
+  assert.deepEqual(env.entered, [], 'the return path is only used after a login')
+
+  const plan = (search) => plain(env.social.planCallback('kakao', search, null))
+  assert.match(plan('?error=account_exists').message, /설정에서 카카오 계정을 연결/)
+  for (const search of ['?error=', '?error=evil&code=c']) {
+    assert.deepEqual(plan(search), { kind: 'failed', message: LOGIN_NOT_COMPLETED }, search)
+  }
+})
+
+test('제공자가 준 설명과 비밀값은 화면과 로그에 나오지 않는다', async () => {
+  const query = `code=${SECRETS.code}&state=${SECRETS.state}&error_description=described-4`
+  const refused = () => { throw apiError('', 400) }
+  const envs = [
+    callback(`/login/callback/google?error=evil-5&${query}`),
+    callback(`/login/callback/google?${query}`, { answers: [offline] }),
+    callback(`/login/callback/naver?error=evil-5&${query}`, { exchange: refused }),
+    callback(`/login/callback/evil-5?${query}`),
+  ]
+  for (const env of envs) {
+    const page = env.open()
+    await settle()
+    const shown = [page.html(), ...env.logs].join('\n')
+    for (const secret of [SECRETS.code, SECRETS.state, 'described-4', 'evil-5']) {
+      assert.equal(shown.includes(secret), false, secret)
+    }
+  }
+})
+
+test('로그아웃한 기기에서도 로그인된다', async () => {
+  const env = callback('/login/callback/google', { answers: [signsInAs('7')], stored: { [LOGOUT_MARKER]: '1' } })
+  env.open()
+  await settle()
+  assert.equal(env.refreshes.length, 1)
+  assert.equal(env.tokens.getTokenSubject(env.values.get(ACCESS_TOKEN)), '7')
+  assert.equal(env.values.has(LOGOUT_MARKER), false)
+  assert.equal(env.entered.length, 1)
+})
+
+test('다른 회원의 토큰이 남아 있어도 새로 로그인한 회원으로 들어간다', async () => {
+  for (const left of [jwt('1'), jwt('1', -60)]) {
+    const env = callback('/login/callback/google', { answers: [signsInAs('7')], stored: { [ACCESS_TOKEN]: left } })
+    env.open()
+    await settle()
+    assert.equal(env.refreshes.length, 1)
+    assert.equal(env.tokens.getTokenSubject(env.values.get(ACCESS_TOKEN)), '7')
+    assert.equal(env.entered.length, 1)
+  }
+})
+
+test('응답이 없으면 다시 시도할 수 있다', async () => {
+  const env = callback('/login/callback/google', {
+    answers: [offline, offline, signsInAs('7')],
+    stored: { [LOGOUT_MARKER]: '1' },
+  })
+  const page = env.open()
+  await settle()
+  assert.ok(page.html().includes(NO_ANSWER_MESSAGE))
+  assert.deepEqual(page.buttons(), ['다시 시도', '로그인 화면으로'])
+  assert.equal(env.refreshes.length, 1, 'never retried without a click')
+
+  for (const calls of [2, 3]) {
+    page.click('다시 시도')
+    assert.deepEqual(page.buttons(), [], 'one attempt at a time')
+    await settle()
+    assert.equal(env.refreshes.length, calls)
+    assert.equal(env.entered.length, calls - 2)
+  }
+  assert.equal(env.tokens.getTokenSubject(env.values.get(ACCESS_TOKEN)), '7')
+  assert.doesNotMatch(page.html(), /마치지 못했어요/)
+})
+
+test('갱신에 답한 서버 문구를 그대로 보여 준다', async () => {
+  const { social } = callback('/login/callback/google')
+  const finish = async (refresh) => plain(await social.finishRedirectLogin(refresh))
+  const transient = (status, data) => async () => ({ kind: 'transient', status, data })
+  assert.deepEqual(await finish(transient(503, { message: '서버 점검 중이에요.' })), { kind: 'retry', message: '서버 점검 중이에요.' })
+  assert.deepEqual(await finish(transient(502, '<html>Bad Gateway</html>')), {
+    kind: 'retry',
+    message: '소셜 로그인을 마치지 못했어요. 잠시 후 다시 시도해 주세요.',
+  })
+  assert.deepEqual(await finish(transient(0, new TypeError('Failed to fetch'))), { kind: 'retry', message: NO_ANSWER_MESSAGE })
+  // 예상하지 못한 예외도 화면을 멈춰 두지 않는다.
+  assert.deepEqual(await finish(async () => { throw new Error('storage') }), { kind: 'retry', message: NO_ANSWER_MESSAGE })
+})
+
+test('쿠키가 없으면 로그인을 마치지 못한 것이다', async () => {
+  const env = callback('/login/callback/google', { answers: [noSession] })
+  const page = env.open()
+  await settle()
+  assert.ok(page.html().includes(LOGIN_NOT_COMPLETED))
+  assert.deepEqual(page.buttons(), ['로그인 화면으로'])
+  assert.deepEqual(env.entered, [])
+  assert.equal(env.values.has(LOGOUT_MARKER), false, 'a device that was not logged out stays so')
+
+  const loggedOut = callback('/login/callback/google', { answers: [noSession], stored: { [LOGOUT_MARKER]: '1' } })
+  loggedOut.open()
+  await settle()
+  assert.equal(loggedOut.refreshes.length, 1)
+  assert.equal(loggedOut.values.get(LOGOUT_MARKER), '1')
+
+  // 응답을 받지 못한 시도가 앞에 있어도 원래 로그아웃한 기기였다는 것을 잊지 않는다.
+  const retried = callback('/login/callback/google', { answers: [offline, noSession], stored: { [LOGOUT_MARKER]: '1' } })
+  const again = retried.open()
+  await settle()
+  again.click('다시 시도')
+  await settle()
+  assert.equal(retried.values.get(LOGOUT_MARKER), '1')
+})
+
+test('개발 모드의 이중 실행에도 갱신은 한 번이고 한 번만 들어간다', async () => {
+  for (const [answer, entered, marker] of [[signsInAs('7'), 1, undefined], [noSession, 0, '1']]) {
+    const waiting = deferred()
+    const env = callback('/login/callback/google', { answers: [() => waiting.promise], stored: { [LOGOUT_MARKER]: '1' } })
+    env.open().unmount()
+    const page = env.open()
+    waiting.resolve(answer())
+    await settle()
+    assert.equal(env.refreshes.length, 1)
+    assert.equal(env.entered.length, entered)
+    assert.equal(env.values.get(LOGOUT_MARKER), marker)
+    assert.equal(page.html().includes(LOGIN_NOT_COMPLETED), entered === 0)
+  }
+})
+
+test('네이버 로그인은 지금처럼 코드를 교환한다', async () => {
+  const signedIn = { token: jwt('7'), emailRequired: false }
+  const env = callback('/login/callback/naver?code=c&state=s', {
+    exchange: () => signedIn,
+    stored: { [LOGOUT_MARKER]: '1' },
+  })
+  env.open()
+  await settle()
+  assert.deepEqual(env.exchanges, [{ url: `${API}/login/oauth2/code/naver?code=c&state=s`, method: 'GET', anonymous: true }])
+  assert.equal(env.refreshes.length, 0)
+  assert.deepEqual(env.entered, [signedIn], 'the login response still tells whether an email is required')
+  assert.equal(env.values.get(ACCESS_TOKEN), signedIn.token)
+  assert.equal(env.values.has(LOGOUT_MARKER), false)
+
+  const query = 'state=s&error=access_denied&error_description=d'
+  const failed = callback(`/login/callback/naver?${query}`, { exchange: () => { throw apiError('', 400) } })
+  const page = failed.open()
+  await settle()
+  assert.equal(failed.exchanges[0].url, `${API}/login/oauth2/code/naver?${query}`)
+  assert.ok(page.html().includes('소셜 로그인을 마치지 못했어요. 잠시 후 다시 시도해 주세요.'))
+  assert.deepEqual(page.buttons(), ['로그인 화면으로'], 'a code is good for one exchange')
+
+  const refused = callback('/login/callback/naver?code=c&state=s', {
+    exchange: () => { throw apiError(LOGIN_NOT_COMPLETED, 400) },
+  })
+  const refusedPage = refused.open()
+  await settle()
+  assert.ok(refusedPage.html().includes(LOGIN_NOT_COMPLETED))
+})
+
+test('네이버의 state가 시작한 연결과 같을 때만 연결로 다룬다', () => {
+  const { social } = callback('/login/callback/naver')
+  const plan = (search, state) => plain(social.planCallback('naver', search, state))
+  assert.deepEqual(plan('?code=c&state=s', 's'), { kind: 'naver-link', code: 'c', state: 's' })
+  assert.deepEqual(plan('?error=access_denied&state=s', 's'), { kind: 'to-settings', path: '/app/settings?error=cancelled' })
+  assert.deepEqual(plan('?state=s', 's'), { kind: 'to-settings', path: '/app/settings?error=login_not_completed' })
+  for (const [search, state] of [
+    ['?code=c&state=s', null], ['?code=c&state=s', 'other'], ['?code=c', null], ['?code=c&state=', ''],
+    ['?error=access_denied&state=s', null], ['', null],
+  ]) assert.deepEqual(plan(search, state), { kind: 'naver-login' }, `${search} ${state}`)
+})
+
+test('모르는 제공자는 멈춘다', async () => {
+  const env = callback('/login/callback/evil?code=c&state=s')
+  for (const provider of [undefined, 'evil', 'Google', 'constructor']) {
+    assert.deepEqual(plain(env.social.planCallback(provider, '?code=c&state=s', 's')), { kind: 'unsupported' })
+  }
+  const page = env.open()
+  await settle()
+  assert.match(page.html(), /지원하지 않는 소셜 로그인 경로예요\./)
+  assert.deepEqual(page.buttons(), ['로그인 화면으로'])
+  assert.equal(env.refreshes.length + env.exchanges.length, 0)
+})
+
+test('로그인한 회원의 실패 화면은 설정으로 돌아간다', async () => {
+  const cases = [
+    [{ [ACCESS_TOKEN]: jwt('7') }, '설정으로 돌아가기', '/app/settings'],
+    [{ [ACCESS_TOKEN]: jwt('7'), [LOGOUT_MARKER]: '1' }, '로그인 화면으로', '/login'],
+    [{ [ACCESS_TOKEN]: jwt('7', -60) }, '로그인 화면으로', '/login'],
+    [{}, '로그인 화면으로', '/login'],
+  ]
+  for (const [stored, label, path] of cases) {
+    const failures = [
+      callback('/login/callback/google?error=login_not_completed', { stored }),
+      callback('/login/callback/google', { stored, answers: [offline] }),
+      callback('/login/callback/naver?code=c&state=s', { stored, exchange: () => { throw apiError('', 400) } }),
+    ]
+    for (const env of failures) {
+      const page = env.open()
+      await settle()
+      assert.deepEqual(page.buttons().filter((text) => text !== '다시 시도'), [label])
+      page.click(label)
+      // 뒤로 가도 끝난 콜백 주소로 돌아오지 않는다.
+      assert.deepEqual(env.moves, [[path, { replace: true }]])
+    }
+  }
 })
