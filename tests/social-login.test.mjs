@@ -586,7 +586,6 @@ const callback = (address, { answers = [], stored = {}, exchange } = {}) => {
   const social = loadModule('../src/features/auth/utils/socialCallback.ts', {
     '@shared/api/authTokens': tokens,
     '@shared/api/errorMessage': errorMessage,
-    './authEntry': loadModule('../src/features/auth/utils/authEntry.ts'),
     './providers': providers,
     './socialResult': results,
   }, globals)
@@ -839,7 +838,9 @@ test('로그인한 회원의 실패 화면은 설정으로 돌아간다', async 
   const cases = [
     [{ [ACCESS_TOKEN]: jwt('7') }, '설정으로 돌아가기', '/app/settings'],
     [{ [ACCESS_TOKEN]: jwt('7'), [LOGOUT_MARKER]: '1' }, '로그인 화면으로', '/login'],
-    [{ [ACCESS_TOKEN]: jwt('7', -60) }, '로그인 화면으로', '/login'],
+    // 연결의 state가 만료될 때쯤이면 토큰도 만료되어 있다. 설정으로 가면 AuthGuard가 갱신한다.
+    [{ [ACCESS_TOKEN]: jwt('7', -60) }, '설정으로 돌아가기', '/app/settings'],
+    [{ [ACCESS_TOKEN]: jwt('7', -60), [LOGOUT_MARKER]: '1' }, '로그인 화면으로', '/login'],
     [{}, '로그인 화면으로', '/login'],
   ]
   for (const [stored, label, path] of cases) {

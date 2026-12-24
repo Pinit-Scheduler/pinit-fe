@@ -3,12 +3,10 @@ import {
   clearLogoutMarker,
   ensureDeviceId,
   getAccessToken,
-  isAccessTokenExpired,
   isLoggedOut,
   markLoggedOut,
 } from '@shared/api/authTokens'
 import { getApiErrorMessage, getRequestFailureMessage } from '@shared/api/errorMessage'
-import { resolveAuthEntry } from './authEntry'
 import { parseProvider } from './providers'
 import { socialErrorMessage } from './socialResult'
 
@@ -92,15 +90,12 @@ export const finishRedirectLogin = async (
 
 /**
  * 실패한 콜백 화면에서 나가는 길. 연결을 시작한 회원도 실패하면 이 화면으로 올 수 있어(state 만료 등),
- * 로그인한 상태면 설정으로 돌려보낸다.
+ * 로그아웃하지 않았고 토큰이 저장되어 있으면 설정으로 돌려보낸다. 토큰이 만료됐으면 AuthGuard가 갱신하고,
+ * 세션이 끝났으면 로그인 화면으로 보낸다.
  */
 export const callbackExit = () => {
-  const entry = resolveAuthEntry({
-    loggedOut: isLoggedOut() || isLogoutSuspended,
-    token: getAccessToken(),
-    isExpired: isAccessTokenExpired,
-  })
-  return entry === 'ready'
+  const isSignedIn = !isLoggedOut() && !isLogoutSuspended && getAccessToken() !== null
+  return isSignedIn
     ? { label: '설정으로 돌아가기', path: '/app/settings' }
     : { label: '로그인 화면으로', path: '/login' }
 }
