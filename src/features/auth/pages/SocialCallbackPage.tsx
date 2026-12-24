@@ -42,7 +42,7 @@ const SocialCallbackPage = () => {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const navigateAfterLogin = useNavigateAfterLogin()
-  // 연결이 끝나면 저장한 state를 지우므로 할 일은 처음에 한 번만 정한다. 다시 정하면 연결이 로그인으로 바뀐다.
+  // 연결을 끝내러 가면서 저장한 state를 지우므로 할 일은 처음에 한 번만 정한다. 다시 정하면 연결이 로그인으로 바뀐다.
   const [plan] = useState(() => planCallback(provider, searchParams.toString(), readNaverLinkState()))
   const [progress, setProgress] = useState(() => initialProgress(plan))
   const [attempt, setAttempt] = useState(0)

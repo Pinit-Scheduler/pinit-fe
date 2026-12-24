@@ -5,7 +5,7 @@ const RETURN_TO_KEY = 'pinit.authReturnTo'
 export const RETURN_TO_TTL_MS = 15 * 60 * 1000
 export const INVITATION_RETURN_TO_TTL_MS = 60 * 60 * 1000
 
-type ReturnToStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+export type ReturnToStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 type StoredReturnTo = {
   path: string

@@ -974,24 +974,24 @@ test('완료 요청은 한 번만 보낸다', async () => {
   }
   const both = ['s', 's'].map((state) => finishNaverLink({ code: 'c', state }, complete, storageOf(tab)))
   assert.equal(sent.length, 1)
-  assert.equal(tab.size, 1, 'kept until the server answers')
+  assert.equal(tab.size, 0, 'cleared before the server answers')
   waiting.resolve()
   await Promise.all(both)
-  assert.equal(tab.size, 0)
   // state는 한 번만 쓸 수 있어 끝난 뒤에 불러도 다시 보내지 않는다. 다음 연결은 새 state다.
   await finishNaverLink({ code: 'c', state: 's' }, complete, storageOf(tab))
   assert.equal(sent.length, 1)
   await finishNaverLink({ code: 'c', state: 'next' }, complete, storageOf(tab))
   assert.equal(sent.length, 2)
 
-  // 저장한 값이 지워진 뒤에 화면을 다시 그려도 로그인으로 바뀌지 않는다.
+  // 저장한 값이 지워진 뒤에 effect가 다시 돌거나 화면을 다시 그려도 로그인으로 바뀌지 않는다.
   for (const [answer, moves] of [[() => undefined, 1], [() => { throw apiError(LINK_NOT_COMPLETED, 400) }, 0]]) {
     const answered = deferred()
     const env = callback('/login/callback/naver?code=c&state=s', {
       tab: linkingTab('s'), strict: true, complete: () => answered.promise.then(answer),
     })
-    env.open().unmount()
     const page = env.open()
+    assert.equal(env.tab.size, 0)
+    page.html()
     answered.resolve()
     await settle()
     page.html()
@@ -1002,6 +1002,47 @@ test('완료 요청은 한 번만 보낸다', async () => {
     assert.equal(env.moves.length, moves)
     assert.equal(env.tab.size, 0)
   }
+})
+
+test('완료 요청이 가는 동안 새로고침해도 다시 보내지 않는다', async () => {
+  const address = '/login/callback/naver?code=c&state=s'
+  const tab = linkingTab('s')
+  const stored = { [ACCESS_TOKEN]: jwt('7') }
+  let keptWhenSent
+  const first = callback(address, {
+    tab, stored, strict: true,
+    complete: () => {
+      keptWhenSent = tab.size
+      return deferred().promise
+    },
+  })
+  first.open()
+  await settle()
+  assert.equal(first.completions.length, 1)
+  assert.equal(keptWhenSent, 0, 'cleared before the request leaves')
+
+  // 새 문서는 모듈을 새로 불러오고 sessionStorage만 이어받는다.
+  const reloaded = callback(address, {
+    tab, stored, exchange: () => { throw apiError(LOGIN_NOT_COMPLETED, 400) }, complete: () => undefined,
+  })
+  const page = reloaded.open()
+  await settle()
+  assert.equal(first.completions.length + reloaded.completions.length, 1)
+  assert.equal(reloaded.exchanges.length, 1, 'taken for a Naver login, which the server refuses')
+  assert.deepEqual(page.buttons(), ['설정으로 돌아가기'])
+})
+
+test('저장한 state를 지우지 못해도 연결을 끝낸다', async () => {
+  const { finishNaverLink, forgetNaverLink } = loadNaverLink()
+  const storage = { ...storageOf(linkingTab('s')), removeItem: () => { throw new Error('denied') } }
+  assert.doesNotThrow(() => forgetNaverLink(storage))
+  const sent = []
+  await finishNaverLink({ code: 'c', state: 's' }, async (payload) => { sent.push(payload) }, storage)
+  assert.deepEqual(sent, [{ code: 'c', state: 's' }])
+  await assert.rejects(
+    finishNaverLink({ code: 'c', state: 'refused' }, async () => { throw apiError(LINK_NOT_COMPLETED, 400) }, storage),
+    { message: LINK_NOT_COMPLETED },
+  )
 })
 
 test('연결이 끝나면 설정으로 간다', async () => {

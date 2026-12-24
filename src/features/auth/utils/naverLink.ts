@@ -1,4 +1,4 @@
-import { getSessionStorage } from './returnTo'
+import { getSessionStorage, type ReturnToStorage } from './returnTo'
 
 // 네이버는 로그인과 연결이 같은 콜백 주소로 돌아온다. 이 브라우저가 시작한 연결의 state를 기억해 구분한다.
 // 다른 origin을 거쳐 같은 탭으로 돌아오므로 sessionStorage에 두고, 인가 주소의 나머지는 저장하지 않는다.
@@ -6,8 +6,6 @@ const NAVER_LINK_KEY = 'pinit.naverLink'
 
 // 서버의 state(5분)보다 길게 보관한다. 늦게 돌아온 연결도 서버가 거절하고 그 문구를 보여 준다.
 const NAVER_LINK_TTL_MS = 10 * 60 * 1000
-
-type LinkStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 type StoredNaverLink = {
   state: string
@@ -17,7 +15,7 @@ type StoredNaverLink = {
 /** 연결을 시작할 때 부른다. 네이버로 보낼 주소에서 `state`만 저장한다. */
 export const rememberNaverLink = (
   authorizationUrl: string,
-  storage: LinkStorage | null = getSessionStorage(),
+  storage: ReturnToStorage | null = getSessionStorage(),
   now: number = Date.now(),
 ) => {
   if (!storage) return
@@ -35,7 +33,7 @@ export const rememberNaverLink = (
 
 /** 시작한 연결의 state. 읽어도 지우지 않는다. 없거나 만료·변조됐으면 null. */
 export const readNaverLinkState = (
-  storage: LinkStorage | null = getSessionStorage(),
+  storage: ReturnToStorage | null = getSessionStorage(),
   now: number = Date.now(),
 ): string | null => {
   if (!storage) return null
@@ -50,8 +48,8 @@ export const readNaverLinkState = (
   }
 }
 
-/** 연결이 끝났다. 취소하고 돌아왔을 때도 부른다. */
-export const forgetNaverLink = (storage: LinkStorage | null = getSessionStorage()) => {
+/** 연결을 한 번 썼다. 완료 요청을 보내기 직전과 취소하고 돌아왔을 때 부른다. */
+export const forgetNaverLink = (storage: ReturnToStorage | null = getSessionStorage()) => {
   try {
     storage?.removeItem(NAVER_LINK_KEY)
   } catch {
@@ -63,16 +61,16 @@ let latest: { state: string; result: Promise<void> } | null = null
 
 /**
  * 연결의 완료 요청. state는 한 번만 쓸 수 있어, 같은 state로 다시 부르면 새로 보내지 않고 처음 요청의 결과를 준다
- * (개발 모드의 이중 실행). 성공하든 실패하든 끝나면 저장한 state를 지운다.
+ * (개발 모드의 이중 실행). 저장한 state는 보내기 직전에 지운다. 답을 기다리다 새로고침해도 완료 요청이 또 나가지 않는다.
  */
 export const finishNaverLink = (
   payload: { code: string; state: string },
   complete: (payload: { code: string; state: string }) => Promise<void>,
-  storage: LinkStorage | null = getSessionStorage(),
+  storage: ReturnToStorage | null = getSessionStorage(),
 ): Promise<void> => {
   if (latest?.state !== payload.state) {
-    const result = complete(payload).finally(() => forgetNaverLink(storage))
-    latest = { state: payload.state, result }
+    forgetNaverLink(storage)
+    latest = { state: payload.state, result: complete(payload) }
   }
   return latest.result
 }
