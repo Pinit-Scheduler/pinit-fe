@@ -1,9 +1,10 @@
 import { ensureDeviceId, setAuthTokens } from '@shared/api/authTokens'
-import { buildAuthUrl } from '@shared/api/config'
+import { buildAuthUrl, USES_MOCK_API } from '@shared/api/config'
 import { httpClient } from '@shared/api/httpClient'
 import { refreshAccessTokenFromCookie } from '@shared/api/authSession'
+import type { AuthProvider } from '../utils/providers'
 
-export type AuthProvider = 'naver'
+export type { AuthProvider }
 
 export type LoginResponse = {
   token?: string
@@ -34,8 +35,9 @@ export type LoginPayload = {
   password: string
 }
 
+/** 브라우저를 보낼 로그인 시작 주소. 모의 모드에서는 제공자 대신 같은 앱을 거쳐 콜백으로 돌아온다(`src/mocks/loginMethods.ts`). */
 export const buildAuthorizeUrl = (provider: AuthProvider) =>
-  buildAuthUrl(`/login/oauth2/authorize/${provider}`)
+  USES_MOCK_API ? `/__mock/authorize/${provider}` : buildAuthUrl(`/login/oauth2/authorize/${provider}`)
 
 export const exchangeSocialLogin = async (provider: AuthProvider, payload: SocialLoginPayload) => {
   const query = new URLSearchParams()

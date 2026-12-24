@@ -15,7 +15,7 @@ const enableMockApi =
 
 if (enableMockApi) {
   const { setupMockServer } = await import('./mocks/mockServer')
-  setupMockServer()
+  await setupMockServer()
 }
 
 // Inside the Pinit app's WebView: hide the bottom tab and let the app renew the session.

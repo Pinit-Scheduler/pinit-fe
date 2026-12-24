@@ -14,7 +14,6 @@ import type { OAuthDecisionRequest } from '../features/oauth/types/oauth'
 import type {
   LoginPayload,
   SignupPayload,
-  SocialLoginPayload,
 } from '../features/auth/api/auth'
 import {
   activeScheduleId,
@@ -45,6 +44,7 @@ import { handleRecurrences } from './recurrences'
 import { handleTrash, moveScheduleToTrash, moveTaskToTrash } from './trash'
 import { handleCalibration } from './calibration'
 import { handleEmailAuth, isMockEmailRequired, registerMockMemberEmail, verifyMockSignupEmail } from './emailAuth'
+import { exchangeMockSocialLogin, handleLoginMethods } from './loginMethods'
 import { handleStatisticsReport } from './statisticsReport'
 import { readMockRefreshCookie, readMockRefreshFailure, setMockRefreshCookie } from './refreshCookie'
 import {
@@ -180,15 +180,8 @@ const handleAuth = async (path: string, method: string, request: Request) => {
     return json({ token: makeToken(memberId), refreshToken: 'mock-refresh' })
   }
 
-  const socialLoginMatch = path.match(/^\/v0\/login\/oauth2\/code\/([^/]+)$/)
-  if (method === 'GET' && socialLoginMatch) {
-    const body = await readJson<SocialLoginPayload>(request)
-    if (body?.error) {
-      return json({ message: body.errorDescription || '소셜 로그인 실패' }, 400)
-    }
-    setMockRefreshCookie(1)
-    return json({ token: makeToken(1), refreshToken: 'mock-refresh' })
-  }
+  if (method === 'GET' && /^\/v0\/login\/oauth2\/code\/[^/]+$/.test(path))
+    return exchangeMockSocialLogin(new URL(request.url).searchParams)
 
   return null
 }
@@ -863,6 +856,9 @@ export const handleMockRequest = async (
 
   const emailAuth = await handleEmailAuth(path, method, request)
   if (emailAuth) return emailAuth
+
+  const loginMethods = await handleLoginMethods(path, method, request)
+  if (loginMethods) return loginMethods
 
   // 작업 쪼개기 경로(ADR-0035). 제안 상세·검사를 먼저 보고, 나머지와 작업 응답의 잠금은 taskSplit이 정한다.
   const splitProposals = await handleSplitProposalRoutes(path, method, request)

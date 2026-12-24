@@ -6,6 +6,10 @@ const SERVICE_VERSIONS = {
   notification: DEFAULT_VERSION,
 } as const
 
+/** 개발 모드의 모의 API(README). 운영 빌드에서는 언제나 false이고, 이 값으로 가른 코드는 번들에 남지 않는다. */
+export const USES_MOCK_API =
+  import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API === 'true'
+
 const normalizeVersion = (version?: string) =>
   (version ?? '').replace(/^\/+|\/+$/g, '')
 

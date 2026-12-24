@@ -4,6 +4,7 @@
  * reload the way the cookie does; the rest of the mock state still starts over.
  */
 const COOKIE_KEY = 'pinit.mock.refreshCookie'
+const ISSUED_AT_KEY = 'pinit.mock.refreshIssuedAt'
 const FAILURE_KEY = 'pinit.mock.refreshFailure'
 
 /** A refresh that gets no answer about the session: 'network' (no response) or 'unavailable' (502 page). */
@@ -34,8 +35,17 @@ const read = (key: string) => {
   }
 }
 
-export const setMockRefreshCookie = (memberId: number | null) =>
+/** When the login behind the cookie happened (ms). Social accounts prove a recent login with it. */
+export const setMockRefreshIssuedAt = (issuedAt: number | null) =>
+  write(ISSUED_AT_KEY, issuedAt === null ? null : String(issuedAt))
+
+export const readMockRefreshIssuedAt = () => Number(read(ISSUED_AT_KEY)) || 0
+
+/** Every new cookie counts as a login that happened now. */
+export const setMockRefreshCookie = (memberId: number | null) => {
   write(COOKIE_KEY, memberId === null ? null : String(memberId))
+  setMockRefreshIssuedAt(memberId === null ? null : Date.now())
+}
 
 export const readMockRefreshCookie = (): number | null => {
   const value = Number(read(COOKIE_KEY))

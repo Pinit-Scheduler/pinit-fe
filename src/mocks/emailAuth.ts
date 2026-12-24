@@ -1,6 +1,7 @@
 import type { EmailCodePurpose, PasswordResetPayload, EmailRegistrationPayload } from '../features/auth/api/email'
 import { mockCategoryOwnerId } from './categories'
 import { mockUsers } from './db'
+import { readMockLoginMember } from './loginMethods'
 
 // 개발용 모크. 이메일 인증 규칙(코드 해시·실패 횟수·발송 한도)은 서버(이메일 인증·비밀번호 찾기 설계 §6·§7)에 있고,
 // 여기서는 화면 확인에 필요한 흐름만 흉내 낸다. 발급한 코드는 메일 대신 콘솔에 남긴다.
@@ -90,13 +91,18 @@ export const handleEmailAuth = async (path: string, method: string, request: Req
   if (isAccount) {
     const user = mockUsers.find((candidate) => candidate.id === owner)
     if (!user) return json({ message: '회원을 찾을 수 없습니다.' }, 404)
-    const email = memberEmails.get(owner)
+    const { kind, methods } = readMockLoginMember(owner)
+    const isSocial = kind === 'social'
+    // 소셜 회원은 아이디, 이메일, 비밀번호가 없고 이메일을 등록하지 않는다.
+    const email = isSocial ? undefined : memberEmails.get(owner)
     return json({
-      username: user.username,
+      username: isSocial ? null : user.username,
       nickname: user.nickname,
-      socialLogin: false,
+      socialLogin: isSocial,
       email: email ? maskEmail(email) : null,
-      emailRequired: !email,
+      emailRequired: !isSocial && !email,
+      hasPassword: !isSocial,
+      loginMethods: methods,
     })
   }
 

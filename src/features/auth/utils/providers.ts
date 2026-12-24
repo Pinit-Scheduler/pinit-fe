@@ -1,0 +1,34 @@
+export type AuthProvider = 'naver' | 'google' | 'apple' | 'kakao'
+
+/** 화면과 문구에서 제공자를 늘어놓는 순서. BE의 `LoginProviders`와 같다. */
+export const PROVIDERS: readonly AuthProvider[] = ['naver', 'google', 'apple', 'kakao']
+
+export const PROVIDER_NAMES: Record<AuthProvider, string> = {
+  naver: '네이버',
+  google: 'Google',
+  apple: 'Apple',
+  kakao: '카카오',
+}
+
+export const parseProvider = (value: unknown): AuthProvider | null =>
+  PROVIDERS.find((provider) => provider === value) ?? null
+
+/**
+ * 로그인 버튼을 보여 줄 제공자. `raw`는 쉼표로 이은 `VITE_SOCIAL_PROVIDERS`다.
+ * 어떤 제공자가 켜졌는지 알려 주는 API가 없어 빌드할 때 정한다. 네이버는 언제나 있다.
+ */
+export const enabledProviders = (raw: string | undefined): AuthProvider[] => {
+  const listed = (raw ?? '').split(',').map((name) => name.trim().toLowerCase())
+  return PROVIDERS.filter((provider) => provider === 'naver' || listed.includes(provider))
+}
+
+/** 예: 'Google 또는 카카오'. 받은 순서와 관계없이 `PROVIDERS` 순서로 잇는다. */
+export const joinProviderNames = (providers: AuthProvider[]): string =>
+  PROVIDERS.filter((provider) => providers.includes(provider))
+    .map((provider) => PROVIDER_NAMES[provider])
+    .join(' 또는 ')
+
+const IN_APP_BROWSER = /KAKAOTALK|NAVER\(inapp|Instagram|\bFB(?:AN|AV|_IAB)\b|\bLine\//i
+
+/** 카카오톡, 네이버, 인스타그램, 페이스북, 라인 앱이 링크를 여는 화면. Google은 이런 웹뷰의 로그인을 막는다. */
+export const isInAppBrowser = (userAgent: string): boolean => IN_APP_BROWSER.test(userAgent)
