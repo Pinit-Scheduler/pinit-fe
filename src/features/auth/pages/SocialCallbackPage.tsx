@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { completeNaverLink } from '@features/settings/api/loginMethods'
 import { refreshSession } from '@shared/api/authSession'
 import { getRequestFailureMessage } from '@shared/api/errorMessage'
 import { exchangeSocialLogin } from '../api/auth'
 import useNavigateAfterLogin from '../hooks/useNavigateAfterLogin'
+import { finishNaverLink, forgetNaverLink, readNaverLinkState } from '../utils/naverLink'
 import {
   callbackExit,
   finishRedirectLogin,
   planCallback,
+  SOCIAL_LINK_FAILED,
   SOCIAL_LOGIN_FAILED,
   type CallbackPlan,
 } from '../utils/socialCallback'
@@ -39,10 +42,8 @@ const SocialCallbackPage = () => {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const navigateAfterLogin = useNavigateAfterLogin()
-  const plan = useMemo(
-    () => planCallback(provider, searchParams.toString(), null),
-    [provider, searchParams],
-  )
+  // 연결이 끝나면 저장한 state를 지우므로 할 일은 처음에 한 번만 정한다. 다시 정하면 연결이 로그인으로 바뀐다.
+  const [plan] = useState(() => planCallback(provider, searchParams.toString(), readNaverLinkState()))
   const [progress, setProgress] = useState(() => initialProgress(plan))
   const [attempt, setAttempt] = useState(0)
 
@@ -82,12 +83,24 @@ const SocialCallbackPage = () => {
           if (isCancelled) return
           setProgress(stopped(getRequestFailureMessage(err, SOCIAL_LOGIN_FAILED)))
         })
+    } else if (plan.kind === 'naver-link') {
+      finishNaverLink({ code: plan.code, state: plan.state }, completeNaverLink)
+        .then(() => {
+          if (!isCancelled) navigate('/app/settings?linked=naver', { replace: true })
+        })
+        .catch((err) => {
+          if (isCancelled) return
+          setProgress(stopped(getRequestFailureMessage(err, SOCIAL_LINK_FAILED)))
+        })
+    } else if (plan.kind === 'to-settings') {
+      forgetNaverLink()
+      navigate(plan.path, { replace: true })
     }
 
     return () => {
       isCancelled = true
     }
-  }, [plan, payload, attempt, navigateAfterLogin])
+  }, [plan, payload, attempt, navigate, navigateAfterLogin])
 
   const retry = () => {
     setProgress(WORKING)

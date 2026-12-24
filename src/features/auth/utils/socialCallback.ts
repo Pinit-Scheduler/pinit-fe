@@ -11,6 +11,7 @@ import { parseProvider } from './providers'
 import { socialErrorMessage } from './socialResult'
 
 export const SOCIAL_LOGIN_FAILED = '소셜 로그인을 마치지 못했어요.'
+export const SOCIAL_LINK_FAILED = '계정을 연결하지 못했어요.'
 
 /**
  * 콜백 화면이 할 일.

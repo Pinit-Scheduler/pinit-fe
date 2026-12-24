@@ -537,27 +537,34 @@ const NO_ANSWER_MESSAGE = '소셜 로그인을 마치지 못했어요. 인터넷
 const jwt = (sub, seconds = 3600) =>
   `h.${btoa(JSON.stringify({ sub, exp: Math.floor(Date.now() / 1000) + seconds }))}.s`
 
+const loadNaverLink = (globals = { URL }) => loadModule('../src/features/auth/utils/naverLink.ts', {
+  './returnTo': loadModule('../src/features/auth/utils/returnTo.ts', {}, globals),
+}, globals)
+
+const storageOf = (values) => ({
+  getItem: (key) => values.get(key) ?? null,
+  setItem: (key, value) => values.set(key, String(value)),
+  removeItem: (key) => values.delete(key),
+})
+
 /**
- * 브라우저 하나의 콜백 화면. 저장소, 세션 갱신, 네이버 교환은 실제 모듈이고 서버의 답만 정한다.
+ * 브라우저 하나의 콜백 화면. 저장소, 세션 갱신, 네이버 교환과 연결은 실제 모듈이고 서버의 답만 정한다.
  * `answers`는 /v0/refresh의 답을 차례로 준다. `open()`은 같은 문서에서 화면을 새로 마운트한다.
+ * `tab`은 sessionStorage의 내용이다. 같은 `tab`으로 다시 부르면 새로고침한 화면이다.
+ * `strict`는 개발 모드의 StrictMode처럼 상태를 둔 채 effect를 실행, 정리, 다시 실행한다.
  */
-const callback = (address, { answers = [], stored = {}, exchange } = {}) => {
+const callback = (address, { answers = [], stored = {}, exchange, complete, tab = new Map(), strict = false } = {}) => {
   const { pathname, search } = new URL(address, APP)
   const values = new Map(Object.entries(stored))
-  const window = Object.assign(new EventTarget(), {
-    localStorage: {
-      getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => values.set(key, String(value)),
-      removeItem: (key) => values.delete(key),
-    },
-  })
+  const window = Object.assign(new EventTarget(), { localStorage: storageOf(values), sessionStorage: storageOf(tab) })
   const refreshes = []
   const exchanges = []
+  const completions = []
   const entered = []
   const moves = []
   const logs = []
   const log = (...args) => logs.push(args.map((arg) => (arg instanceof Error ? arg.stack : JSON.stringify(arg))).join(' '))
-  const globals = { window, Event, atob, console: { log, warn: log, error: log } }
+  const globals = { window, Event, URL, atob, console: { log, warn: log, error: log } }
   const config = { buildAuthUrl: (path) => `${API}${path}`, USES_MOCK_API: false }
 
   const tokens = loadModule('../src/shared/api/authTokens.ts', {}, globals)
@@ -583,6 +590,16 @@ const callback = (address, { answers = [], stored = {}, exchange } = {}) => {
     },
     '@shared/api/authSession': session,
   }, globals)
+  const settingsApi = loadModule('../src/features/settings/api/loginMethods.ts', {
+    '@shared/api/config': config,
+    '@shared/api/httpClient': {
+      httpClient: async (url, init) => {
+        completions.push({ url, body: plain(init.json) })
+        return complete()
+      },
+    },
+  }, globals)
+  const naverLink = loadNaverLink(globals)
   const social = loadModule('../src/features/auth/utils/socialCallback.ts', {
     '@shared/api/authTokens': tokens,
     '@shared/api/errorMessage': errorMessage,
@@ -594,8 +611,12 @@ const callback = (address, { answers = [], stored = {}, exchange } = {}) => {
   const navigate = (path, options) => moves.push([path, plain(options)])
   const open = () => {
     const runner = hookRunner()
+    const useEffect = (effect, deps) => runner.react.useEffect(() => {
+      if (strict) effect()?.()
+      return effect()
+    }, deps)
     const Page = loadModule('../src/features/auth/pages/SocialCallbackPage.tsx', {
-      react: runner.react,
+      react: { ...runner.react, useEffect },
       'react/jsx-runtime': jsxRuntime,
       'react-router-dom': {
         useParams: () => ({ provider: pathname.split('/').at(-1) }),
@@ -607,6 +628,8 @@ const callback = (address, { answers = [], stored = {}, exchange } = {}) => {
       '../api/auth': authApi,
       '../hooks/useNavigateAfterLogin': { default: () => navigateAfterLogin },
       '../utils/socialCallback': social,
+      '../utils/naverLink': naverLink,
+      '@features/settings/api/loginMethods': settingsApi,
     }, globals).default
     const render = () => runner.render(() => Page())
     const buttons = (node = render()) => {
@@ -625,7 +648,7 @@ const callback = (address, { answers = [], stored = {}, exchange } = {}) => {
       unmount: runner.unmount,
     }
   }
-  return { open, social, session, tokens, values, refreshes, exchanges, entered, moves, logs }
+  return { open, social, naverLink, session, tokens, values, tab, refreshes, exchanges, completions, entered, moves, logs }
 }
 
 const signsInAs = (sub) => () => Response.json({ token: jwt(sub) })
@@ -672,6 +695,7 @@ test('제공자가 준 설명과 비밀값은 화면과 로그에 나오지 않�
     callback(`/login/callback/google?error=evil-5&${query}`),
     callback(`/login/callback/google?${query}`, { answers: [offline] }),
     callback(`/login/callback/naver?error=evil-5&${query}`, { exchange: refused }),
+    callback(`/login/callback/naver?${query}`, { tab: linkingTab(SECRETS.state), complete: refused }),
     callback(`/login/callback/evil-5?${query}`),
   ]
   for (const env of envs) {
@@ -820,6 +844,180 @@ test('네이버의 state가 시작한 연결과 같을 때만 연결로 다룬�
     ['?code=c&state=s', null], ['?code=c&state=s', 'other'], ['?code=c', null], ['?code=c&state=', ''],
     ['?error=access_denied&state=s', null], ['', null],
   ]) assert.deepEqual(plan(search, state), { kind: 'naver-login' }, `${search} ${state}`)
+})
+
+const naverAuthorization = (state) =>
+  `https://nid.naver.com/oauth2.0/authorize?response_type=code&client_id=client-6&state=${encodeURIComponent(state)}`
+
+/** 연결을 시작한 탭의 sessionStorage. `age`는 시작한 뒤 지난 시간(ms)이다. */
+const linkingTab = (state, age = 0) => {
+  const tab = new Map()
+  loadNaverLink().rememberNaverLink(naverAuthorization(state), storageOf(tab), Date.now() - age)
+  return tab
+}
+
+const COMPLETE_URL = `${API}/me/login-methods/naver/link/complete`
+
+test('네이버 연결은 state만 10분 동안 기억한다', () => {
+  const { rememberNaverLink, readNaverLinkState } = loadNaverLink()
+  const tab = new Map()
+  const storage = storageOf(tab)
+  const now = 1_000_000_000
+  assert.equal(readNaverLinkState(storage, now), null)
+  rememberNaverLink(naverAuthorization('a+/b='), storage, now)
+  const kept = [...tab.values()].join()
+  assert.equal(kept.includes('naver.com') || kept.includes('client-6'), false, 'the address is not kept')
+  assert.equal(readNaverLinkState(storage, now), 'a+/b=')
+  assert.equal(readNaverLinkState(storage, now + 10 * MINUTE), 'a+/b=', 'reading does not use it up')
+  assert.equal(readNaverLinkState(storage, now + 10 * MINUTE + 1), null)
+  assert.equal(readNaverLinkState(storage, now - 1), null)
+
+  rememberNaverLink(naverAuthorization('second'), storage, now)
+  assert.equal(readNaverLinkState(storage, now), 'second')
+  const [key] = tab.keys()
+  for (const broken of ['', '{', 'null', '"second"', '{"state":"second"}', `{"state":"","savedAt":${now}}`, `{"state":1,"savedAt":${now}}`]) {
+    tab.set(key, broken)
+    assert.equal(readNaverLinkState(storage, now), null, broken)
+  }
+
+  tab.clear()
+  for (const address of ['', 'not an address', 'https://nid.naver.com/authorize', 'https://nid.naver.com/authorize?state=']) {
+    rememberNaverLink(address, storage, now)
+    assert.equal(tab.size, 0, address)
+  }
+  // 저장소를 쓸 수 없는 브라우저에서도 던지지 않는다.
+  const refuse = () => { throw new Error('denied') }
+  const denied = { getItem: refuse, setItem: refuse, removeItem: refuse }
+  for (const unusable of [null, denied]) {
+    rememberNaverLink(naverAuthorization('s'), unusable, now)
+    assert.equal(readNaverLinkState(unusable, now), null)
+  }
+})
+
+test('저장한 state와 같을 때만 연결이다', async () => {
+  const cases = [
+    ['same', linkingTab('s'), true],
+    ['almost expired', linkingTab('s', 9 * MINUTE), true],
+    ['different', linkingTab('other'), false],
+    ['missing', new Map(), false],
+    ['expired', linkingTab('s', 11 * MINUTE), false],
+  ]
+  for (const [name, tab, isLink] of cases) {
+    const env = callback('/login/callback/naver?code=c&state=s', {
+      tab, exchange: () => ({ token: jwt('7') }), complete: () => undefined,
+    })
+    env.open()
+    await settle()
+    assert.deepEqual(env.completions, isLink ? [{ url: COMPLETE_URL, body: { code: 'c', state: 's' } }] : [], name)
+    assert.deepEqual(
+      env.exchanges.map(({ url }) => url),
+      isLink ? [] : [`${API}/login/oauth2/code/naver?code=c&state=s`],
+      name,
+    )
+    assert.equal(env.entered.length, isLink ? 0 : 1, name)
+  }
+})
+
+test('연결하다 취소하면 설정으로 간다', async () => {
+  for (const [query, error] of [['error=access_denied&state=s', 'cancelled'], ['state=s', 'login_not_completed']]) {
+    for (const strict of [false, true]) {
+      const env = callback(`/login/callback/naver?${query}`, { tab: linkingTab('s'), strict })
+      const page = env.open()
+      await settle()
+      page.html()
+      assert.ok(env.moves.length > 0)
+      for (const move of env.moves) assert.deepEqual(move, [`/app/settings?error=${error}`, { replace: true }])
+      assert.equal(env.exchanges.length + env.completions.length + env.refreshes.length, 0)
+      assert.equal(env.tab.size, 0, 'the link is over')
+    }
+  }
+})
+
+test('완료 요청은 한 번만 보낸다', async () => {
+  const { finishNaverLink } = loadNaverLink()
+  const tab = linkingTab('s')
+  const waiting = deferred()
+  const sent = []
+  const complete = (payload) => {
+    sent.push(payload)
+    return waiting.promise
+  }
+  const both = ['s', 's'].map((state) => finishNaverLink({ code: 'c', state }, complete, storageOf(tab)))
+  assert.equal(sent.length, 1)
+  assert.equal(tab.size, 1, 'kept until the server answers')
+  waiting.resolve()
+  await Promise.all(both)
+  assert.equal(tab.size, 0)
+  // state는 한 번만 쓸 수 있어 끝난 뒤에 불러도 다시 보내지 않는다. 다음 연결은 새 state다.
+  await finishNaverLink({ code: 'c', state: 's' }, complete, storageOf(tab))
+  assert.equal(sent.length, 1)
+  await finishNaverLink({ code: 'c', state: 'next' }, complete, storageOf(tab))
+  assert.equal(sent.length, 2)
+
+  // 저장한 값이 지워진 뒤에 화면을 다시 그려도 로그인으로 바뀌지 않는다.
+  for (const [answer, moves] of [[() => undefined, 1], [() => { throw apiError(LINK_NOT_COMPLETED, 400) }, 0]]) {
+    const answered = deferred()
+    const env = callback('/login/callback/naver?code=c&state=s', {
+      tab: linkingTab('s'), strict: true, complete: () => answered.promise.then(answer),
+    })
+    env.open().unmount()
+    const page = env.open()
+    answered.resolve()
+    await settle()
+    page.html()
+    await settle()
+    page.html()
+    assert.equal(env.completions.length, 1)
+    assert.equal(env.exchanges.length, 0)
+    assert.equal(env.moves.length, moves)
+    assert.equal(env.tab.size, 0)
+  }
+})
+
+test('연결이 끝나면 설정으로 간다', async () => {
+  const token = jwt('7')
+  const env = callback('/login/callback/naver?code=c&state=s', {
+    tab: linkingTab('s'), stored: { [ACCESS_TOKEN]: token }, complete: () => undefined,
+  })
+  env.open()
+  await settle()
+  assert.deepEqual(env.moves, [['/app/settings?linked=naver', { replace: true }]])
+  assert.deepEqual([...env.values], [[ACCESS_TOKEN, token]], 'the session is left as it was')
+  assert.equal(env.exchanges.length + env.refreshes.length, 0)
+  assert.deepEqual(env.entered, [], 'this is not a login')
+  assert.equal(env.tab.size, 0)
+})
+
+test('거절은 서버 문구를 보여 준다', async () => {
+  const signedIn = { [ACCESS_TOKEN]: jwt('7') }
+  const address = '/login/callback/naver?code=c&state=s'
+  const cases = [
+    [apiError('이미 다른 핀잇 계정에 연결된 네이버 계정이에요.', 400), '이미 다른 핀잇 계정에 연결된 네이버 계정이에요.'],
+    [apiError(LINK_NOT_COMPLETED, 400), LINK_NOT_COMPLETED],
+    [apiError('', 502), '계정을 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'],
+    [apiError('Failed to fetch', 0), '계정을 연결하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'],
+  ]
+  for (const [error, message] of cases) {
+    const env = callback(address, { tab: linkingTab('s'), stored: signedIn, complete: () => { throw error } })
+    const page = env.open()
+    await settle()
+    assert.ok(page.html().includes(message), message)
+    assert.deepEqual(page.buttons(), ['설정으로 돌아가기'], 'a state is good for one request')
+    page.click('설정으로 돌아가기')
+    assert.deepEqual(env.moves, [['/app/settings', { replace: true }]])
+    assert.equal(env.exchanges.length, 0)
+
+    // 새로고침하면 저장한 값이 없어 네이버 로그인으로 처리되고 서버가 거절한다. 그래도 설정으로 갈 수 있다.
+    const reloaded = callback(address, {
+      tab: env.tab, stored: signedIn, exchange: () => { throw apiError(LOGIN_NOT_COMPLETED, 400) },
+    })
+    const again = reloaded.open()
+    await settle()
+    assert.equal(reloaded.completions.length, 0)
+    assert.equal(reloaded.exchanges.length, 1)
+    assert.ok(again.html().includes(LOGIN_NOT_COMPLETED))
+    assert.deepEqual(again.buttons(), ['설정으로 돌아가기'])
+  }
 })
 
 test('모르는 제공자는 멈춘다', async () => {

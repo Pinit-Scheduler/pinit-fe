@@ -12,7 +12,7 @@ type StoredReturnTo = {
   savedAt: number
 }
 
-const getSessionStorage = (): ReturnToStorage | null => {
+export const getSessionStorage = (): ReturnToStorage | null => {
   try {
     return typeof window === 'undefined' ? null : window.sessionStorage
   } catch {
