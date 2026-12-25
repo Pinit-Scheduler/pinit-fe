@@ -45,6 +45,7 @@ import { handleTrash, moveScheduleToTrash, moveTaskToTrash } from './trash'
 import { handleCalibration } from './calibration'
 import { handleEmailAuth, isMockEmailRequired, registerMockMemberEmail, verifyMockSignupEmail } from './emailAuth'
 import { exchangeMockSocialLogin, handleLoginMethods } from './loginMethods'
+import { handleTermsAgreement, recordMockSignupTerms } from './termsAgreement'
 import { handleStatisticsReport } from './statisticsReport'
 import { readMockRefreshCookie, readMockRefreshFailure, setMockRefreshCookie } from './refreshCookie'
 import {
@@ -161,6 +162,7 @@ const handleAuth = async (path: string, method: string, request: Request) => {
       zoneOffset: 'UTC+09:00',
     })
     registerMockMemberEmail(nextId, body.email)
+    recordMockSignupTerms(nextId, body.termsVersion)
     return noContent(201)
   }
 
@@ -859,6 +861,9 @@ export const handleMockRequest = async (
 
   const loginMethods = await handleLoginMethods(path, method, request)
   if (loginMethods) return loginMethods
+
+  const termsAgreement = await handleTermsAgreement(path, method, request)
+  if (termsAgreement) return termsAgreement
 
   // 작업 쪼개기 경로(ADR-0035). 제안 상세·검사를 먼저 보고, 나머지와 작업 응답의 잠금은 taskSplit이 정한다.
   const splitProposals = await handleSplitProposalRoutes(path, method, request)

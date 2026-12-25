@@ -23,6 +23,8 @@ export type AccountInfo = {
   hasPassword?: boolean
   /** 연결한 제공자. 네이버, Google, Apple, 카카오 순서다. 비밀번호가 있는 계정에도 있을 수 있다. */
   loginMethods?: LoginMethod[]
+  /** 가장 최근에 동의한 이용약관의 버전. 동의한 적이 없으면 null이고, 예전 서버의 응답에는 없다. */
+  agreedTermsVersion?: string | null
 }
 
 export type ChangePasswordPayload = {

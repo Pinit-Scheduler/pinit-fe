@@ -11,10 +11,10 @@ export const useDayKey = (): string => {
   return `${toDateKey(getTodayWithOffset(offsetMinutes))}@${offsetMinutes}`
 }
 
-/** R1. 오늘 카드와 완료 확인 시트가 함께 읽는다. 작업·일정이 바뀌면 다시 읽는다. */
-export const useDayOpeningToday = () => {
+/** R1. 오늘 카드와 완료 확인 시트가 함께 읽는다. 작업·일정이 바뀌면 다시 읽는다. `enabled`가 false면 읽지 않는다. */
+export const useDayOpeningToday = (enabled = true) => {
   const dayKey = useDayKey()
-  const query = useRevalidatingQuery<DayOpeningToday>(todayQueryKey(dayKey), fetchDayOpeningToday, {
+  const query = useRevalidatingQuery<DayOpeningToday>(enabled ? todayQueryKey(dayKey) : null, fetchDayOpeningToday, {
     invalidateOn: ['task', 'schedule'],
     errorMessage: LABELS.todayCard.failed,
   })

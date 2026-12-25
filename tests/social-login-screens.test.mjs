@@ -56,9 +56,13 @@ const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KH
 const KAKAOTALK = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KAKAOTALK 10.8.5'
 const GOOGLE_BLOCKED = '이 브라우저에서는 Google 로그인을 쓸 수 없어요. Safari나 Chrome에서 핀잇을 열어 주세요.'
 
+const LegalLink = ({ to, children }) => React.createElement('a', { href: to }, children)
+const TermsNotice = load('features/legal/components/TermsNotice.tsx', { ...ui, './LegalLink': { default: LegalLink } }).default
+
 /** 로그인 화면. 이동한 주소는 `moves`에 남는다. */
 const loginPage = ({ enabled, userAgent = CHROME, login = async () => ({}) } = {}) => {
   const moves = []
+  const terms = []
   const window = Object.assign(new EventTarget(), {
     location: { set href(address) { moves.push(address) } },
     navigator: { userAgent },
@@ -68,7 +72,16 @@ const loginPage = ({ enabled, userAgent = CHROME, login = async () => ({}) } = {
     react: { ...runner.react, Fragment: React.Fragment },
     'react/jsx-runtime': jsxRuntime,
     'react-router-dom': { Link },
-    '../api/auth': { buildAuthorizeUrl: (provider) => `/authorize/${provider}`, login },
+    '../api/auth': {
+      buildAuthorizeUrl: (provider, termsVersion) => {
+        terms.push([provider, termsVersion])
+        return `/authorize/${provider}`
+      },
+      login,
+    },
+    '../utils/loginTerms': { rememberLoginTerms: (version) => terms.push(['remember', version]) },
+    '@features/legal/components/TermsNotice': { default: TermsNotice },
+    '@features/legal/termsVersion': { TERMS_VERSION: '1' },
     '@shared/api/authTokens': { clearLogoutMarker() {} },
     '@shared/api/config': { SOCIAL_PROVIDERS: enabled },
     '@shared/api/errorMessage': errorMessage,
@@ -91,6 +104,8 @@ const loginPage = ({ enabled, userAgent = CHROME, login = async () => ({}) } = {
   return {
     html,
     moves,
+    /** 인가 주소에 실은 약관 버전과 네이버를 위해 기억한 버전. */
+    terms,
     window,
     /** 제공자 버튼의 여는 태그와 보이는 글자. */
     buttons: () => [...html().matchAll(/<button([^>]*login__btn--provider[^>]*)>(.*?)<\/button>/g)]
@@ -154,6 +169,20 @@ test('이동 중에는 누른 버튼만 바쁨으로 표시한다', () => {
   naver.press('naver')
   assert.deepEqual(naver.moves, ['/authorize/naver'])
   assert.deepEqual(labels(naver), ['네이버로 이동 중...'])
+})
+
+test('소셜 로그인 버튼 아래에 약관 문장을 두고 보여 준 버전을 보낸다', () => {
+  const page = loginPage({ enabled: 'google,kakao' })
+  const after = page.html().split('카카오 로그인').at(-1).replace(/<br\/>/g, '\n').replace(/<[^>]+>/g, '').replaceAll('\u00a0', ' ')
+  assert.ok(after.startsWith(
+    '처음 로그인하면 가입돼요. 가입하면 이용약관에 동의하게 돼요. 만 14세부터 가입할 수 있어요.\n개인정보처리방침 보기',
+  ), after)
+  page.press('kakao')
+  assert.deepEqual(page.terms, [['kakao', '1']])
+
+  const naver = loginPage()
+  naver.press('naver')
+  assert.deepEqual(naver.terms, [['remember', '1'], ['naver', '1']], 'the callback screen sends it for naver')
 })
 
 test('되살아난 화면에서는 버튼이 다시 눌린다', () => {
@@ -235,6 +264,7 @@ const callbackPage = (address, { token = null, linkState = null, answer = () => 
     '../utils/authPaths': load('features/auth/utils/authPaths.ts'),
     '../utils/emailRequirement': {},
     '../utils/currentTokenSubject': {},
+    '../utils/loginTerms': { forgetLoginTerms() {}, readLoginTerms: () => null },
     '../utils/reauth': { forgetReauth() {}, readReauthSubject: () => null },
     '../hooks/useNavigateAfterLogin': { default: () => () => {} },
     '../utils/naverLink': { finishNaverLink: answer, forgetNaverLink() {}, readNaverLinkState: () => linkState },
@@ -311,7 +341,11 @@ const buttonNames = (shown) => [...shown.matchAll(/<button([^>]*)>(.*?)<\/button
 /** 두 영역이 함께 쓰는 다시 로그인 버튼. 기억한 주소와 이동은 `events`에 남는다. */
 const reauthButtons = (events, { window, enabled, userAgent }) => load('features/settings/components/ReauthButtons.tsx', {
   ...ui,
-  '@features/auth/api/auth': { buildAuthorizeUrl: (provider) => `/authorize/${provider}` },
+  '@features/auth/api/auth': {
+    // 다시 로그인은 가입이 아니므로 약관 버전을 싣지 않는다.
+    buildAuthorizeUrl: (provider, ...rest) => { assert.equal(rest.length, 0); return `/authorize/${provider}` },
+  },
+  '@features/auth/utils/loginTerms': { forgetLoginTerms() {} },
   '@features/auth/utils/providers': providers,
   '@features/auth/utils/reauth': { rememberReauth: () => events.push(['remember member']) },
   '@features/auth/utils/returnTo': { rememberReturnTo: (path) => events.push(['return to', path]) },

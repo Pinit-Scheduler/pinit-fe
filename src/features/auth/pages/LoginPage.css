@@ -429,6 +429,23 @@
   color: var(--workspace-ink);
 }
 
+/* 가입하면 약관에 동의하게 된다는 문장(TermsNotice). */
+.login__terms {
+  color: var(--workspace-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+
+.login__terms a {
+  color: var(--workspace-blue);
+  font-weight: 500;
+}
+
+.login__providers + .login__terms {
+  margin-top: 16px;
+}
+
 .signup__sent {
   display: flex;
   flex-direction: column;

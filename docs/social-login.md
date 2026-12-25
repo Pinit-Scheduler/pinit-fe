@@ -33,6 +33,7 @@ BE의 계정 응답에 `loginMethods`가 없으면(예전 서버) "로그인 수
 | Google, Apple, 카카오 | BE가 로그인을 끝내고 refresh 쿠키를 심은 뒤 보낸다 | 세션 갱신(`refreshSession`)만 한다. `error`가 있으면 요청하지 않고 문구를 보인다 |
 | 네이버 | FE가 주소의 `code`와 `state`를 `GET /v0/login/oauth2/code/naver`로 보낸다 | 응답의 access token을 저장한다. 네이버가 준 `error`도 그대로 BE에 보낸다 |
 
+- 로그인 화면에서 시작한 로그인은 그 화면이 보여 준 약관 버전도 보낸다. 다시 로그인과 연결은 보내지 않는다([약관 동의](terms-agreement.md#버전을-보내는-곳)).
 - 갱신하기 전에 이 기기의 로그아웃 표시를 지운다. 표시가 있으면 `refreshSession`이 서버에 묻지 않는다. 서버가 세션이 없다고 답하면 되돌린다.
 - 갱신이 일시적으로 실패하면(응답 없음, 5xx 등) "다시 시도"를 보인다. 로그인은 끝났으므로 제공자부터 다시 하지 않는다.
 - 주소의 `error`는 정해 둔 코드의 문구로만 바꾼다. 모르는 코드는 `login_not_completed`로 본다. 받은 값과 `error_description`은 화면에 쓰지 않는다(`socialResult.ts`).

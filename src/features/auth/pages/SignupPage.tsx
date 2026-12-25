@@ -19,6 +19,8 @@ import { EmailCodeInput, EmailCodeRequestField } from '../components/EmailCodeFi
 import { standaloneFocusProps, useAuthPageScroll } from '../hooks/useAuthPageLayout'
 import useEmailCode from '../hooks/useEmailCode'
 import { useToast } from '@contexts/ToastContext'
+import TermsNotice from '@features/legal/components/TermsNotice'
+import { TERMS_VERSION } from '@features/legal/termsVersion'
 import AuthMessage from '../components/AuthMessage'
 import './LoginPage.css'
 
@@ -124,6 +126,7 @@ const SignupPage = () => {
         nickname: values.nickname.trim(),
         email: normalizeEmail(values.email),
         code: values.code,
+        termsVersion: TERMS_VERSION,
       })
       addToast('회원가입을 마쳤어요. 로그인해 주세요.', 'success')
       navigate('/login', { replace: true })
@@ -260,6 +263,8 @@ const SignupPage = () => {
           />
 
           <AuthMessage as="p" className="signup__form-error" role="alert" message={errors.form} />
+
+          <TermsNotice />
 
           <div className="login__actions">
             <button

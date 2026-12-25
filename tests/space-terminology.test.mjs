@@ -16,6 +16,8 @@ const PLACEHOLDER_COPY = /분류\s*(를\s*)?확인/
 
 test('user-facing copy says 스페이스, not 공간', () => {
   const offenders = sourceFiles('src')
+    // 약관과 처리방침은 검토한 글을 그대로 옮긴다. 약관 제2조가 '팀 공간'을 스페이스로 정의한다.
+    .filter((file) => !file.includes(join('legal', 'documents')))
     .filter((file) =>
       readFileSync(file, 'utf8')
         .replaceAll('저장 공간', '')

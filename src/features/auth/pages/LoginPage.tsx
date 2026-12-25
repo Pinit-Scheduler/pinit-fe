@@ -3,12 +3,15 @@ import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { buildAuthorizeUrl, login } from '../api/auth'
 import { clearLogoutMarker } from '@shared/api/authTokens'
+import TermsNotice from '@features/legal/components/TermsNotice'
+import { TERMS_VERSION } from '@features/legal/termsVersion'
 import { SOCIAL_PROVIDERS } from '@shared/api/config'
 import { getRequestFailureMessage } from '@shared/api/errorMessage'
 import { useToast } from '@contexts/ToastContext'
 import useNavigateAfterLogin from '../hooks/useNavigateAfterLogin'
 import { standaloneFocusProps, useAuthPageScroll } from '../hooks/useAuthPageLayout'
 import { FORGOT_PASSWORD_PATH } from '../utils/authPaths'
+import { rememberLoginTerms } from '../utils/loginTerms'
 import { enabledProviders, GOOGLE_BLOCKED_MESSAGE, isInAppBrowser, type AuthProvider } from '../utils/providers'
 import AuthMessage from '../components/AuthMessage'
 import ProviderButton from '../components/ProviderButton'
@@ -71,7 +74,9 @@ const LoginPage = () => {
     setActiveProvider(provider)
 
     // 실제 백엔드 소셜 로그인 인가 엔드포인트로 이동
-    window.location.href = buildAuthorizeUrl(provider)
+    // 네이버만 콜백 화면이 약관 버전을 보낸다. 나머지는 서버가 이 주소의 값을 들고 있는다.
+    if (provider === 'naver') rememberLoginTerms(TERMS_VERSION)
+    window.location.href = buildAuthorizeUrl(provider, TERMS_VERSION)
   }
 
   return (
@@ -160,6 +165,8 @@ const LoginPage = () => {
             </Fragment>
           ))}
         </div>
+
+        <TermsNotice firstLogin />
 
         <p className="login__switch">
           계정이 없으신가요?{' '}

@@ -319,7 +319,12 @@ test('모의 모드에서만 로그인 주소가 같은 앱을 가리킨다', ()
   const browser = mockBrowser()
   for (const provider of providers.PROVIDERS) {
     assert.equal(authApi(false).buildAuthorizeUrl(provider), `${API}/login/oauth2/authorize/${provider}`)
-    const address = authApi(true).buildAuthorizeUrl(provider)
+    assert.equal(
+      authApi(false).buildAuthorizeUrl(provider, '1'),
+      `${API}/login/oauth2/authorize/${provider}?termsVersion=1`,
+      'the login page says which terms it showed',
+    )
+    const address = authApi(true).buildAuthorizeUrl(provider, '1')
     assert.equal(new URL(address, APP).origin, APP)
     assert.ok(browser.land(address)?.startsWith(`/login/callback/${provider}`), provider)
   }
@@ -378,7 +383,7 @@ test('모의 연결은 설정 화면으로 돌아오고 새로고침해도 남�
   await browser.login()
   assert.deepEqual(await browser.account(), {
     username: 'demo', nickname: '데모 유저', socialLogin: false, email: 'de***@example.com', emailRequired: false,
-    hasPassword: true, loginMethods: [],
+    hasPassword: true, loginMethods: [], agreedTermsVersion: '1',
   })
   for (const provider of ['kakao', 'google']) {
     const { status, body } = await browser.link(provider, PASSWORD)
@@ -504,7 +509,7 @@ test('모의 소셜 회원은 최근 로그인이 필요하고 마지막 수단�
   browser.reload().land('/__mock/authorize/google')
   assert.deepEqual(await browser.account(), {
     username: null, nickname: '데모 유저', socialLogin: true, email: null, emailRequired: false,
-    hasPassword: false, loginMethods: [{ provider: 'naver', maskedEmail: null, linkedAt: null }],
+    hasPassword: false, loginMethods: [{ provider: 'naver', maskedEmail: null, linkedAt: null }], agreedTermsVersion: '1',
   })
   assert.deepEqual(await browser.unlink('naver'), {
     status: 400,
@@ -658,6 +663,7 @@ const callback = (address, { answers = [], stored = {}, exchange, complete, tab 
     './currentTokenSubject': currentToken,
     './returnTo': returnTo,
   }, globals)
+  const loginTerms = loadModule('../src/features/auth/utils/loginTerms.ts', { './returnTo': returnTo }, globals)
   const social = loadModule('../src/features/auth/utils/socialCallback.ts', {
     '@shared/api/authTokens': tokens,
     '@shared/api/errorMessage': errorMessage,
@@ -705,6 +711,7 @@ const callback = (address, { answers = [], stored = {}, exchange, complete, tab 
       '../hooks/useNavigateAfterLogin': { default: () => navigateAfterLogin },
       '../utils/socialCallback': social,
       '../utils/naverLink': naverLink,
+      '../utils/loginTerms': loginTerms,
       '../utils/reauth': reauth,
       '../utils/currentTokenSubject': currentToken,
       '../utils/authPaths': authPaths,
@@ -726,7 +733,7 @@ const callback = (address, { answers = [], stored = {}, exchange, complete, tab 
       '../utils/returnTo': returnTo,
     }, globals).default)
   }
-  return { open, openSwitched, social, naverLink, reauth, returnTo, session, tokens, values, tab, refreshes, exchanges, completions, entered, moves, logs }
+  return { open, openSwitched, social, naverLink, loginTerms, reauth, returnTo, session, tokens, values, tab, refreshes, exchanges, completions, entered, moves, logs }
 }
 
 const signsInAs = (sub) => () => Response.json({ token: jwt(sub) })
@@ -898,6 +905,46 @@ test('다시 로그인을 시작한 회원은 로그인한 동안 15분만 기�
   for (const value of ['{', 'null', '{"subject":1}']) {
     tab.set('pinit.reauth', value)
     assert.equal(reauth.readReauthSubject(undefined, start), null, value)
+  }
+})
+
+const sentTerms = (env) => env.exchanges.map(({ url }) => new URL(url).searchParams.get('termsVersion'))
+
+test('로그인 화면에서 시작한 네이버 로그인만 약관 버전을 보낸다', async () => {
+  const start = (env) => env.loginTerms.rememberLoginTerms('1')
+  const login = callback(NAVER_ADDRESS, { exchange: naverSignsInAs('7'), strict: true })
+  start(login)
+  login.open()
+  await settle()
+  assert.ok(sentTerms(login).length > 0 && sentTerms(login).every((version) => version === '1'))
+  assert.equal(login.tab.has('pinit.loginTerms'), false, 'used once')
+
+  // 어디서 시작했는지 모르면 보내지 않는다.
+  const unknown = callback(NAVER_ADDRESS, { exchange: naverSignsInAs('7') })
+  unknown.open()
+  await settle()
+  assert.deepEqual(sentTerms(unknown), [null])
+
+  // 버려진 로그인의 표시가 남아 있어도 설정의 다시 로그인에는 싣지 않는다.
+  const reauth = reauthReturn(NAVER_ADDRESS, { exchange: naverSignsInAs('1') })
+  start(reauth)
+  reauth.open()
+  await settle()
+  assert.deepEqual(sentTerms(reauth), [null])
+  assert.equal(reauth.tab.has('pinit.loginTerms'), false)
+})
+
+test('로그인 화면이 보여 준 약관 버전은 10분만 기억한다', () => {
+  const start = 1_000_000
+  const { loginTerms, tab } = callback('/login')
+  assert.equal(loginTerms.readLoginTerms(), null)
+  loginTerms.rememberLoginTerms('1', undefined, start)
+  assert.equal(loginTerms.readLoginTerms(undefined, start + 10 * 60_000), '1')
+  assert.equal(loginTerms.readLoginTerms(undefined, start + 10 * 60_000 + 1), null)
+  assert.equal(loginTerms.readLoginTerms(undefined, start - 1), null)
+  for (const value of ['{', 'null', '{"version":1,"savedAt":1000000}', '{"version":"1"}']) {
+    tab.set('pinit.loginTerms', value)
+    assert.equal(loginTerms.readLoginTerms(undefined, start), null, value)
   }
 })
 
