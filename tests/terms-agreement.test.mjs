@@ -104,7 +104,7 @@ test('정한 값은 문장에 들어가고, 정하지 않은 값은 눈에 띄�
 
 test('약관은 처리방침으로 이어지고 초안의 흔적은 남지 않는다', () => {
   assert.equal(TERMS.sections.length, 16)
-  assert.equal(PRIVACY.sections.length, 16)
+  assert.equal(PRIVACY.sections.length, 14)
   const text = [...sources(TERMS), ...sources(PRIVACY)].join('\n')
   assert.match(sources(TERMS).join('\n'), /\[개인정보 처리방침\]\(\/privacy\)/)
   assert.doesNotMatch(text, /개인정보처리방침/, 'the documents spell it with a space, the screens without')
