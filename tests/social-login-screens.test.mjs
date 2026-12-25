@@ -226,6 +226,10 @@ const callbackPage = (address, { token = null, linkState = null, answer = () => 
     '@shared/api/authSession': { refreshSession: answer },
     '@shared/api/errorMessage': errorMessage,
     '../api/auth': { exchangeSocialLogin: answer },
+    '../utils/authPaths': load('features/auth/utils/authPaths.ts'),
+    '../utils/emailRequirement': {},
+    '../utils/currentTokenSubject': {},
+    '../utils/reauth': { forgetReauth() {}, readReauthSubject: () => null },
     '../hooks/useNavigateAfterLogin': { default: () => () => {} },
     '../utils/naverLink': { finishNaverLink: answer, forgetNaverLink() {}, readNaverLinkState: () => linkState },
     '../utils/socialCallback': social,
@@ -303,6 +307,7 @@ const reauthButtons = (events, { window, enabled, userAgent }) => load('features
   ...ui,
   '@features/auth/api/auth': { buildAuthorizeUrl: (provider) => `/authorize/${provider}` },
   '@features/auth/utils/providers': providers,
+  '@features/auth/utils/reauth': { rememberReauth: () => events.push(['remember member']) },
   '@features/auth/utils/returnTo': { rememberReturnTo: (path) => events.push(['return to', path]) },
   '@shared/api/config': { SOCIAL_PROVIDERS: enabled },
   '../utils/loginMethods': loginMethodRules,
@@ -463,7 +468,7 @@ test('비밀번호가 없는 회원은 바로 요청하고 403일 때만 다시 
     '네이버 연결 해제', 'Google 연결 해제', 'Apple 연결 해제', '카카오 연결', '네이버로 다시 로그인', 'Google로 다시 로그인',
   ], 'only the providers whose login is on')
   await stale.press('Google로 다시 로그인')
-  assert.deepEqual(stale.events.slice(1), [['return to', '/app/settings'], ['go', '/authorize/google']])
+  assert.deepEqual(stale.events.slice(1), [['return to', '/app/settings'], ['remember member'], ['go', '/authorize/google']])
 
   const limited = '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.'
   for (const [error, shown] of [
@@ -490,7 +495,7 @@ test('앱 안 브라우저에서 Google로 다시 로그인할 수 없으면 다
   assert.deepEqual(page.buttons(), before)
   assert.deepEqual(page.events.slice(1), [], 'stays on the page')
   await page.press('네이버로 다시 로그인')
-  assert.deepEqual(page.events.slice(1), [['return to', '/app/settings'], ['go', '/authorize/naver']])
+  assert.deepEqual(page.events.slice(1), [['return to', '/app/settings'], ['remember member'], ['go', '/authorize/naver']])
 })
 
 test('다시 로그인할 제공자가 모두 꺼져 있으면 로그인 수단도 안내를 보인다', async () => {
@@ -687,7 +692,7 @@ test('네이버만 연결한 회원의 안내는 네이버를 말한다', () => 
     assert.doesNotMatch(page.text(), /Google|Apple|카카오/)
     assert.ok(page.buttons().includes('네이버로 다시 로그인'))
     page.press('네이버로 다시 로그인')
-    assert.deepEqual(page.events, [['return to', '/app/settings'], ['go', '/authorize/naver']])
+    assert.deepEqual(page.events, [['return to', '/app/settings'], ['remember member'], ['go', '/authorize/naver']])
   }
 })
 
@@ -697,7 +702,7 @@ test('여러 개면 하나를 골라 다시 로그인한다', () => {
   assert.match(page.text(), /Google 또는 카카오로 다시 로그인한 뒤/, 'only the ones there is a button for')
   assert.deepEqual(page.buttons().filter((name) => name.includes('다시 로그인')), ['Google로 다시 로그인', '카카오로 다시 로그인'])
   page.press('카카오로 다시 로그인')
-  assert.deepEqual(page.events, [['return to', '/app/settings'], ['go', '/authorize/kakao']])
+  assert.deepEqual(page.events, [['return to', '/app/settings'], ['remember member'], ['go', '/authorize/kakao']])
 })
 
 test('로컬 회원은 소셜을 연결해도 비밀번호로 탈퇴한다', async () => {
