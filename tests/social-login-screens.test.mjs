@@ -338,6 +338,12 @@ const findIn = (node, match) => {
 const buttonNames = (shown) => [...shown.matchAll(/<button([^>]*)>(.*?)<\/button>/g)]
   .map(([, attributes, text]) => /aria-label="([^"]*)"/.exec(attributes)?.[1] ?? text)
 
+/** 시트는 껍데기 없이 안쪽만 그린다. 닫는 움직임은 기다리지 않는다. */
+const sheet = {
+  '@shared/motion/usePresence': { usePresence: (value) => ({ mounted: Boolean(value), closing: false, value: value || undefined }) },
+  './AccountSheet': { default: ({ title, lead, children }) => React.createElement('div', { role: 'dialog', 'aria-label': title }, lead, children) },
+}
+
 const reauthButtons = (enabled) => load('features/settings/components/ReauthButtons.tsx', {
   ...ui,
   '@features/auth/utils/providers': providers,
@@ -378,6 +384,7 @@ const loginMethodsSection = (account, {
     '@shared/api/config': { SOCIAL_PROVIDERS: enabled },
     '@shared/api/errorMessage': errorMessage,
     '@shared/components/common/confirm': { askConfirm: async (ask) => { asked.push(ask); return confirm } },
+    ...sheet,
     '@shared/native/nativeShell': { isNativeShell: () => nativeShell },
     '@shared/utils/datetime': datetime,
     '../api/loginMethods': {
@@ -492,11 +499,10 @@ test('닫거나 다른 행을 열거나 거절되면 입력한 비밀번호를 �
   await page.submit('wrong')
   assert.equal(page.alert(), '비밀번호가 맞지 않아요. 다시 입력해 주세요.')
   assert.equal(page.password(), '')
-  assert.deepEqual(page.buttons(), ['취소', '연결하기', 'Google 연결', '카카오 연결'], 'a password member is not sent to log in again')
+  assert.deepEqual(page.buttons(), ['네이버 연결', 'Google 연결', '카카오 연결', '취소', '연결하기'], 'a password member is not sent to log in again')
   await page.press('취소')
   assert.equal(page.password(), null)
   assert.equal(page.alert(), null)
-  assert.match(page.html(), /<button[^>]*autofocus=""[^>]*aria-label="네이버 연결"|<button[^>]*aria-label="네이버 연결"[^>]*autofocus=""/, 'focus goes back to the button that opened the row')
   assert.equal(page.events.length, 1, 'never sent again on its own')
 })
 
@@ -564,7 +570,6 @@ test('해제한 답을 잃어도 열린 양식이 연결로 바뀌지 않는다'
   assert.equal(page.password(), null)
   assert.equal(page.alert(), null)
   assert.deepEqual(page.buttons(), ['네이버 연결', 'Google 연결', '카카오 연결'])
-  assert.match(page.html(), /<button[^>]*autofocus=""[^>]*aria-label="Google 연결"|<button[^>]*aria-label="Google 연결"[^>]*autofocus=""/)
   await page.press('Google 연결')
   assert.equal(page.password(), '')
 
@@ -578,11 +583,9 @@ test('해제한 답을 잃어도 열린 양식이 연결로 바뀌지 않는다'
 test('해제는 다른 기기가 로그아웃된다고 확인받고 목록을 다시 읽는다', async () => {
   const page = loginMethodsSection(local(linkedTo('google')))
   await page.press('Google 연결 해제')
-  await page.submit()
-  assert.equal(page.asked.length, 0, 'an empty password is told before asking')
+  assert.match(page.html(), /role="dialog" aria-label="Google 연결 해제">[^<]*다른 기기[^<]*로그아웃/)
   await page.submit('pw')
-  assert.match(page.asked[0].title, /Google/)
-  assert.match(page.asked[0].body, /다른 기기.*로그아웃/)
+  assert.equal(page.asked.length, 0, 'the sheet already said it')
   assert.deepEqual(page.events, [['unlink', 'google', 'pw'], ['unlinked', 'google'], ['toast', 'Google 연결을 해제했어요.', 'success']])
   assert.equal(page.password(), null, 'the row closes')
   assert.deepEqual(page.buttons(), ['네이버 연결', 'Google 연결', '카카오 연결'])
@@ -590,6 +593,8 @@ test('해제는 다른 기기가 로그아웃된다고 확인받고 목록을 �
   const kept = loginMethodsSection(social(linkedTo('naver'), linkedTo('google')), { confirm: false })
   await kept.press('네이버 연결 해제')
   assert.equal(kept.asked.length, 1)
+  assert.match(kept.asked[0].title, /네이버/)
+  assert.match(kept.asked[0].body, /다른 기기.*로그아웃/)
   assert.deepEqual(kept.events, [])
 })
 
@@ -682,6 +687,7 @@ const accountSection = (account, {
     '../hooks/useAccount': { default: () => ({ account, isLoading: false, error: null, refetch() {}, dropLoginMethod() {} }) },
     '../utils/loginMethods': loginMethodRules,
     './LoginMethodsSection': { default: () => null },
+    ...sheet,
     '../hooks/useReauthentication': reauthentication(runner.react, events, { window, userAgent, startReauth }),
     './ReauthButtons': reauthButtons(enabled),
   }, { window, navigator, console: { warn() {} } }).default
@@ -887,11 +893,11 @@ test('앱 안 브라우저의 Google 재로그인은 이동하지 않고 안내�
   assert.equal(page.alert(), null)
 })
 
-test('탈퇴 양식은 지워지는 것에 소셜 계정 연결을 적고 닫으면 누른 버튼으로 돌아간다', () => {
+test('탈퇴 양식은 지워지는 것에 소셜 계정 연결을 적고 취소하면 닫힌다', () => {
   const page = accountSection(social(linkedTo('naver'))).openWithdrawal()
   assert.match(page.html(), /<li>[^<]*소셜 계정 연결[^<]*<\/li>/)
   page.press('취소')
-  assert.match(page.html(), /<button[^>]*autofocus=""[^>]*>탈퇴<\/button>/)
+  assert.doesNotMatch(page.html(), /role="dialog"/)
 })
 
 /** 설정 화면이 주소의 결과를 읽는 훅. `address`는 지금 주소다. */

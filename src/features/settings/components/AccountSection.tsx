@@ -11,11 +11,13 @@ import {
   isWithdrawalConfirmed,
   validatePassword,
 } from '@features/auth/utils/accountRules'
+import { usePresence } from '@shared/motion/usePresence'
 import { enabledProviders, joinProviderNames } from '@features/auth/utils/providers'
 import { changePassword, withdrawAccount, type AccountInfo } from '../api/account'
 import useAccount from '../hooks/useAccount'
 import useReauthentication from '../hooks/useReauthentication'
 import { hasPassword, loginNames, reauthProviders } from '../utils/loginMethods'
+import AccountSheet from './AccountSheet'
 import LoginMethodsSection from './LoginMethodsSection'
 import ReauthButtons from './ReauthButtons'
 import './AccountSection.css'
@@ -42,7 +44,7 @@ const WITHDRAWAL_DELETES = [
   '소셜 계정 연결, 모든 로그인 세션',
 ]
 
-/** 열린 자리로 포커스를 옮긴다. 누른 버튼은 사라지므로 두지 않으면 문서 처음으로 돌아간다. */
+/** 시트가 열리면 지워지는 것부터 읽게 한다. 두지 않으면 첫 입력란이 포커스를 받는다. */
 const focusOnMount = (element: HTMLElement | null) => element?.focus()
 
 // 탈퇴하면 서버의 구독 정보는 지워지지만 브라우저의 푸시 구독은 남는다. 이미 보낸 알림이 도착하지 않게
@@ -63,14 +65,13 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
   const { account, isLoading, error, refetch, dropLoginMethod } = useAccount()
 
   const [isPasswordOpen, setIsPasswordOpen] = useState(false)
-  // 양식을 닫으면 그 자리에 다시 생기는 '변경' 버튼이 포커스를 받는다.
-  const [wasPasswordOpen, setWasPasswordOpen] = useState(false)
+  const passwordSheet = usePresence(isPasswordOpen)
   const [passwordForm, setPasswordForm] = useState<PasswordForm>(EMPTY_PASSWORD_FORM)
   const [passwordError, setPasswordError] = useState<string | null>(null)
   const [isChangingPassword, setIsChangingPassword] = useState(false)
 
   const [isWithdrawalOpen, setIsWithdrawalOpen] = useState(false)
-  const [wasWithdrawalOpen, setWasWithdrawalOpen] = useState(false)
+  const withdrawalSheet = usePresence(isWithdrawalOpen)
   const [withdrawalPassword, setWithdrawalPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [withdrawalError, setWithdrawalError] = useState<string | null>(null)
@@ -93,13 +94,18 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
 
   const closePasswordForm = () => {
     setIsPasswordOpen(false)
-    setWasPasswordOpen(true)
     setPasswordForm(EMPTY_PASSWORD_FORM)
     setPasswordError(null)
   }
 
+  // 보낸 뒤에 닫으면 실패를 알릴 자리가 없다.
+  const cancelPasswordChange = () => {
+    if (!isChangingPassword) closePasswordForm()
+  }
+
   const handleChangePassword = async (event: FormEvent) => {
     event.preventDefault()
+    if (isChangingPassword) return
     const ruleError = validatePassword(passwordForm.newPassword)
     if (!passwordForm.currentPassword) {
       setPasswordError('현재 비밀번호를 입력해 주세요.')
@@ -132,7 +138,6 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
   const closeWithdrawal = () => {
     if (isWithdrawing) return
     setIsWithdrawalOpen(false)
-    setWasWithdrawalOpen(true)
     setWithdrawalPassword('')
     setConfirmation('')
     setWithdrawalError(null)
@@ -217,63 +222,72 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
               {account?.username ? `${account.username} 계정의 ` : ''}비밀번호를 바꾸면 다른 기기는 로그아웃돼요.
             </p>
           </div>
-          {!isPasswordOpen && (
-            <button
-              type="button"
-              className="account__secondary-btn"
-              aria-label="비밀번호 변경"
-              autoFocus={wasPasswordOpen}
-              onClick={() => setIsPasswordOpen(true)}
-            >
-              변경
-            </button>
-          )}
+          <button
+            type="button"
+            className="account__secondary-btn"
+            aria-label="비밀번호 변경"
+            onClick={() => setIsPasswordOpen(true)}
+          >
+            변경
+          </button>
         </div>
-        {isPasswordOpen && (
-          <form className="account__form" onSubmit={handleChangePassword}>
-            <label className="account__field">
-              <span>현재 비밀번호</span>
-              <input
-                type="password"
-                autoComplete="current-password"
-                autoFocus
-                value={passwordForm.currentPassword}
-                onChange={(event) => setPasswordForm((prev) => ({ ...prev, currentPassword: event.target.value }))}
-              />
-            </label>
-            <label className="account__field">
-              <span>새 비밀번호</span>
-              <input
-                type="password"
-                autoComplete="new-password"
-                placeholder="영문과 숫자를 포함해 8자 이상"
-                value={passwordForm.newPassword}
-                onChange={(event) => setPasswordForm((prev) => ({ ...prev, newPassword: event.target.value }))}
-              />
-            </label>
-            <label className="account__field">
-              <span>새 비밀번호 확인</span>
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={passwordForm.confirmPassword}
-                onChange={(event) => setPasswordForm((prev) => ({ ...prev, confirmPassword: event.target.value }))}
-              />
-            </label>
-            {passwordError && (
-              <p className="account__error" role="alert">
-                {passwordError}
-              </p>
-            )}
-            <div className="account__actions">
-              <button type="button" className="account__secondary-btn" onClick={closePasswordForm}>
-                취소
-              </button>
-              <button type="submit" className="account__primary-btn" disabled={isChangingPassword}>
-                {isChangingPassword ? '바꾸는 중...' : '비밀번호 바꾸기'}
-              </button>
-            </div>
-          </form>
+        {passwordSheet.mounted && (
+          <AccountSheet
+            title="비밀번호 변경"
+            closing={passwordSheet.closing}
+            closeOnBackdrop={false}
+            onClose={cancelPasswordChange}
+          >
+            <form className="account__form" onSubmit={handleChangePassword}>
+              <label className="account__field">
+                <span>현재 비밀번호</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  autoFocus
+                  value={passwordForm.currentPassword}
+                  onChange={(event) => setPasswordForm((prev) => ({ ...prev, currentPassword: event.target.value }))}
+                />
+              </label>
+              <label className="account__field">
+                <span>새 비밀번호</span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="영문과 숫자를 포함해 8자 이상"
+                  value={passwordForm.newPassword}
+                  onChange={(event) => setPasswordForm((prev) => ({ ...prev, newPassword: event.target.value }))}
+                />
+              </label>
+              <label className="account__field">
+                <span>새 비밀번호 확인</span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={passwordForm.confirmPassword}
+                  onChange={(event) => setPasswordForm((prev) => ({ ...prev, confirmPassword: event.target.value }))}
+                />
+              </label>
+              {passwordError && (
+                <p className="account__error" role="alert">
+                  {passwordError}
+                </p>
+              )}
+              <div className="account__actions">
+                <button
+                  type="button"
+                  className="account__secondary-btn"
+                  onClick={cancelPasswordChange}
+                  aria-disabled={isChangingPassword || undefined}
+                >
+                  취소
+                </button>
+                <button type="submit" className="account__primary-btn" aria-disabled={isChangingPassword || undefined}>
+                  {isChangingPassword ? '바꾸는 중...' : '비밀번호 바꾸기'}
+                </button>
+              </div>
+            </form>
+          </AccountSheet>
         )}
       </div>
     )
@@ -316,82 +330,86 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
           <p className="settings__label">회원 탈퇴</p>
           <p className="settings__description">계정과 모든 데이터를 지워요. 되돌릴 수 없어요.</p>
         </div>
-        {!isWithdrawalOpen && (
-          <button
-            type="button"
-            className="account__danger-outline-btn"
-            autoFocus={wasWithdrawalOpen}
-            onClick={() => setIsWithdrawalOpen(true)}
-            disabled={isLoading || Boolean(error)}
-          >
-            탈퇴
-          </button>
-        )}
+        <button
+          type="button"
+          className="account__danger-outline-btn"
+          onClick={() => setIsWithdrawalOpen(true)}
+          disabled={isLoading || Boolean(error)}
+        >
+          탈퇴
+        </button>
       </div>
-      {isWithdrawalOpen && (
-        <form className="account__form" onSubmit={handleWithdraw}>
-          <div
-            ref={focusOnMount}
-            className="account__notice"
-            role="group"
-            aria-labelledby="withdrawal-notice"
-            tabIndex={-1}
-          >
-            <p id="withdrawal-notice">탈퇴하면 아래 데이터가 바로 지워지고 복구할 수 없어요.</p>
-            <ul>
-              {WITHDRAWAL_DELETES.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
-          {isPasswordless ? (
-            renderReauth(account)
-          ) : (
+      {withdrawalSheet.mounted && (
+        <AccountSheet
+          title="회원 탈퇴"
+          closing={withdrawalSheet.closing}
+          closeOnBackdrop={false}
+          onClose={closeWithdrawal}
+        >
+          <form className="account__form" onSubmit={handleWithdraw}>
+            <div
+              ref={focusOnMount}
+              className="account__notice"
+              role="group"
+              aria-labelledby="withdrawal-notice"
+              tabIndex={-1}
+            >
+              <p id="withdrawal-notice">탈퇴하면 아래 데이터가 바로 지워지고 복구할 수 없어요.</p>
+              <ul>
+                {WITHDRAWAL_DELETES.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+            {isPasswordless ? (
+              renderReauth(account)
+            ) : (
+              <label className="account__field">
+                <span>비밀번호</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={withdrawalPassword}
+                  onChange={(event) => setWithdrawalPassword(event.target.value)}
+                />
+              </label>
+            )}
             <label className="account__field">
-              <span>비밀번호</span>
+              <span>
+                확인을 위해 <strong>{WITHDRAWAL_CONFIRMATION}</strong>를 입력해 주세요
+              </span>
               <input
-                type="password"
-                autoComplete="current-password"
-                value={withdrawalPassword}
-                onChange={(event) => setWithdrawalPassword(event.target.value)}
+                value={confirmation}
+                onChange={(event) => setConfirmation(event.target.value)}
+                placeholder={WITHDRAWAL_CONFIRMATION}
+                autoComplete="off"
               />
             </label>
-          )}
-          <label className="account__field">
-            <span>
-              확인을 위해 <strong>{WITHDRAWAL_CONFIRMATION}</strong>를 입력해 주세요
-            </span>
-            <input
-              value={confirmation}
-              onChange={(event) => setConfirmation(event.target.value)}
-              placeholder={WITHDRAWAL_CONFIRMATION}
-              autoComplete="off"
-            />
-          </label>
-          {withdrawalError && (
-            <p className="account__error" role="alert">
-              {withdrawalError}
-            </p>
-          )}
-          <div className="account__actions">
-            <button
-              type="button"
-              className="account__secondary-btn"
-              onClick={closeWithdrawal}
-              aria-disabled={isWithdrawing || undefined}
-            >
-              취소
-            </button>
-            {/* 보내는 동안이나 실패해 비밀번호를 지웠을 때 disabled로 막으면 포커스를 잃는다. 막힌 것은 aria-disabled로 알린다. */}
-            <button
-              type="submit"
-              className="account__danger-btn"
-              aria-disabled={!canSubmitWithdrawal || isWithdrawing || undefined}
-            >
-              {isWithdrawing ? '탈퇴하는 중...' : '탈퇴하기'}
-            </button>
-          </div>
-        </form>
+            {withdrawalError && (
+              <p className="account__error" role="alert">
+                {withdrawalError}
+              </p>
+            )}
+            <div className="account__actions">
+              <button
+                type="button"
+                className="account__secondary-btn"
+                onClick={closeWithdrawal}
+                aria-disabled={isWithdrawing || undefined}
+              >
+                취소
+              </button>
+              {/* 보내는 동안이나 실패해 비밀번호를 지웠을 때 disabled로 막으면 포커스를 잃는다. 막힌 것은 aria-disabled로 알린다. */}
+              <button
+                type="submit"
+                className="account__danger-btn"
+                aria-disabled={!canSubmitWithdrawal || isWithdrawing || undefined}
+              >
+                {isWithdrawing ? '탈퇴하는 중...' : '탈퇴하기'}
+              </button>
+            </div>
+          </form>
+        </AccountSheet>
       )}
     </div>
   )
