@@ -68,6 +68,7 @@
 - 세션 갱신을 `/v0/refresh` 쿠키 요청 대신 앱에 맡긴다(`setRefreshTransport`). WebView의 쿠키 저장소가 앱과 같다고 기대하지 않는다.
 - 서비스 워커를 등록하지 않는다.
 - 온보딩 투어를 띄우지 않는다. 투어는 웹 화면을 옮겨 다니는데 그중 오늘 화면은 웹에 없다. 띄우지 않으므로 확인도 보내지 않아, 서버의 `pendingTour`는 남는다.
+- 설정의 로그인 수단은 목록만 보여 준다. 연결·해제 버튼은 없다([소셜 로그인](social-login.md#본인-확인과-횟수-제한)).
 - `/app/schedules/new?date=YYYY-MM-DD`로 날짜를 받는다(웹에서는 그대로 `location.state`를 쓴다).
 
 앱은 WebView를 열 때 자기 access token을 웹의 `localStorage`에 넣는다. 로그아웃 상태면 지운다. 앞 회원의 토큰이 WebView에 남아 다른 회원 화면이 보이는 일을 막는다. 웹 앱 출처가 아니면 넣지 않는다. 다른 출처의 링크는 WebView에서 열지 않고 기기 브라우저로 넘긴다.
