@@ -585,6 +585,9 @@ const loadNaverLink = (globals = { URL }) => loadModule('../src/features/auth/ut
   './returnTo': loadModule('../src/features/auth/utils/returnTo.ts', {}, globals),
 }, globals)
 
+const authPaths = loadModule('../src/features/auth/utils/authPaths.ts')
+const emailRequirement = { readEmailRequired: (response) => response?.emailRequired ?? null }
+
 const storageOf = (values) => ({
   getItem: (key) => values.get(key) ?? null,
   setItem: (key, value) => values.set(key, String(value)),
@@ -644,6 +647,12 @@ const callback = (address, { answers = [], stored = {}, exchange, complete, tab 
     },
   }, globals)
   const naverLink = loadNaverLink(globals)
+  const returnTo = loadModule('../src/features/auth/utils/returnTo.ts', {}, globals)
+  const currentToken = loadModule('../src/features/auth/utils/currentTokenSubject.ts', { '@shared/api/authTokens': tokens }, globals)
+  const reauth = loadModule('../src/features/auth/utils/reauth.ts', {
+    './currentTokenSubject': currentToken,
+    './returnTo': returnTo,
+  }, globals)
   const social = loadModule('../src/features/auth/utils/socialCallback.ts', {
     '@shared/api/authTokens': tokens,
     '@shared/api/errorMessage': errorMessage,
@@ -653,6 +662,24 @@ const callback = (address, { answers = [], stored = {}, exchange, complete, tab 
 
   const navigateAfterLogin = (response) => entered.push(response)
   const navigate = (path, options) => moves.push([path, plain(options)])
+  const show = (runner, Page) => {
+    const render = () => runner.render(() => Page())
+    const buttons = (node = render()) => {
+      if (Array.isArray(node)) return Array.from(node).flatMap((child) => buttons(child))
+      if (!node?.props) return []
+      return node.type === 'button' ? [node] : buttons(node.props.children ?? [])
+    }
+    render()
+    return {
+      html: () => renderToStaticMarkup(render()),
+      buttons: () => buttons().map((button) => button.props.children),
+      click(label) {
+        buttons().find((button) => button.props.children === label).props.onClick()
+        render()
+      },
+      unmount: runner.unmount,
+    }
+  }
   const open = () => {
     const runner = hookRunner()
     const useEffect = (effect, deps) => runner.react.useEffect(() => {
@@ -673,26 +700,28 @@ const callback = (address, { answers = [], stored = {}, exchange, complete, tab 
       '../hooks/useNavigateAfterLogin': { default: () => navigateAfterLogin },
       '../utils/socialCallback': social,
       '../utils/naverLink': naverLink,
+      '../utils/reauth': reauth,
+      '../utils/currentTokenSubject': currentToken,
+      '../utils/authPaths': authPaths,
+      '../utils/emailRequirement': emailRequirement,
       '@features/settings/api/loginMethods': settingsApi,
     }, globals).default
-    const render = () => runner.render(() => Page())
-    const buttons = (node = render()) => {
-      if (Array.isArray(node)) return Array.from(node).flatMap((child) => buttons(child))
-      if (!node?.props) return []
-      return node.type === 'button' ? [node] : buttons(node.props.children ?? [])
-    }
-    render()
-    return {
-      html: () => renderToStaticMarkup(render()),
-      buttons: () => buttons().map((button) => button.props.children),
-      click(label) {
-        buttons().find((button) => button.props.children === label).props.onClick()
-        render()
-      },
-      unmount: runner.unmount,
-    }
+    return show(runner, Page)
   }
-  return { open, social, naverLink, session, tokens, values, tab, refreshes, exchanges, completions, entered, moves, logs }
+  /** App은 회원이 바뀌면 화면을 새로 만든다. 콜백이 보낸 주소의 화면만 남는다. */
+  const openSwitched = (state = moves.at(-1)?.[1].state) => {
+    const runner = hookRunner()
+    return show(runner, loadModule('../src/features/auth/pages/AccountSwitchedPage.tsx', {
+      react: runner.react,
+      'react/jsx-runtime': jsxRuntime,
+      'react-router-dom': { Navigate: ({ to }) => `to ${to}`, useLocation: () => ({ state }), useNavigate: () => navigate },
+      '@shared/api/authTokens': tokens,
+      '../api/auth': authApi,
+      '../hooks/useNavigateAfterLogin': { default: () => navigateAfterLogin },
+      '../utils/returnTo': returnTo,
+    }, globals).default)
+  }
+  return { open, openSwitched, social, naverLink, reauth, returnTo, session, tokens, values, tab, refreshes, exchanges, completions, entered, moves, logs }
 }
 
 const signsInAs = (sub) => () => Response.json({ token: jwt(sub) })
@@ -770,6 +799,100 @@ test('다른 회원의 토큰이 남아 있어도 새로 로그인한 회원으�
     assert.equal(env.refreshes.length, 1)
     assert.equal(env.tokens.getTokenSubject(env.values.get(ACCESS_TOKEN)), '7')
     assert.equal(env.entered.length, 1)
+  }
+})
+
+const NAVER_ADDRESS = '/login/callback/naver?code=c&state=s'
+const naverSignsInAs = (sub, emailRequired) => async () => ({ token: jwt(sub), emailRequired })
+
+/** 회원 1이 설정에서 다시 로그인하러 나갔다가 돌아온 화면. */
+const reauthReturn = (address, options = {}) => {
+  const env = callback(address, { stored: { [ACCESS_TOKEN]: jwt('1') }, ...options })
+  env.returnTo.rememberReturnTo('/app/settings')
+  env.reauth.rememberReauth()
+  return env
+}
+
+test('다시 로그인한 회원이 같으면 설정으로 돌아간다', async () => {
+  const google = reauthReturn('/login/callback/google', { answers: [signsInAs('1')] })
+  const naver = reauthReturn(NAVER_ADDRESS, { exchange: naverSignsInAs('1') })
+  for (const env of [google, naver]) {
+    env.open()
+    await settle()
+    assert.equal(env.entered.length, 1)
+    assert.deepEqual(env.moves, [])
+    assert.equal(env.tab.has('pinit.reauth'), false, 'used once')
+    assert.equal(env.returnTo.consumeReturnTo(), '/app/settings')
+  }
+})
+
+test('다시 로그인하다 다른 계정을 고르면 설정으로 보내지 않고 알린다', async () => {
+  const moved = (emailRequired) => ['/login/switched', { replace: true, state: { accountSwitched: true, emailRequired } }]
+  for (const [env, emailRequired] of [
+    [reauthReturn('/login/callback/google', { answers: [signsInAs('7')] }), null],
+    [reauthReturn('/login/callback/google', { answers: [signsInAs('7')], strict: true }), null],
+    [reauthReturn(NAVER_ADDRESS, { exchange: naverSignsInAs('7', true) }), true],
+  ]) {
+    env.open()
+    await settle()
+    assert.deepEqual(env.moves, [moved(emailRequired)], 'an address outlives the rebuilt screens, a state does not')
+    assert.equal(env.entered.length, 0)
+    const page = env.openSwitched()
+    assert.match(page.html(), /다른 계정으로 로그인했어요/)
+    assert.match(page.html(), /원래 계정과 데이터는 그대로 있어요/)
+    assert.deepEqual(page.buttons(), ['원래 계정으로 로그인', '이 계정으로 계속'])
+    assert.equal(env.entered.length, 0, 'nothing happens without a choice')
+  }
+})
+
+test('바뀐 계정으로 계속하면 설정이 아니라 첫 화면으로 간다', async () => {
+  const env = reauthReturn(NAVER_ADDRESS, { exchange: naverSignsInAs('7', true) })
+  env.open()
+  await settle()
+  env.openSwitched().click('이 계정으로 계속')
+  assert.deepEqual(plain(env.entered), [{ emailRequired: true }], 'the login response still decides the email step')
+  assert.equal(env.returnTo.consumeReturnTo(), null)
+})
+
+test('원래 계정으로 가려면 바뀐 계정에서 로그아웃하고 로그인 화면으로 간다', async () => {
+  for (const fails of [false, true]) {
+    const env = reauthReturn('/login/callback/google', {
+      answers: [signsInAs('7')],
+      exchange: async () => { if (fails) throw apiError('', 503) },
+    })
+    env.open()
+    await settle()
+    const page = env.openSwitched()
+    page.click('원래 계정으로 로그인')
+    assert.equal(page.html().match(/disabled=""/g).length, 2, 'both choices are locked')
+    await settle()
+    assert.deepEqual(env.exchanges.map(({ url }) => url), [`${API}/logout`])
+    assert.equal(env.values.has(ACCESS_TOKEN), false)
+    assert.equal(env.values.get(LOGOUT_MARKER), '1', 'the other session is not picked up again')
+    assert.deepEqual(env.moves.at(-1), ['/login', { replace: true }])
+    assert.equal(env.returnTo.consumeReturnTo(), '/app/settings')
+  }
+})
+
+test('계정이 바뀌었다는 화면은 주소로 바로 열 수 없다', () => {
+  assert.equal(callback('/login').openSwitched(null).buttons().length, 0)
+})
+
+test('다시 로그인을 시작한 회원은 로그인한 동안 15분만 기억한다', () => {
+  const start = 1_000_000
+  const { reauth, tab } = callback('/login/callback/google', { stored: { [ACCESS_TOKEN]: jwt('1') } })
+  assert.equal(reauth.readReauthSubject(), null)
+  reauth.rememberReauth(undefined, start)
+  assert.equal(reauth.readReauthSubject(undefined, start + 15 * 60_000), '1')
+  assert.equal(reauth.readReauthSubject(undefined, start + 15 * 60_000 + 1), null)
+  assert.equal(reauth.readReauthSubject(undefined, start - 1), null)
+  // 그 사이 로그아웃했거나 다른 회원으로 로그인했으면 다시 로그인이 아니다.
+  for (const stored of [{}, { [ACCESS_TOKEN]: jwt('2') }]) {
+    assert.equal(callback('/login', { stored, tab }).reauth.readReauthSubject(undefined, start), null)
+  }
+  for (const value of ['{', 'null', '{"subject":1}']) {
+    tab.set('pinit.reauth', value)
+    assert.equal(reauth.readReauthSubject(undefined, start), null, value)
   }
 })
 

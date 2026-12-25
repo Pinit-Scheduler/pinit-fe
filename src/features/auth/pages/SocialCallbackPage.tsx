@@ -5,7 +5,11 @@ import { refreshSession } from '@shared/api/authSession'
 import { getRequestFailureMessage } from '@shared/api/errorMessage'
 import { exchangeSocialLogin } from '../api/auth'
 import useNavigateAfterLogin from '../hooks/useNavigateAfterLogin'
+import { ACCOUNT_SWITCHED_PATH } from '../utils/authPaths'
+import { currentTokenSubject } from '../utils/currentTokenSubject'
+import { readEmailRequired } from '../utils/emailRequirement'
 import { finishNaverLink, forgetNaverLink, readNaverLinkState } from '../utils/naverLink'
+import { forgetReauth, readReauthSubject } from '../utils/reauth'
 import {
   callbackExit,
   finishRedirectLogin,
@@ -53,6 +57,8 @@ const SocialCallbackPage = () => {
   const [plan] = useState(() => planCallback(provider, searchParams.toString(), readNaverLinkState(), isSignedIn()))
   const [progress, setProgress] = useState(() => initialProgress(plan))
   const [attempt, setAttempt] = useState(0)
+  // 새 토큰을 받으면 누가 시작했는지 알 수 없으므로 처음에 한 번만 읽는다.
+  const [reauthSubject] = useState(() => readReauthSubject())
 
   const payload = useMemo(
     () => ({
@@ -67,6 +73,20 @@ const SocialCallbackPage = () => {
 
   useEffect(() => {
     let isCancelled = false
+    forgetReauth()
+
+    // 다른 계정으로 바뀐 것을 모르고 설정에서 탈퇴하지 않게, 설정으로 보내기 전에 알린다. 회원이 바뀌면 App이
+    // 화면을 모두 새로 만들어 여기의 상태는 사라진다. 그래서 다른 주소로 간다.
+    const enter = (response?: unknown) => {
+      if (reauthSubject !== null && currentTokenSubject() !== reauthSubject) {
+        navigate(ACCOUNT_SWITCHED_PATH, {
+          replace: true,
+          state: { accountSwitched: true, emailRequired: readEmailRequired(response) },
+        })
+        return
+      }
+      navigateAfterLogin(response)
+    }
 
     if (plan.kind === 'refresh') {
       finishRedirectLogin(refreshSession).then((outcome) => {
@@ -75,13 +95,13 @@ const SocialCallbackPage = () => {
           setProgress(stopped(outcome.message, outcome.kind === 'retry'))
           return
         }
-        navigateAfterLogin()
+        enter()
       })
     } else if (plan.kind === 'naver-login') {
       // code/state/access_token 등을 백엔드로 전달해 토큰 교환
       exchangeSocialLogin('naver', payload)
         .then((response) => {
-          if (!isCancelled) navigateAfterLogin(response)
+          if (!isCancelled) enter(response)
         })
         .catch((err) => {
           if (isCancelled) return
@@ -104,7 +124,7 @@ const SocialCallbackPage = () => {
     return () => {
       isCancelled = true
     }
-  }, [plan, payload, attempt, navigate, navigateAfterLogin])
+  }, [plan, payload, attempt, reauthSubject, navigate, navigateAfterLogin])
 
   const retry = () => {
     setProgress(WORKING)

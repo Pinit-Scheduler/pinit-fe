@@ -1,5 +1,6 @@
 import { buildAuthorizeUrl } from '@features/auth/api/auth'
 import { enabledProviders, isInAppBrowser, PROVIDER_NAMES, type AuthProvider } from '@features/auth/utils/providers'
+import { rememberReauth } from '@features/auth/utils/reauth'
 import { rememberReturnTo } from '@features/auth/utils/returnTo'
 import { SOCIAL_PROVIDERS } from '@shared/api/config'
 import type { AccountInfo } from '../api/account'
@@ -28,6 +29,7 @@ const ReauthButtons = ({ account, onGoogleBlocked }: ReauthButtonsProps) => {
       return
     }
     rememberReturnTo(SETTINGS_PATH)
+    rememberReauth()
     window.location.assign(buildAuthorizeUrl(provider))
   }
   return (

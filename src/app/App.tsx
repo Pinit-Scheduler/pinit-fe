@@ -49,6 +49,7 @@ import {
   LoginPage,
   SignupPage,
   SocialCallbackPage,
+  AccountSwitchedPage,
   AuthGuard,
   ForgotPasswordPage,
   EmailRegistrationPage,
@@ -201,6 +202,7 @@ const AppRoutes = () => (
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/login/callback/:provider" element={<SocialCallbackPage />} />
+      <Route path="/login/switched" element={<AccountSwitchedPage />} />
       <Route element={<AuthGuard />}>
         <Route path="/spaces/join/:token" element={<InvitationPage />} />
         <Route path="/oauth/consent" element={<OAuthConsentPage />} />
