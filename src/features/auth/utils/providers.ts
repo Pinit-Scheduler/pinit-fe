@@ -41,3 +41,7 @@ const IN_APP_BROWSER = /KAKAOTALK|NAVER\(inapp|Instagram|\bFB(?:AN|AV|_IAB)\b|\b
 
 /** 카카오톡, 네이버, 인스타그램, 페이스북, 라인 앱이 링크를 여는 화면. Google은 이런 웹뷰의 로그인을 막는다. */
 export const isInAppBrowser = (userAgent: string): boolean => IN_APP_BROWSER.test(userAgent)
+
+/** 앱 안 브라우저에서 Google 로그인이나 연결을 누르면 이동하지 않고 보이는 안내. */
+export const GOOGLE_BLOCKED_MESSAGE =
+  '이 브라우저에서는 Google 로그인을 쓸 수 없어요. Safari나 Chrome에서 핀잇을 열어 주세요.'

@@ -14,6 +14,7 @@ import {
 } from '@features/auth/utils/accountRules'
 import { changePassword, withdrawAccount } from '../api/account'
 import useAccount from '../hooks/useAccount'
+import LoginMethodsSection from './LoginMethodsSection'
 import './AccountSection.css'
 
 type AccountSectionProps = {
@@ -54,9 +55,11 @@ const unsubscribeBrowserPush = async () => {
 const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
   const { addToast } = useToast()
   const navigate = useNavigate()
-  const { account, isLoading, error, refetch } = useAccount()
+  const { account, isLoading, error, refetch, dropLoginMethod } = useAccount()
 
   const [isPasswordOpen, setIsPasswordOpen] = useState(false)
+  // 양식을 닫으면 그 자리에 다시 생기는 '변경' 버튼이 포커스를 받는다.
+  const [wasPasswordOpen, setWasPasswordOpen] = useState(false)
   const [passwordForm, setPasswordForm] = useState<PasswordForm>(EMPTY_PASSWORD_FORM)
   const [passwordError, setPasswordError] = useState<string | null>(null)
   const [isChangingPassword, setIsChangingPassword] = useState(false)
@@ -73,6 +76,7 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
 
   const closePasswordForm = () => {
     setIsPasswordOpen(false)
+    setWasPasswordOpen(true)
     setPasswordForm(EMPTY_PASSWORD_FORM)
     setPasswordError(null)
   }
@@ -143,15 +147,14 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
       <div className="settings__row">
         <div>
           <p className="settings__label">이메일</p>
-          <p className="settings__description">
-            {account.email ? (
-              <>
-                <span className="account__email">{account.email}</span> · 비밀번호를 잊으면 이 이메일로 찾을 수 있어요.
-              </>
-            ) : (
-              '등록한 이메일이 없어요.'
-            )}
-          </p>
+          {account.email ? (
+            <>
+              <p className="settings__value account__email">{account.email}</p>
+              <p className="settings__description">비밀번호를 잊으면 이 이메일로 찾을 수 있어요.</p>
+            </>
+          ) : (
+            <p className="settings__description">등록한 이메일이 없어요.</p>
+          )}
         </div>
       </div>
     )
@@ -184,16 +187,22 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
       )
     }
     return (
-      <div className="settings__row settings__row--stack account__block">
+      <div className="settings__row account__block">
         <div className="account__block-header">
           <div>
-            <p className="settings__label">비밀번호 변경</p>
+            <p className="settings__label">비밀번호</p>
             <p className="settings__description">
               {account?.username ? `${account.username} 계정의 ` : ''}비밀번호를 바꾸면 다른 기기는 로그아웃돼요.
             </p>
           </div>
           {!isPasswordOpen && (
-            <button type="button" className="account__secondary-btn" onClick={() => setIsPasswordOpen(true)}>
+            <button
+              type="button"
+              className="account__secondary-btn"
+              aria-label="비밀번호 변경"
+              autoFocus={wasPasswordOpen}
+              onClick={() => setIsPasswordOpen(true)}
+            >
               변경
             </button>
           )}
@@ -205,6 +214,7 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
               <input
                 type="password"
                 autoComplete="current-password"
+                autoFocus
                 value={passwordForm.currentPassword}
                 onChange={(event) => setPasswordForm((prev) => ({ ...prev, currentPassword: event.target.value }))}
               />
@@ -248,7 +258,7 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
   }
 
   const renderWithdrawal = () => (
-    <div className="settings__row settings__row--stack account__block">
+    <div className="settings__row account__block">
       <div className="account__block-header">
         <div>
           <p className="settings__label">회원 탈퇴</p>
@@ -325,7 +335,7 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
             >
               취소
             </button>
-            <button type="submit" className="settings__logout-btn" disabled={!canSubmitWithdrawal}>
+            <button type="submit" className="account__danger-btn" disabled={!canSubmitWithdrawal}>
               {isWithdrawing ? '탈퇴하는 중...' : '탈퇴하기'}
             </button>
           </div>
@@ -335,16 +345,17 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
   )
 
   return (
-    <section className="settings__card settings__card--danger" aria-label="계정">
+    <section className="settings__card account" aria-label="계정">
       <h2>계정</h2>
       {renderEmailRow()}
       {renderPasswordRow()}
+      {account && <LoginMethodsSection account={account} onUnlinked={dropLoginMethod} refetch={refetch} />}
       <div className="settings__row settings__row--between">
         <div>
           <p className="settings__label">로그아웃</p>
           <p className="settings__description">이 기기의 로그인을 끝내요. 서버에서도 로그인 정보가 폐기돼요.</p>
         </div>
-        <button type="button" className="settings__logout-btn" onClick={onLogout} disabled={isLoggingOut}>
+        <button type="button" className="account__secondary-btn" onClick={onLogout} disabled={isLoggingOut}>
           {isLoggingOut ? '로그아웃 중...' : '로그아웃'}
         </button>
       </div>

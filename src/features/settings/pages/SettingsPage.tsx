@@ -23,6 +23,7 @@ import {
 import { DailyObjectiveSetting, TimeZoneSetting } from '../components/ProfileSettingRows'
 import useProfileSettings from '../hooks/useProfileSettings'
 import useSavedFlash from '../hooks/useSavedFlash'
+import useSettingsResult from '../hooks/useSettingsResult'
 import DayOpeningSettingsCard from '@features/day-opening/components/DayOpeningSettingsCard'
 import './SettingsPage.css'
 
@@ -31,6 +32,7 @@ const SettingsPage = () => {
   const [showRoutinesNew] = useState(() => !readFlag(NUDGE_KEYS.routinesNewBadgeSeen))
   const [showRecurrencesNew] = useState(() => !readFlag(NUDGE_KEYS.recurrencesNewBadgeSeen))
   const { addToast } = useToast()
+  useSettingsResult()
   const { zoneId } = useTimePreferences()
   const {
     preferences,

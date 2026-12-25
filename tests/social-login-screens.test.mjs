@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import vm from 'node:vm'
 import React from 'react'
@@ -268,4 +269,311 @@ test('이 화면들은 앱 안과 같은 색을 쓰고 흐린 색 덩어리를 �
   }
   const css = readFileSync(new URL('../src/features/auth/pages/LoginPage.css', import.meta.url), 'utf8')
   assert.doesNotMatch(css, /gradient|blur\(|box-shadow|uppercase|font-weight: [7-9]00/)
+})
+
+// ---------------------------------------------------------------------------
+// 설정의 로그인 수단
+// ---------------------------------------------------------------------------
+
+const require = createRequire(import.meta.url)
+const datetime = load('shared/utils/datetime.ts', Object.fromEntries(
+  ['dayjs', 'dayjs/plugin/utc', 'dayjs/plugin/timezone', 'dayjs/plugin/isoWeek', 'dayjs/plugin/weekday', 'dayjs/locale/ko']
+    .map((name) => [name, { default: require(name) }]),
+))
+const loginMethodRules = load('features/settings/utils/loginMethods.ts', { '@features/auth/utils/providers': providers })
+
+const linkedTo = (provider, maskedEmail = null, linkedAt = null) => ({ provider, maskedEmail, linkedAt })
+const local = (...loginMethods) => ({ username: 'demo', nickname: '데모', socialLogin: false, email: null, emailRequired: false, hasPassword: true, loginMethods })
+const social = (...loginMethods) => ({ ...local(...loginMethods), username: null, socialLogin: true, hasPassword: false })
+const AUTHORIZATION_URL = 'https://provider.test/authorize?state=s'
+
+/** 로그인 수단 영역. 보낸 요청과 그 뒤에 한 일은 순서대로 `events`에 남는다. */
+const loginMethodsSection = (account, {
+  enabled = 'google,kakao', userAgent = CHROME, nativeShell = false, confirm = true,
+  startLink = async () => ({ authorizationUrl: AUTHORIZATION_URL }), unlink = async () => {},
+} = {}) => {
+  const events = []
+  const asked = []
+  const window = Object.assign(new EventTarget(), {
+    location: { assign: (address) => events.push(['go', address]), set href(address) { events.push(['go', address]) } },
+  })
+  const runner = hookRunner()
+  const Section = load('features/settings/components/LoginMethodsSection.tsx', {
+    react: runner.react,
+    'react/jsx-runtime': jsxRuntime,
+    '@contexts/ToastContext': { useToast: () => ({ addToast: (message, type) => events.push(['toast', message, type]) }) },
+    '@features/auth/api/auth': { buildAuthorizeUrl: (provider) => `/authorize/${provider}` },
+    '@features/auth/components/ProviderMark': ProviderMark,
+    '@features/auth/utils/naverLink': { rememberNaverLink: (address) => events.push(['remember', address]) },
+    '@features/auth/utils/providers': providers,
+    '@features/auth/utils/returnTo': { rememberReturnTo: (path) => events.push(['return to', path]) },
+    '@shared/api/config': { SOCIAL_PROVIDERS: enabled },
+    '@shared/api/errorMessage': errorMessage,
+    '@shared/components/common/confirm': { askConfirm: async (ask) => { asked.push(ask); return confirm } },
+    '@shared/native/nativeShell': { isNativeShell: () => nativeShell },
+    '@shared/utils/datetime': datetime,
+    '../api/loginMethods': {
+      startLink: (...args) => { events.push(['link', ...args]); return startLink(...args) },
+      unlink: (...args) => { events.push(['unlink', ...args]); return unlink(...args) },
+    },
+    '../utils/loginMethods': loginMethodRules,
+  }, { window, navigator: { userAgent } }).default
+  const props = {
+    account,
+    onUnlinked(provider) {
+      events.push(['unlinked', provider])
+      props.account = { ...props.account, loginMethods: props.account.loginMethods.filter((method) => method.provider !== provider) }
+    },
+    refetch: () => events.push(['refetch']),
+  }
+  const render = () => runner.render(() => Section(props))
+  const find = (match, node = render()) => {
+    if (Array.isArray(node)) return Array.from(node).flatMap((child) => find(match, child))
+    if (!node?.props) return []
+    return [...(match(node) ? [node] : []), ...find(match, node.props.children ?? [])]
+  }
+  const html = () => renderToStaticMarkup(render())
+  render()
+  const buttonTags = () => [...html().matchAll(/<button([^>]*)>(.*?)<\/button>/g)]
+  const nameOf = (attributes, text) => /aria-label="([^"]*)"/.exec(attributes)?.[1] ?? text
+  return {
+    html,
+    events,
+    asked,
+    window,
+    unmount: runner.unmount,
+    text: () => html().replace(/<span[^>]*aria-hidden.*?<\/span>/g, '').replace(/<[^>]+>/g, '|').replace(/\|+/g, '|'),
+    buttons: () => buttonTags().map(([, attributes, text]) => nameOf(attributes, text)),
+    /** 이름이 같은 버튼을 누른다. 잠겨 있어도 눌러 본다. */
+    async press(name) {
+      const [button] = find((node) => node.type === 'button' && (node.props['aria-label'] ?? node.props.children) === name)
+      assert.ok(button, `no button ${name}`)
+      button.props.onClick()
+      await settle()
+    },
+    async submit(password) {
+      if (password !== undefined) find((node) => node.type === 'input')[0].props.onChange({ target: { value: password } })
+      find((node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+      await settle()
+    },
+    password: () => /<input[^>]*value="([^"]*)"/.exec(html())?.[1] ?? null,
+    alert: () => /role="alert"[^>]*>(.*?)<\/p>/.exec(html())?.[1] ?? null,
+  }
+}
+
+test('연결한 수단은 이메일과 날짜를, 아닌 것은 연결하지 않음을 보인다', () => {
+  const page = loginMethodsSection(local(linkedTo('google', 'd***o@gmail.com', '2026-12-03T01:00:00Z')))
+  assert.match(page.text(), /네이버\|연결하지 않음/)
+  assert.match(page.text(), /Google\|d\*\*\*o@gmail\.com, \|2026년 12월 3일 연결/)
+  assert.deepEqual(page.buttons(), ['네이버 연결', 'Google 연결 해제', '카카오 연결'])
+})
+
+test('값이 없으면 줄을 비운다', () => {
+  const shown = loginMethodsSection(local(linkedTo('naver'), linkedTo('google', null, 'soon')), { enabled: '' }).text()
+  assert.doesNotMatch(shown, /null|undefined|Invalid|NaN|\d년|연결하지 않음/)
+  assert.match(loginMethodsSection(local(linkedTo('google', 'd***o@gmail.com'))).text(), /d\*\*\*o@gmail\.com\|/)
+  assert.match(loginMethodsSection(local(linkedTo('google', null, '2026-12-03T01:00:00Z'))).text(), /Google\|2026년 12월 3일 연결/)
+})
+
+test('마지막 수단에는 해제 버튼 대신 할 일을 보인다', () => {
+  const page = loginMethodsSection(social(linkedTo('naver')))
+  assert.match(page.html(), /다른 로그인 수단을 먼저 연결해 주세요/)
+  assert.deepEqual(page.buttons(), ['Google 연결', '카카오 연결'])
+  assert.doesNotMatch(loginMethodsSection(local(linkedTo('naver'))).html(), /먼저 연결해 주세요/)
+})
+
+test('옛 응답이면 로그인 수단을 그리지 않고, 앱 안에서는 버튼 없이 그린다', () => {
+  assert.equal(loginMethodsSection({ ...local(), loginMethods: undefined }).html(), '')
+  const inApp = loginMethodsSection(social(linkedTo('naver')), { nativeShell: true })
+  assert.match(inApp.text(), /네이버.*Google\|연결하지 않음/)
+  assert.deepEqual(inApp.buttons(), [])
+})
+
+test('로고가 저장소에 없는 Apple은 연결할 수 없지만 연결돼 있으면 해제할 수 있다', () => {
+  assert.doesNotMatch(loginMethodsSection(local(), { enabled: 'apple' }).html(), /Apple/)
+  const page = loginMethodsSection(local(linkedTo('apple')), { enabled: 'apple' })
+  assert.deepEqual(page.buttons(), ['네이버 연결', 'Apple 연결 해제'])
+  assert.equal(page.html().match(/login-methods__tile/g).length >= 2, true, 'the empty mark keeps its place')
+})
+
+test('비밀번호가 있는 회원은 비밀번호를 입력해야 연결을 시작한다', async () => {
+  const page = loginMethodsSection(local())
+  await page.press('네이버 연결')
+  assert.deepEqual(page.events, [])
+  assert.match(page.html(), /<input[^>]*type="password"[^>]*autofocus=""|<input[^>]*autofocus=""[^>]*type="password"/)
+  await page.submit()
+  assert.equal(page.alert(), '현재 비밀번호를 입력해 주세요.')
+  assert.deepEqual(page.events, [], 'an empty password never spends one of the five tries')
+  await page.submit('pw')
+  // 네이버는 떠나기 전에 state를 기억한다.
+  assert.deepEqual(page.events, [['link', 'naver', 'pw'], ['remember', AUTHORIZATION_URL], ['go', AUTHORIZATION_URL]])
+  assert.equal(page.password(), '')
+
+  const google = loginMethodsSection(local())
+  await google.press('Google 연결')
+  await google.submit('pw')
+  assert.deepEqual(google.events, [['link', 'google', 'pw'], ['go', AUTHORIZATION_URL]])
+})
+
+test('닫거나 다른 행을 열거나 거절되면 입력한 비밀번호를 지운다', async () => {
+  const page = loginMethodsSection(local(), {
+    startLink: async () => { throw apiError('비밀번호가 맞지 않아요. 다시 입력해 주세요.', 403) },
+  })
+  await page.press('네이버 연결')
+  await page.submit('wrong')
+  assert.equal(page.alert(), '비밀번호가 맞지 않아요. 다시 입력해 주세요.')
+  assert.equal(page.password(), '')
+  assert.deepEqual(page.buttons(), ['취소', '연결하기', 'Google 연결', '카카오 연결'], 'a password member is not sent to log in again')
+  await page.press('취소')
+  assert.equal(page.password(), null)
+  assert.equal(page.alert(), null)
+  assert.match(page.html(), /<button[^>]*autofocus=""[^>]*aria-label="네이버 연결"|<button[^>]*aria-label="네이버 연결"[^>]*autofocus=""/, 'focus goes back to the button that opened the row')
+  assert.equal(page.events.length, 1, 'never sent again on its own')
+})
+
+test('비밀번호가 없는 회원은 바로 요청하고 403일 때만 다시 로그인한다', async () => {
+  const message = '네이버 또는 Google로 다시 로그인한 뒤 10분 안에 연결해 주세요.'
+  const stale = loginMethodsSection(social(linkedTo('naver'), linkedTo('google'), linkedTo('apple')), {
+    startLink: async () => { throw apiError(message, 403) },
+  })
+  await stale.press('카카오 연결')
+  assert.deepEqual(stale.events, [['link', 'kakao', null]])
+  assert.equal(stale.alert(), message)
+  assert.deepEqual(stale.buttons(), [
+    '네이버 연결 해제', 'Google 연결 해제', 'Apple 연결 해제', '카카오 연결', '네이버로 다시 로그인', 'Google로 다시 로그인',
+  ], 'only the providers whose login is on')
+  await stale.press('Google로 다시 로그인')
+  assert.deepEqual(stale.events.slice(1), [['return to', '/app/settings'], ['go', '/authorize/google']])
+
+  const limited = '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.'
+  for (const [error, shown] of [
+    [apiError(limited, 429), limited],
+    [apiError('이미 연결한 로그인 수단이에요.', 400), '이미 연결한 로그인 수단이에요.'],
+    [new TypeError('Failed to fetch'), '카카오 계정을 연결하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'],
+  ]) {
+    const page = loginMethodsSection(social(linkedTo('naver')), { startLink: async () => { throw error } })
+    await page.press('카카오 연결')
+    assert.equal(page.alert(), shown)
+    assert.equal(page.html().includes('다시 로그인'), false)
+    assert.equal(page.events.filter(([kind]) => kind === 'link').length, 1)
+  }
+})
+
+test('해제는 다른 기기가 로그아웃된다고 확인받고 목록을 다시 읽는다', async () => {
+  const page = loginMethodsSection(local(linkedTo('google')))
+  await page.press('Google 연결 해제')
+  await page.submit()
+  assert.equal(page.asked.length, 0, 'an empty password is told before asking')
+  await page.submit('pw')
+  assert.match(page.asked[0].title, /Google/)
+  assert.match(page.asked[0].body, /다른 기기.*로그아웃/)
+  assert.deepEqual(page.events, [['unlink', 'google', 'pw'], ['unlinked', 'google'], ['toast', 'Google 연결을 해제했어요.', 'success']])
+  assert.equal(page.password(), null, 'the row closes')
+  assert.deepEqual(page.buttons(), ['네이버 연결', 'Google 연결', '카카오 연결'])
+
+  const kept = loginMethodsSection(social(linkedTo('naver'), linkedTo('google')), { confirm: false })
+  await kept.press('네이버 연결 해제')
+  assert.equal(kept.asked.length, 1)
+  assert.deepEqual(kept.events, [])
+})
+
+test('요청하는 동안에는 다시 눌러도 보내지 않는다', async () => {
+  const answered = deferred()
+  const page = loginMethodsSection(social(linkedTo('naver')), { startLink: () => answered.promise })
+  await page.press('Google 연결')
+  assert.match(page.html(), /<button[^>]*aria-disabled="true"[^>]*aria-label="Google 연결"|<button[^>]*aria-label="Google 연결"[^>]*aria-disabled="true"/)
+  await page.press('Google 연결')
+  await page.press('카카오 연결')
+  assert.deepEqual(page.events, [['link', 'google', null]])
+  answered.reject(apiError('', 500))
+  await settle()
+  assert.doesNotMatch(page.html(), /aria-disabled/)
+})
+
+test('설정 화면을 떠난 뒤에 온 답은 제공자로 보내지 않는다', async () => {
+  const answered = deferred()
+  const page = loginMethodsSection(social(linkedTo('naver')), { startLink: () => answered.promise })
+  await page.press('Google 연결')
+  page.unmount()
+  answered.resolve({ authorizationUrl: AUTHORIZATION_URL })
+  await settle()
+  assert.deepEqual(page.events, [['link', 'google', null]])
+})
+
+test('제공자 화면에서 뒤로 오면 다시 연결할 수 있다', async () => {
+  const page = loginMethodsSection(social(linkedTo('naver')))
+  await page.press('Google 연결')
+  assert.match(page.html(), /aria-disabled="true"/, 'locked until the browser leaves')
+  page.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  assert.doesNotMatch(page.html(), /aria-disabled/)
+  await page.press('Google 연결')
+  assert.equal(page.events.filter(([kind]) => kind === 'link').length, 2)
+})
+
+test('앱 안 브라우저의 Google 연결은 시작하지 않고 안내한다', async () => {
+  for (const account of [local(), social(linkedTo('naver'))]) {
+    const page = loginMethodsSection(account, { userAgent: KAKAOTALK })
+    await page.press('Google 연결')
+    assert.equal(page.alert(), GOOGLE_BLOCKED)
+    assert.equal(page.password(), null)
+    assert.deepEqual(page.events, [])
+  }
+})
+
+/** 설정 화면이 주소의 결과를 읽는 훅. `address`는 지금 주소다. */
+const settingsResult = (address) => {
+  const toasts = []
+  const page = { address, state: { from: 'x' }, key: 'first', toasts }
+  const runner = hookRunner()
+  const useSettingsResult = load('features/settings/hooks/useSettingsResult.ts', {
+    react: runner.react,
+    'react-router-dom': {
+      useLocation: () => {
+        const { pathname, search, hash } = new URL(page.address, 'http://localhost:5173')
+        return { pathname, search, hash, state: page.state, key: page.key }
+      },
+      useNavigate: () => ({ pathname, search, hash }, { replace, state }) => {
+        assert.equal(replace, true)
+        Object.assign(page, { address: `${pathname}${search && `?${search}`}${hash}`, state, key: 'next' })
+      },
+    },
+    '@contexts/ToastContext': { useToast: () => ({ addToast: (...toast) => toasts.push(toast) }) },
+    '@features/auth/utils/providers': providers,
+    '@features/auth/utils/socialResult': load('features/auth/utils/socialResult.ts', { './providers': providers }),
+  }).default
+  page.render = () => runner.render(() => useSettingsResult())
+  page.render()
+  page.render()
+  return page
+}
+
+test('돌아온 결과는 한 번 알리고 주소에서 지운다', () => {
+  const linked = settingsResult('/app/settings?tab=account&linked=google#me')
+  assert.deepEqual(linked.toasts, [['Google 계정을 연결했어요.', 'success']])
+  assert.equal(linked.address, '/app/settings?tab=account#me')
+  assert.deepEqual(linked.state, { from: 'x' })
+
+  const cancelled = settingsResult('/app/settings?error=cancelled')
+  assert.deepEqual(cancelled.toasts, [['연결을 취소했어요.', 'info']])
+  assert.equal(cancelled.address, '/app/settings')
+
+  const failed = settingsResult('/app/settings?error=%3Cb%3E&linked=google')
+  assert.deepEqual(failed.toasts, [['계정을 연결하지 못했어요. 설정에서 다시 시도해 주세요.', 'error']])
+  assert.equal(failed.address, '/app/settings')
+
+  const unknown = settingsResult('/app/settings?linked=evil')
+  assert.deepEqual(unknown.toasts, [])
+  assert.equal(unknown.address, '/app/settings')
+  assert.deepEqual(settingsResult('/app/settings?tab=1').toasts, [])
+})
+
+test('계정 카드에서 붉은 것은 탈퇴뿐이고 로그아웃은 보통 버튼이다', () => {
+  const source = readFileSync(new URL('../src/features/settings/components/AccountSection.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /settings__card--danger|settings__logout-btn/)
+  assert.match(source, /className="account__secondary-btn"[^>]*onClick=\{onLogout\}/)
+  for (const file of ['AccountSection', 'LoginMethodsSection']) {
+    const css = readFileSync(new URL(`../src/features/settings/components/${file}.css`, import.meta.url), 'utf8')
+    // 제공자 칸의 색만 회사가 정한 값이다.
+    assert.doesNotMatch(css.replace(/\.login-methods__tile--[^}]*\}/g, ''), /#[0-9a-f]{3,8}\b|font-weight: [7-9]00/i, file)
+  }
 })

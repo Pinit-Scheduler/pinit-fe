@@ -9,13 +9,10 @@ import { useToast } from '@contexts/ToastContext'
 import useNavigateAfterLogin from '../hooks/useNavigateAfterLogin'
 import { standaloneFocusProps, useAuthPageScroll } from '../hooks/useAuthPageLayout'
 import { FORGOT_PASSWORD_PATH } from '../utils/authPaths'
-import { enabledProviders, isInAppBrowser, type AuthProvider } from '../utils/providers'
+import { enabledProviders, GOOGLE_BLOCKED_MESSAGE, isInAppBrowser, type AuthProvider } from '../utils/providers'
 import AuthMessage from '../components/AuthMessage'
 import ProviderButton from '../components/ProviderButton'
 import './LoginPage.css'
-
-const GOOGLE_BLOCKED =
-  '이 브라우저에서는 Google 로그인을 쓸 수 없어요. Safari나 Chrome에서 핀잇을 열어 주세요.'
 
 const LoginPage = () => {
   const [activeProvider, setActiveProvider] = useState<AuthProvider | null>(null)
@@ -157,7 +154,7 @@ const LoginPage = () => {
                   as="p"
                   className="login__provider-note"
                   role="alert"
-                  message={isGoogleBlocked ? GOOGLE_BLOCKED : null}
+                  message={isGoogleBlocked ? GOOGLE_BLOCKED_MESSAGE : null}
                 />
               )}
             </Fragment>

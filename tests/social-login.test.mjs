@@ -1181,3 +1181,76 @@ test('실패 문구와 나가는 길이 같은 곳을 가리킨다', async () =>
   assert.doesNotMatch(noCookie.html, /로그인 화면에서/)
   assert.equal(noCookie.exit, '설정으로 돌아가기')
 })
+
+// ---------------------------------------------------------------------------
+// 설정의 로그인 수단
+// ---------------------------------------------------------------------------
+
+const loginMethods = loadModule('../src/features/settings/utils/loginMethods.ts', {
+  '@features/auth/utils/providers': providers,
+})
+
+const method = (provider) => ({ provider, maskedEmail: null, linkedAt: null })
+/** 계정 응답. 비밀번호가 없으면 소셜로 가입한 회원이다. */
+const accountWith = (linked, hasPassword) => ({
+  username: hasPassword ? 'demo' : null,
+  nickname: '데모',
+  socialLogin: !hasPassword,
+  email: null,
+  emailRequired: false,
+  hasPassword,
+  loginMethods: linked.map(method),
+})
+const actions = (account, enabled = ['naver'], nativeShell = false) =>
+  plain(loginMethods.loginMethodRows(account, enabled, nativeShell)).map(({ provider, linked, action }) => [provider, linked, action])
+
+test('연결한 것과 켜진 것만 보인다', () => {
+  assert.deepEqual(actions(accountWith(['kakao', 'apple'], true), ['naver', 'google']), [
+    ['naver', false, 'link'],
+    ['google', false, 'link'],
+    ['apple', true, 'unlink'],
+    ['kakao', true, 'unlink'],
+  ], 'a provider that is off stays listed while linked, in the usual order')
+  assert.deepEqual(actions(accountWith([], true)), [['naver', false, 'link']])
+  const linked = { provider: 'google', maskedEmail: 'd***o@gmail.com', linkedAt: '2026-12-03T01:00:00Z' }
+  assert.deepEqual(
+    plain(loginMethods.loginMethodRows({ ...accountWith([], true), loginMethods: [linked] }, [], false)),
+    [{ ...linked, linked: true, action: 'unlink' }],
+  )
+})
+
+test('비밀번호가 없으면 마지막 하나는 해제할 수 없다', () => {
+  assert.deepEqual(actions(accountWith(['naver'], false), ['naver', 'google']), [
+    ['naver', true, 'last'],
+    ['google', false, 'link'],
+  ])
+  assert.deepEqual(actions(accountWith(['naver', 'google'], false)), [
+    ['naver', true, 'unlink'],
+    ['google', true, 'unlink'],
+  ])
+})
+
+test('비밀번호가 있으면 하나뿐이어도 해제할 수 있다', () => {
+  assert.deepEqual(actions(accountWith(['naver'], true)), [['naver', true, 'unlink']])
+  // 소셜로 가입했어도 비밀번호가 있다고 답하면 그 값을 따른다. 값이 없으면 소셜 회원만 비밀번호가 없다.
+  assert.deepEqual(actions({ ...accountWith(['naver'], true), socialLogin: true }), [['naver', true, 'unlink']])
+  assert.equal(loginMethods.hasPassword({ ...accountWith([], true), hasPassword: undefined }), true)
+  assert.equal(loginMethods.hasPassword({ ...accountWith([], false), hasPassword: undefined }), false)
+})
+
+test('앱 안에서는 목록만 보인다', () => {
+  assert.deepEqual(actions(accountWith(['naver'], false), ['naver', 'google'], true), [
+    ['naver', true, 'none'],
+    ['google', false, 'none'],
+  ])
+})
+
+test('옛 응답이면 영역을 숨긴다', () => {
+  assert.deepEqual(actions({ ...accountWith([], true), loginMethods: undefined }, ['naver', 'google']), [])
+})
+
+test('모르는 제공자는 건너뛴다', () => {
+  assert.deepEqual(actions(accountWith(['line', 'google'], true), []), [['google', true, 'unlink']])
+  // 보여 주지 않아도 로그인할 수 있는 수단이다. 마지막인지는 서버가 답한 수로 센다.
+  assert.deepEqual(actions(accountWith(['line', 'google'], false), []), [['google', true, 'unlink']])
+})

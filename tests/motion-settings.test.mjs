@@ -368,6 +368,26 @@ test('connected apps: a failed first load shows the reason, and a retry shows lo
   assert.equal(retrying.error, null)
 })
 
+test('an unlinked login method leaves the list at once and the list is read again', async () => {
+  const reads = pendingCalls()
+  const h = settingsHarness({ '../api/account': { fetchAccount: reads.call } })
+  const screen = h.mount('features/settings/hooks/useAccount.ts')
+  const hook = () => screen.render(screen.module.default)
+  const shown = () => plain(hook().account.loginMethods.map(({ provider }) => provider))
+  hook()
+  await settle()
+  reads.calls[0].resolve({ username: 'demo', loginMethods: [{ provider: 'naver' }, { provider: 'google' }] })
+  await settle()
+  hook().dropLoginMethod('google')
+  assert.deepEqual(shown(), ['naver'], 'before the server answers')
+  assert.equal(hook().account.username, 'demo')
+  await settle()
+  assert.equal(reads.calls.length, 2)
+  reads.calls[1].resolve({ username: 'demo', loginMethods: [{ provider: 'naver' }, { provider: 'kakao' }] })
+  await settle()
+  assert.deepEqual(shown(), ['naver', 'kakao'], 'the server list wins')
+})
+
 // ---------------------------------------------------------------------------
 // Motion hygiene for every stylesheet this area owns
 // ---------------------------------------------------------------------------
@@ -376,6 +396,7 @@ const ownedStyles = [
   'features/settings/pages/SettingsPage.css',
   'shared/components/motion/SavedMark.css',
   'features/settings/components/AccountSection.css',
+  'features/settings/components/LoginMethodsSection.css',
   'features/settings/components/AiConnectionSection.css',
   'features/settings/components/CopyableCode.css',
   'features/settings/components/ProfileSettingRows.css',
