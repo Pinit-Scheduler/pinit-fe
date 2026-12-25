@@ -1,7 +1,9 @@
 /* 계정 카드. 붉은색은 탈퇴와 오류 문구에만 쓴다. */
 
+/* 마지막 줄에 '있어요.'만 남지 않게 줄을 나눈다. */
 .account .settings__description {
   word-break: keep-all;
+  text-wrap: pretty;
 }
 
 /* 양식이 아래에 열리는 줄. SettingsPage.css의 .settings__row가 뒤에 읽히므로 함께 적는다. */
@@ -35,6 +37,10 @@
   font-size: 14px;
   font-weight: 500;
   color: var(--c-slate-900);
+}
+
+.account__field strong {
+  font-weight: 600;
 }
 
 .account__field input {
@@ -72,6 +78,13 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  gap: 8px;
+}
+
+/* 다시 로그인하는 버튼. 로그인 수단의 403 안내에서도 쓴다. */
+.account__logins {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 

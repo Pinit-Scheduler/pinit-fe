@@ -31,7 +31,7 @@ export type ChangePasswordPayload = {
 }
 
 export type WithdrawalPayload = {
-  /** 로컬 계정만 보낸다. 소셜 계정은 최근 로그인의 refresh 토큰 쿠키로 재인증한다. */
+  /** 비밀번호가 있는 계정만 보낸다. 없는 계정은 최근 로그인의 refresh 토큰 쿠키로 재인증한다. */
   password: string | null
   confirmation: string
 }
@@ -39,11 +39,14 @@ export type WithdrawalPayload = {
 export const fetchAccount = () =>
   httpClient<AccountInfo>(buildAuthUrl('/me/account'), { credentials: 'include' })
 
+// 비밀번호가 오가므로 요청과 응답을 로그에서 가린다.
 export const changePassword = (payload: ChangePasswordPayload) =>
   httpClient<void>(buildAuthUrl('/me/password'), {
     method: 'POST',
     json: payload,
     credentials: 'include',
+    sensitiveRequest: true,
+    sensitiveResponse: true,
   })
 
 export const withdrawAccount = (payload: WithdrawalPayload) =>
@@ -51,4 +54,6 @@ export const withdrawAccount = (payload: WithdrawalPayload) =>
     method: 'POST',
     json: payload,
     credentials: 'include',
+    sensitiveRequest: true,
+    sensitiveResponse: true,
   })

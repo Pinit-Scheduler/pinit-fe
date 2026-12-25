@@ -104,12 +104,6 @@
   gap: 8px;
 }
 
-.login-methods__logins {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 /* 좁은 화면에서는 안내가 버튼 자리에 들어가지 않아 이름 아래로 내려온다. */
 @media (max-width: 600px) {
   .login-methods__row:has(.login-methods__hint) {

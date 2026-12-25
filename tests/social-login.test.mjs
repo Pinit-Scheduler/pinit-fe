@@ -187,13 +187,19 @@ const apiHarness = (respond) => {
     '@shared/api/config': config,
     '@shared/api/httpClient': httpClient,
   })
-  return { api, calls, logs }
+  const accountApi = loadModule('../src/features/settings/api/account.ts', {
+    '@shared/api/config': config,
+    '@shared/api/httpClient': httpClient,
+  })
+  return { api: { ...api, ...accountApi }, calls, logs }
 }
 
 const requests = {
   startLink: (api) => api.startLink('google', SECRETS.password),
   unlink: (api) => api.unlink('kakao', SECRETS.password),
   completeNaverLink: (api) => api.completeNaverLink({ code: SECRETS.code, state: SECRETS.state }),
+  changePassword: (api) => api.changePassword({ currentPassword: SECRETS.password, newPassword: `${SECRETS.password}-new` }),
+  withdrawAccount: (api) => api.withdrawAccount({ password: SECRETS.password, confirmation: '탈퇴합니다' }),
 }
 
 test('연결·해제 요청은 정해진 주소와 본문으로 쿠키와 함께 보낸다', async () => {
@@ -221,7 +227,7 @@ test('연결·해제 요청은 정해진 주소와 본문으로 쿠키와 함께
   ])
 })
 
-test('연결·해제 요청은 로그에 값을 남기지 않는다', async () => {
+test('연결·해제, 비밀번호 변경, 탈퇴 요청은 로그에 값을 남기지 않는다', async () => {
   const echoed = Object.values(SECRETS).join(' ')
   const answers = {
     success: () => Response.json({ authorizationUrl: `https://provider.test/authorize?state=${SECRETS.state}`, echoed }),
@@ -1236,6 +1242,13 @@ test('비밀번호가 있으면 하나뿐이어도 해제할 수 있다', () => 
   assert.deepEqual(actions({ ...accountWith(['naver'], true), socialLogin: true }), [['naver', true, 'unlink']])
   assert.equal(loginMethods.hasPassword({ ...accountWith([], true), hasPassword: undefined }), true)
   assert.equal(loginMethods.hasPassword({ ...accountWith([], false), hasPassword: undefined }), false)
+})
+
+test('다시 로그인할 제공자는 연결했고 켜져 있는 것이다', () => {
+  const reauth = (account, enabled) => plain(loginMethods.reauthProviders(account, enabled))
+  assert.deepEqual(reauth(accountWith(['kakao', 'google', 'line'], false), ['naver', 'google', 'kakao']), ['google', 'kakao'])
+  assert.deepEqual(reauth(accountWith(['apple'], false), ['naver', 'google']), [])
+  assert.deepEqual(reauth({ ...accountWith([], false), loginMethods: undefined }, ['naver', 'google']), ['naver'])
 })
 
 test('앱 안에서는 목록만 보인다', () => {

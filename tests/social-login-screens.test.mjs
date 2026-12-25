@@ -287,6 +287,27 @@ const local = (...loginMethods) => ({ username: 'demo', nickname: '데모', soci
 const social = (...loginMethods) => ({ ...local(...loginMethods), username: null, socialLogin: true, hasPassword: false })
 const AUTHORIZATION_URL = 'https://provider.test/authorize?state=s'
 
+/** 화면에서 조건에 맞는 요소. 훅을 쓰지 않는 작은 컴포넌트는 펼쳐서 안까지 본다. */
+const findIn = (node, match) => {
+  if (Array.isArray(node)) return Array.from(node).flatMap((child) => findIn(child, match))
+  if (!node?.props) return []
+  if (typeof node.type === 'function') return findIn(node.type(node.props), match)
+  return [...(match(node) ? [node] : []), ...findIn(node.props.children ?? [], match)]
+}
+/** 버튼을 읽어 주는 이름. */
+const buttonNames = (shown) => [...shown.matchAll(/<button([^>]*)>(.*?)<\/button>/g)]
+  .map(([, attributes, text]) => /aria-label="([^"]*)"/.exec(attributes)?.[1] ?? text)
+
+/** 두 영역이 함께 쓰는 다시 로그인 버튼. 기억한 주소와 이동은 `events`에 남는다. */
+const reauthButtons = (events, { window, enabled, userAgent }) => load('features/settings/components/ReauthButtons.tsx', {
+  ...ui,
+  '@features/auth/api/auth': { buildAuthorizeUrl: (provider) => `/authorize/${provider}` },
+  '@features/auth/utils/providers': providers,
+  '@features/auth/utils/returnTo': { rememberReturnTo: (path) => events.push(['return to', path]) },
+  '@shared/api/config': { SOCIAL_PROVIDERS: enabled },
+  '../utils/loginMethods': loginMethodRules,
+}, { window, navigator: { userAgent } })
+
 /** 로그인 수단 영역. 보낸 요청과 그 뒤에 한 일은 순서대로 `events`에 남는다. */
 const loginMethodsSection = (account, {
   enabled = 'google,kakao', userAgent = CHROME, nativeShell = false, confirm = true,
@@ -302,11 +323,9 @@ const loginMethodsSection = (account, {
     react: runner.react,
     'react/jsx-runtime': jsxRuntime,
     '@contexts/ToastContext': { useToast: () => ({ addToast: (message, type) => events.push(['toast', message, type]) }) },
-    '@features/auth/api/auth': { buildAuthorizeUrl: (provider) => `/authorize/${provider}` },
     '@features/auth/components/ProviderMark': ProviderMark,
     '@features/auth/utils/naverLink': { rememberNaverLink: (address) => events.push(['remember', address]) },
     '@features/auth/utils/providers': providers,
-    '@features/auth/utils/returnTo': { rememberReturnTo: (path) => events.push(['return to', path]) },
     '@shared/api/config': { SOCIAL_PROVIDERS: enabled },
     '@shared/api/errorMessage': errorMessage,
     '@shared/components/common/confirm': { askConfirm: async (ask) => { asked.push(ask); return confirm } },
@@ -317,6 +336,7 @@ const loginMethodsSection = (account, {
       unlink: (...args) => { events.push(['unlink', ...args]); return unlink(...args) },
     },
     '../utils/loginMethods': loginMethodRules,
+    './ReauthButtons': reauthButtons(events, { window, enabled, userAgent }),
   }, { window, navigator: { userAgent } }).default
   const props = {
     account,
@@ -327,15 +347,9 @@ const loginMethodsSection = (account, {
     refetch: () => events.push(['refetch']),
   }
   const render = () => runner.render(() => Section(props))
-  const find = (match, node = render()) => {
-    if (Array.isArray(node)) return Array.from(node).flatMap((child) => find(match, child))
-    if (!node?.props) return []
-    return [...(match(node) ? [node] : []), ...find(match, node.props.children ?? [])]
-  }
+  const find = (match) => findIn(render(), match)
   const html = () => renderToStaticMarkup(render())
   render()
-  const buttonTags = () => [...html().matchAll(/<button([^>]*)>(.*?)<\/button>/g)]
-  const nameOf = (attributes, text) => /aria-label="([^"]*)"/.exec(attributes)?.[1] ?? text
   return {
     html,
     events,
@@ -345,7 +359,7 @@ const loginMethodsSection = (account, {
     /** 서버의 목록을 다시 읽었다. */
     reload: (next) => { props.account = next },
     text: () => html().replace(/<span[^>]*aria-hidden.*?<\/span>/g, '').replace(/<[^>]+>/g, '|').replace(/\|+/g, '|'),
-    buttons: () => buttonTags().map(([, attributes, text]) => nameOf(attributes, text)),
+    buttons: () => buttonNames(html()),
     /** 이름이 같은 버튼을 누른다. 잠겨 있어도 눌러 본다. */
     async press(name) {
       const [button] = find((node) => node.type === 'button' && (node.props['aria-label'] ?? node.props.children) === name)
@@ -478,6 +492,15 @@ test('앱 안 브라우저에서 Google로 다시 로그인할 수 없으면 다
   assert.deepEqual(page.events.slice(1), [['return to', '/app/settings'], ['go', '/authorize/naver']])
 })
 
+test('다시 로그인할 제공자가 모두 꺼져 있으면 로그인 수단도 안내를 보인다', async () => {
+  const page = loginMethodsSection(social(linkedTo('apple')), {
+    startLink: async () => { throw apiError('Apple로 다시 로그인한 뒤 10분 안에 연결해 주세요.', 403) },
+  })
+  await page.press('네이버 연결')
+  assert.match(page.text(), /지금은 Apple로 로그인할 수 없어요/)
+  assert.deepEqual(page.buttons(), ['네이버 연결', 'Google 연결', '카카오 연결'])
+})
+
 test('해제한 답을 잃어도 열린 양식이 연결로 바뀌지 않는다', async () => {
   const lost = { unlink: async () => { throw new TypeError('Failed to fetch') } }
   const page = loginMethodsSection(local(linkedTo('google')), lost)
@@ -565,6 +588,145 @@ test('앱 안 브라우저의 Google 연결은 시작하지 않고 안내한다'
     assert.equal(page.password(), null)
     assert.deepEqual(page.events, [])
   }
+})
+
+/** 계정 영역. 탈퇴할 때 보낸 요청과 그 뒤에 한 일은 순서대로 `events`에 남는다. */
+const accountSection = (account, {
+  enabled = 'google,kakao', userAgent = CHROME, withdraw = async () => {},
+} = {}) => {
+  const events = []
+  const window = {
+    confirm: () => { events.push(['confirm']); return true },
+    location: { assign: (address) => events.push(['go', address]) },
+  }
+  const navigator = {
+    userAgent,
+    serviceWorker: { getRegistration: async () => ({ pushManager: { getSubscription: async () => ({ unsubscribe: async () => events.push(['unsubscribe']) }) } }) },
+  }
+  const runner = hookRunner()
+  const Section = load('features/settings/components/AccountSection.tsx', {
+    react: runner.react,
+    'react/jsx-runtime': jsxRuntime,
+    'react-router-dom': { useNavigate: () => (path, options) => events.push(['navigate', path, options.replace]) },
+    '@contexts/ToastContext': { useToast: () => ({ addToast: (_, type) => events.push(['toast', type]) }) },
+    '@shared/components/common': { StatusPanel: () => null },
+    '@shared/api/authTokens': { clearAuthTokens: () => events.push(['clear tokens']), markLoggedOut: () => events.push(['mark logged out']) },
+    '@shared/api/errorMessage': errorMessage,
+    '@features/auth/utils/accountRules': load('features/auth/utils/accountRules.ts'),
+    '@features/auth/utils/providers': providers,
+    '@shared/api/config': { SOCIAL_PROVIDERS: enabled },
+    '../api/account': { withdrawAccount: (payload) => { events.push(['withdraw', { ...payload }]); return withdraw() } },
+    '../hooks/useAccount': { default: () => ({ account, isLoading: false, error: null, refetch() {}, dropLoginMethod() {} }) },
+    '../utils/loginMethods': loginMethodRules,
+    './LoginMethodsSection': { default: () => null },
+    './ReauthButtons': reauthButtons(events, { window, enabled, userAgent }),
+  }, { window, navigator, console: { warn() {} } }).default
+  const render = () => runner.render(() => Section({ onLogout() {}, isLoggingOut: false }))
+  const html = () => renderToStaticMarkup(render())
+  const press = (name) => {
+    const [button] = findIn(render(), (node) => node.type === 'button' && (node.props['aria-label'] ?? node.props.children) === name)
+    assert.ok(button, `no button ${name}`)
+    button.props.onClick()
+  }
+  return {
+    html,
+    events,
+    press,
+    text: () => html().replace(/<[^>]+>/g, '|').replace(/\|+/g, '|'),
+    buttons: () => buttonNames(html()),
+    alert: () => /role="alert"[^>]*>(.*?)<\/p>/.exec(html())?.[1] ?? null,
+    openWithdrawal() {
+      press('탈퇴')
+      return this
+    },
+    /** 칸을 채우고 보낸다. 비밀번호 칸이 없으면 확인 문구만 쓴다. */
+    async withdraw({ password, confirmation = '탈퇴합니다' } = {}) {
+      const isWithdrawal = (node) => node.type === 'form'
+      const inputs = () => findIn(findIn(render(), isWithdrawal), (node) => node.type === 'input')
+      if (password !== undefined) inputs().find((node) => node.props.type === 'password').props.onChange({ target: { value: password } })
+      inputs().find((node) => node.props.type !== 'password').props.onChange({ target: { value: confirmation } })
+      findIn(render(), isWithdrawal)[0].props.onSubmit({ preventDefault() {} })
+      await settle()
+    },
+  }
+}
+
+test('네이버만 연결한 회원의 안내는 네이버를 말한다', () => {
+  // 로그인 수단을 모르는 예전 서버의 소셜 회원도 네이버로 가입했다.
+  for (const account of [social(linkedTo('naver')), { ...social(), hasPassword: undefined, loginMethods: undefined }]) {
+    const page = accountSection(account).openWithdrawal()
+    assert.match(page.text(), /비밀번호\|네이버로 로그인하는 계정이라 비밀번호가 없어요/)
+    assert.match(page.text(), /네이버로 다시 로그인한 뒤 10분 안에 탈퇴할 수 있어요/)
+    assert.doesNotMatch(page.text(), /Google|Apple|카카오/)
+    assert.ok(page.buttons().includes('네이버로 다시 로그인'))
+    page.press('네이버로 다시 로그인')
+    assert.deepEqual(page.events, [['return to', '/app/settings'], ['go', '/authorize/naver']])
+  }
+})
+
+test('여러 개면 하나를 골라 다시 로그인한다', () => {
+  const page = accountSection(social(linkedTo('google'), linkedTo('apple'), linkedTo('kakao'))).openWithdrawal()
+  assert.match(page.text(), /Google 또는 Apple 또는 카카오로 로그인하는 계정이라/)
+  assert.match(page.text(), /Google 또는 카카오로 다시 로그인한 뒤/, 'only the ones there is a button for')
+  assert.deepEqual(page.buttons().filter((name) => name.includes('다시 로그인')), ['Google로 다시 로그인', '카카오로 다시 로그인'])
+  page.press('카카오로 다시 로그인')
+  assert.deepEqual(page.events, [['return to', '/app/settings'], ['go', '/authorize/kakao']])
+})
+
+test('로컬 회원은 소셜을 연결해도 비밀번호로 탈퇴한다', async () => {
+  for (const account of [
+    local(linkedTo('google')),
+    { ...local(linkedTo('google')), hasPassword: undefined },
+    // 비밀번호가 있다고 답하면 소셜로 가입했어도 비밀번호로 확인한다.
+    { ...local(linkedTo('google')), socialLogin: true },
+  ]) {
+    const page = accountSection(account).openWithdrawal()
+    assert.doesNotMatch(page.html(), /다시 로그인한 뒤|로 다시 로그인</)
+    assert.ok(page.buttons().includes('비밀번호 변경'))
+    await page.withdraw()
+    assert.deepEqual(page.events, [], 'needs the password')
+    await page.withdraw({ password: 'pw' })
+    assert.deepEqual(page.events, [
+      ['confirm'], ['withdraw', { password: 'pw', confirmation: '탈퇴합니다' }],
+      ['unsubscribe'], ['clear tokens'], ['mark logged out'], ['toast', 'info'], ['navigate', '/login', true],
+    ])
+  }
+})
+
+test('비밀번호가 없는 회원은 거절되면 서버 문구와 다시 로그인하는 버튼을 본다', async () => {
+  const message = '네이버로 다시 로그인한 뒤 10분 안에 탈퇴해 주세요.'
+  const page = accountSection(social(linkedTo('naver')), { withdraw: async () => { throw apiError(message, 403) } }).openWithdrawal()
+  await page.withdraw({ confirmation: ' 탈퇴합니다 ' })
+  assert.deepEqual(page.events, [['confirm'], ['withdraw', { password: null, confirmation: '탈퇴합니다' }]], 'sent once, still signed in')
+  assert.equal(page.alert(), message)
+  assert.ok(page.buttons().includes('네이버로 다시 로그인'))
+})
+
+test('다시 로그인할 제공자가 모두 꺼져 있으면 버튼 대신 안내를 보인다', () => {
+  const page = accountSection(social(linkedTo('apple'))).openWithdrawal()
+  assert.match(page.text(), /Apple로 다시 로그인한 뒤 10분 안에 탈퇴할 수 있어요/)
+  assert.match(page.text(), /지금은 Apple로 로그인할 수 없어요/)
+  assert.deepEqual(page.buttons().filter((name) => name.includes('다시 로그인')), [])
+  // 이 화면이 모르는 제공자만 연결한 회원에게도 문장이 완성된다.
+  assert.match(accountSection(social(linkedTo('line'))).openWithdrawal().text(), /소셜 서비스로 다시 로그인한 뒤.*지금은 소셜 서비스로 로그인할 수 없어요/)
+})
+
+test('앱 안 브라우저의 Google 재로그인은 이동하지 않고 안내한다', () => {
+  const page = accountSection(social(linkedTo('naver'), linkedTo('google')), { userAgent: KAKAOTALK }).openWithdrawal()
+  page.press('Google로 다시 로그인')
+  assert.equal(page.alert(), GOOGLE_BLOCKED)
+  assert.deepEqual(page.events, [])
+  assert.ok(page.buttons().includes('네이버로 다시 로그인'))
+  page.press('취소')
+  page.press('탈퇴')
+  assert.equal(page.alert(), null)
+})
+
+test('탈퇴 양식은 지워지는 것에 소셜 계정 연결을 적고 닫으면 누른 버튼으로 돌아간다', () => {
+  const page = accountSection(social(linkedTo('naver'))).openWithdrawal()
+  assert.match(page.html(), /<li>[^<]*소셜 계정 연결[^<]*<\/li>/)
+  page.press('취소')
+  assert.match(page.html(), /<button[^>]*autofocus=""[^>]*>탈퇴<\/button>/)
 })
 
 /** 설정 화면이 주소의 결과를 읽는 훅. `address`는 지금 주소다. */

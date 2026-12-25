@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useToast } from '@contexts/ToastContext'
-import { buildAuthorizeUrl } from '@features/auth/api/auth'
 import ProviderMark from '@features/auth/components/ProviderMark'
 import { rememberNaverLink } from '@features/auth/utils/naverLink'
 import {
@@ -11,7 +10,6 @@ import {
   PROVIDER_NAMES,
   type AuthProvider,
 } from '@features/auth/utils/providers'
-import { rememberReturnTo } from '@features/auth/utils/returnTo'
 import { SOCIAL_PROVIDERS } from '@shared/api/config'
 import { getRequestFailureMessage } from '@shared/api/errorMessage'
 import { askConfirm } from '@shared/components/common/confirm'
@@ -20,9 +18,8 @@ import { formatDateTimeWithZone } from '@shared/utils/datetime'
 import type { AccountInfo } from '../api/account'
 import { startLink, unlink } from '../api/loginMethods'
 import { hasPassword, loginMethodRows, type LoginMethodRow } from '../utils/loginMethods'
+import ReauthButtons from './ReauthButtons'
 import './LoginMethodsSection.css'
-
-const SETTINGS_PATH = '/app/settings'
 
 type LoginMethodsSectionProps = {
   account: AccountInfo
@@ -79,7 +76,6 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
   const needsPassword = hasPassword(account)
   // 연결할 것이 없으면(네이버만 켠 배포) 먼저 연결하라고 하지 않는다.
   const canLinkMore = rows.some(({ action }) => action === 'link')
-  const loginProviders = rows.filter(({ provider, linked }) => linked && enabled.includes(provider))
 
   useEffect(() => {
     isMounted.current = true
@@ -176,21 +172,17 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
     }
   }
 
-  /** Google은 다른 앱 안에서 열린 브라우저의 로그인을 막는다. 가서 막히는 대신 누른 행에서 알린다. */
-  const isBlockedHere = (provider: AuthProvider, { provider: row, action }: LoginMethodRow, needsLogin = false) => {
-    if (provider !== 'google' || !isInAppBrowser(navigator.userAgent)) return false
-    setFailure({ provider: row, action, message: GOOGLE_BLOCKED_MESSAGE, needsLogin })
-    return true
-  }
-
   const handleAction = (row: LoginMethodRow) => {
+    const { provider, action } = row
     if (isLocked.current) return
     setOpenForm(null)
     setClosedProvider(null)
     setPassword('')
     setFailure(null)
-    if (row.action === 'link' && isBlockedHere(row.provider, row)) return
-    if (needsPassword) setOpenForm({ provider: row.provider, action: row.action })
+    // Google은 다른 앱 안에서 열린 브라우저의 로그인을 막는다. 가서 막히는 대신 누른 행에서 알린다.
+    if (action === 'link' && provider === 'google' && isInAppBrowser(navigator.userAgent))
+      setFailure({ provider, action, message: GOOGLE_BLOCKED_MESSAGE })
+    else if (needsPassword) setOpenForm({ provider, action })
     else void run(row, null)
   }
 
@@ -203,13 +195,6 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
       return
     }
     void run(row, password)
-  }
-
-  const handleLoginAgain = (provider: AuthProvider, row: LoginMethodRow) => {
-    // 안내로 바뀌어도 다른 제공자로 다시 로그인하는 버튼은 남긴다.
-    if (isBlockedHere(provider, row, true)) return
-    rememberReturnTo(SETTINGS_PATH)
-    window.location.assign(buildAuthorizeUrl(provider))
   }
 
   // disabled로 막으면 누른 버튼이 포커스를 잃는다. 막힌 것은 aria-disabled로 알리고 처리기가 무시한다.
@@ -316,18 +301,11 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
                 <div className="login-methods__below login-methods__failure">
                   {renderFailure(row)}
                   {failure.needsLogin && (
-                    <div className="login-methods__logins">
-                      {loginProviders.map((method) => (
-                        <button
-                          key={method.provider}
-                          type="button"
-                          className="account__secondary-btn"
-                          onClick={() => handleLoginAgain(method.provider, row)}
-                        >
-                          {`${PROVIDER_NAMES[method.provider]}로 다시 로그인`}
-                        </button>
-                      ))}
-                    </div>
+                    <ReauthButtons
+                      account={account}
+                      // 문구만 바꾼다. 다른 제공자로 다시 로그인하는 버튼은 남는다.
+                      onGoogleBlocked={() => setFailure({ ...failure, message: GOOGLE_BLOCKED_MESSAGE })}
+                    />
                   )}
                 </div>
               )}

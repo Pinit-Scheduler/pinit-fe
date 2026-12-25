@@ -1,4 +1,4 @@
-import { parseProvider, PROVIDERS, type AuthProvider } from '@features/auth/utils/providers'
+import { joinProviderNames, parseProvider, PROVIDERS, type AuthProvider } from '@features/auth/utils/providers'
 import type { AccountInfo } from '../api/account'
 
 /**
@@ -18,6 +18,20 @@ export type LoginMethodRow = {
 
 /** 비밀번호로 로그인할 수 있는 회원인지. 값을 모르는 예전 서버에서는 소셜 회원만 비밀번호가 없다. */
 export const hasPassword = (account: AccountInfo): boolean => account.hasPassword ?? !account.socialLogin
+
+/** 연결한 제공자. 로그인 수단을 모르는 예전 서버의 소셜 회원은 모두 네이버로 가입했다. */
+const linkedProviders = ({ loginMethods }: AccountInfo): AuthProvider[] =>
+  loginMethods
+    ? PROVIDERS.filter((provider) => loginMethods.some((method) => parseProvider(method.provider) === provider))
+    : ['naver']
+
+/** 비밀번호가 없는 회원이 본인을 확인하려고 다시 로그인할 제공자. 연결했고 켜져 있는 것이다. */
+export const reauthProviders = (account: AccountInfo, enabled: AuthProvider[]): AuthProvider[] =>
+  linkedProviders(account).filter((provider) => enabled.includes(provider))
+
+/** 연결한 제공자의 이름. 예: '네이버 또는 Google'. 모르는 제공자뿐이면 '소셜 서비스'다. 뒤에 '로'를 붙여 쓴다. */
+export const loginNames = (account: AccountInfo): string =>
+  joinProviderNames(linkedProviders(account)) || '소셜 서비스'
 
 /** 연결한 제공자와 켜진 제공자. 꺼진 제공자도 연결돼 있으면 보인다. 로그인 수단을 모르는 예전 서버면 비어 있다. */
 export const loginMethodRows = (
