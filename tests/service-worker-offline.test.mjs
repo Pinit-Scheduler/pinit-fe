@@ -114,6 +114,25 @@ test('online navigation bypasses old route HTML and updates the canonical shell 
   assert.equal(await (await worker.respond(navigate('/app/tasks/123'))).text(), NEW_SHELL)
 })
 
+test('a login callback is cached without its code and state', async () => {
+  let online = true
+  const worker = loadWorker({ cached: usableShell(), fetchResponse: async () => {
+    if (!online) throw new TypeError('Failed to fetch')
+    return html(SHELL)
+  } })
+  const callback = navigate('/login/callback/naver?code=secret-code&state=secret-state')
+  assert.equal(await (await worker.respond(callback)).text(), SHELL)
+  assert.deepEqual(worker.fetches, [callback.url], 'the server still receives the full address')
+  assert.deepEqual(worker.writes.map(({ path }) => path), ['/login/callback/naver', '/index.html'])
+  online = false
+  assert.equal(await (await worker.respond(callback)).text(), SHELL, 'offline only needs the shell')
+
+  // 화면 이동이 아닌 요청의 주소는 그대로 둔다.
+  const assets = loadWorker({ fetchResponse: async () => new Response('icon') })
+  await assets.respond(asset('/icons/icon.svg?v=2'))
+  assert.deepEqual(assets.writes.map(({ path }) => path), ['/icons/icon.svg?v=2'])
+})
+
 test('offline navigation to an uncached page uses a cached shell whose assets are available', async () => {
   const worker = loadWorker({ cached: usableShell() })
   assert.equal(await (await worker.respond(navigate('/app/statistics'))).text(), SHELL)

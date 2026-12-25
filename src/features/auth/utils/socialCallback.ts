@@ -16,7 +16,8 @@ export const SOCIAL_LINK_FAILED = '계정을 연결하지 못했어요.'
 /**
  * 콜백 화면이 할 일.
  * - refresh: Google·Apple·카카오. 서버가 로그인을 끝내고 쿠키를 심었다. 세션 갱신만 한다.
- * - failed: 서버가 로그인을 끝내지 못했다고 알렸다. 아무 요청도 하지 않는다.
+ * - failed: 서버가 로그인을 끝내지 못했다고 알렸다. 아무 요청도 하지 않는다. `returnsMember`면 로그인한 회원은
+ *   설정으로 돌아간다(`callbackExit`).
  * - link-failed: 로그인한 회원에게 온 login_not_completed나 모르는 코드다. 설정에서 시작한 연결의 state가 만료되면
  *   서버가 연결인지 알 수 없어 여기로 보낸다.
  * - naver-login: 네이버의 code를 서버에 보내 로그인한다. 네이버가 준 error도 그대로 보낸다.
@@ -25,7 +26,7 @@ export const SOCIAL_LINK_FAILED = '계정을 연결하지 못했어요.'
  */
 export type CallbackPlan =
   | { kind: 'unsupported' }
-  | { kind: 'failed'; message: string }
+  | { kind: 'failed'; message: string; returnsMember: boolean }
   | { kind: 'link-failed'; message: string }
   | { kind: 'refresh' }
   | { kind: 'naver-login' }
@@ -42,6 +43,10 @@ export const isSignedIn = (): boolean =>
 // 로그인에서만 이 화면으로 오는 코드. 연결이 이렇게 실패하면 서버가 설정 화면으로 보낸다.
 const LOGIN_ONLY_CODES: readonly string[] = ['cancelled', 'account_exists', 'provider_unavailable']
 
+// 설정에서 다시 로그인하다 이렇게 끝난 회원은 여전히 로그인되어 있다. 설정으로 돌려보낸다. account_exists는
+// 아이디로 로그인하라는 문구라 넣지 않는다. 나머지 코드는 로그인한 회원에게 link-failed가 된다.
+const MEMBER_RETURN_CODES: readonly string[] = ['cancelled', 'provider_unavailable']
+
 /** `naverLinkState`는 이 브라우저가 시작한 네이버 연결의 state다. 없으면 null. `isMember`는 `isSignedIn()`이다. */
 export const planCallback = (
   provider: string | undefined,
@@ -57,7 +62,11 @@ export const planCallback = (
     if (error === null) return { kind: 'refresh' }
     return isMember && !LOGIN_ONLY_CODES.includes(error)
       ? { kind: 'link-failed', message: linkErrorMessage(error, known) }
-      : { kind: 'failed', message: socialErrorMessage(error, known) }
+      : {
+          kind: 'failed',
+          message: socialErrorMessage(error, known),
+          returnsMember: MEMBER_RETURN_CODES.includes(error),
+        }
   }
 
   // 네이버는 로그인과 연결이 같은 주소로 돌아온다. state가 시작한 연결과 같을 때만 연결이다.
@@ -110,9 +119,10 @@ export const finishRedirectLogin = async (
 /**
  * 실패한 콜백 화면에서 나가는 길. 연결을 시작한 회원도 실패하면 이 화면으로 올 수 있어(state 만료 등),
  * 로그아웃하지 않았고 토큰이 저장되어 있으면 설정으로 돌려보낸다. 토큰이 만료됐으면 AuthGuard가 갱신하고,
- * 세션이 끝났으면 로그인 화면으로 보낸다. 서버가 로그인의 실패라고 알린 것(failed)은 언제나 로그인 화면으로 간다.
+ * 세션이 끝났으면 로그인 화면으로 보낸다. 서버가 로그인의 실패라고 알린 것(failed)은 `MEMBER_RETURN_CODES`만
+ * 설정으로 간다.
  */
 export const callbackExit = (plan: CallbackPlan) =>
-  plan.kind !== 'failed' && isSignedIn()
+  isSignedIn() && (plan.kind !== 'failed' || plan.returnsMember)
     ? { label: '설정으로 돌아가기', path: '/app/settings' }
     : { label: '로그인 화면으로', path: '/login' }

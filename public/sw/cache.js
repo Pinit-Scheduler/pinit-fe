@@ -38,6 +38,8 @@ const saveResponse = async (request, response, updateShell = false) => {
 
 // 변경되는 HTML은 항상 네트워크에서 먼저 받는다. 정상 HTML을 canonical shell에도
 // 저장하여 이후 다른 앱 주소를 오프라인으로 열 때 가장 최근 껍데기를 사용할 수 있게 한다.
+// 주소의 쿼리는 키에 넣지 않는다. 로그인 콜백의 code와 state가 Cache Storage에 남지 않게 한다.
+// 오프라인에서는 /index.html과 정적 오프라인 화면만 읽으므로 쿼리로 찾는 곳은 없다.
 const networkFirstNavigation = async (request) => {
   try {
     const response = await fetch(request)
@@ -46,10 +48,11 @@ const networkFirstNavigation = async (request) => {
     if (!response.ok) return offlineNavigationFallback()
     if (response.headers.get('content-type')?.includes('text/html')) {
       const html = await response.clone().text()
-      const isAppShell = new URL(request.url).pathname !== OFFLINE_URL
+      const { origin, pathname } = new URL(request.url)
+      const isAppShell = pathname !== OFFLINE_URL
         && [...html.matchAll(SHELL_ASSET_PATTERN)].length > 0
-      if (new URL(request.url).pathname !== '/index.html' || isAppShell) {
-        await saveResponse(request, response, isAppShell)
+      if (pathname !== '/index.html' || isAppShell) {
+        await saveResponse(origin + pathname, response, isAppShell)
       }
     }
     return response

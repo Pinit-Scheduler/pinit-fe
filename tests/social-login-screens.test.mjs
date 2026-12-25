@@ -367,8 +367,9 @@ const loginMethodsSection = (account, {
       button.props.onClick()
       await settle()
     },
+    type: (password) => find((node) => node.type === 'input')[0].props.onChange({ target: { value: password } }),
     async submit(password) {
-      if (password !== undefined) find((node) => node.type === 'input')[0].props.onChange({ target: { value: password } })
+      if (password !== undefined) this.type(password)
       find((node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
       await settle()
     },
@@ -580,6 +581,19 @@ test('제공자 화면에서 뒤로 오면 다시 연결할 수 있다', async (
   assert.equal(page.events.filter(([kind]) => kind === 'link').length, 2)
 })
 
+test('브라우저가 되살린 화면에는 연결하려고 입력한 비밀번호가 없다', async () => {
+  const page = loginMethodsSection(local())
+  await page.press('Google 연결')
+  page.type('pw')
+  page.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }))
+  assert.equal(page.password(), 'pw', 'a first load is not a restored page')
+  page.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  assert.equal(page.password(), null)
+  await page.press('Google 연결')
+  assert.equal(page.password(), '')
+  assert.deepEqual(page.events, [])
+})
+
 test('앱 안 브라우저의 Google 연결은 시작하지 않고 안내한다', async () => {
   for (const account of [local(), social(linkedTo('naver'))]) {
     const page = loginMethodsSection(account, { userAgent: KAKAOTALK })
@@ -595,10 +609,10 @@ const accountSection = (account, {
   enabled = 'google,kakao', userAgent = CHROME, withdraw = async () => {},
 } = {}) => {
   const events = []
-  const window = {
+  const window = Object.assign(new EventTarget(), {
     confirm: () => { events.push(['confirm']); return true },
     location: { assign: (address) => events.push(['go', address]) },
-  }
+  })
   const navigator = {
     userAgent,
     serviceWorker: { getRegistration: async () => ({ pushManager: { getSubscription: async () => ({ unsubscribe: async () => events.push(['unsubscribe']) }) } }) },
@@ -628,10 +642,18 @@ const accountSection = (account, {
     assert.ok(button, `no button ${name}`)
     button.props.onClick()
   }
+  const withdrawalForm = () => findIn(render(), (node) => node.type === 'form')
+  const fields = () => findIn(withdrawalForm(), (node) => node.type === 'input')
+  render()
   return {
     html,
     events,
     press,
+    window,
+    unmount: runner.unmount,
+    /** 탈퇴 양식의 칸에 남은 값. */
+    values: () => fields().map((node) => node.props.value),
+    submitButton: () => /<button type="submit"([^>]*)>/.exec(html())[1],
     text: () => html().replace(/<[^>]+>/g, '|').replace(/\|+/g, '|'),
     buttons: () => buttonNames(html()),
     alert: () => /role="alert"[^>]*>(.*?)<\/p>/.exec(html())?.[1] ?? null,
@@ -639,14 +661,19 @@ const accountSection = (account, {
       press('탈퇴')
       return this
     },
-    /** 칸을 채우고 보낸다. 비밀번호 칸이 없으면 확인 문구만 쓴다. */
-    async withdraw({ password, confirmation = '탈퇴합니다' } = {}) {
-      const isWithdrawal = (node) => node.type === 'form'
-      const inputs = () => findIn(findIn(render(), isWithdrawal), (node) => node.type === 'input')
-      if (password !== undefined) inputs().find((node) => node.props.type === 'password').props.onChange({ target: { value: password } })
-      inputs().find((node) => node.props.type !== 'password').props.onChange({ target: { value: confirmation } })
-      findIn(render(), isWithdrawal)[0].props.onSubmit({ preventDefault() {} })
+    /** 칸을 채운다. 비밀번호 칸이 없으면 확인 문구만 쓴다. */
+    fill({ password, confirmation = '탈퇴합니다' } = {}) {
+      if (password !== undefined) fields().find((node) => node.props.type === 'password').props.onChange({ target: { value: password } })
+      fields().find((node) => node.props.type !== 'password').props.onChange({ target: { value: confirmation } })
+    },
+    /** 채운 양식을 그대로 보낸다. */
+    async submit() {
+      withdrawalForm()[0].props.onSubmit({ preventDefault() {} })
       await settle()
+    },
+    async withdraw(values) {
+      this.fill(values)
+      await this.submit()
     },
   }
 }
@@ -702,13 +729,58 @@ test('비밀번호가 없는 회원은 거절되면 서버 문구와 다시 로�
   assert.ok(page.buttons().includes('네이버로 다시 로그인'))
 })
 
-test('다시 로그인할 제공자가 모두 꺼져 있으면 버튼 대신 안내를 보인다', () => {
-  const page = accountSection(social(linkedTo('apple'))).openWithdrawal()
-  assert.match(page.text(), /Apple로 다시 로그인한 뒤 10분 안에 탈퇴할 수 있어요/)
-  assert.match(page.text(), /지금은 Apple로 로그인할 수 없어요/)
-  assert.deepEqual(page.buttons().filter((name) => name.includes('다시 로그인')), [])
+test('다시 로그인할 제공자가 모두 꺼져 있으면 버튼 대신 안내 하나를 보인다', () => {
   // 이 화면이 모르는 제공자만 연결한 회원에게도 문장이 완성된다.
-  assert.match(accountSection(social(linkedTo('line'))).openWithdrawal().text(), /소셜 서비스로 다시 로그인한 뒤.*지금은 소셜 서비스로 로그인할 수 없어요/)
+  for (const [provider, name] of [['apple', 'Apple'], ['line', '소셜 서비스']]) {
+    const page = accountSection(social(linkedTo(provider))).openWithdrawal()
+    assert.ok(page.text().includes(`|탈퇴하려면 ${name}로 다시 로그인해야 하는데, 지금은 ${name}로 로그인할 수 없어요.|`))
+    assert.doesNotMatch(page.text(), /탈퇴할 수 있어요/, 'does not promise what cannot be done now')
+    assert.equal(page.text().split('로그인할 수 없어요').length, 2, 'said once')
+    assert.deepEqual(page.buttons().filter((label) => label.includes('다시 로그인')), [])
+  }
+})
+
+test('탈퇴가 거절되거나 실패하면 비밀번호만 지우고 누른 버튼은 막지 않는다', async () => {
+  for (const [error, message] of [
+    [apiError('비밀번호가 맞지 않아요. 다시 입력해 주세요.', 403), '비밀번호가 맞지 않아요. 다시 입력해 주세요.'],
+    [new TypeError('Failed to fetch'), '탈퇴하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'],
+  ]) {
+    const page = accountSection(local(), { withdraw: async () => { throw error } }).openWithdrawal()
+    await page.withdraw({ password: 'wrong' })
+    assert.equal(page.alert(), message)
+    assert.deepEqual(page.values(), ['', '탈퇴합니다'])
+    // disabled가 되면 방금 누른 버튼이 포커스를 잃는다.
+    assert.doesNotMatch(page.submitButton(), / disabled/)
+    assert.match(page.submitButton(), /aria-disabled="true"/)
+    await page.submit()
+    assert.deepEqual(page.events, [['confirm'], ['withdraw', { password: 'wrong', confirmation: '탈퇴합니다' }]], 'an empty password is never sent')
+  }
+})
+
+test('탈퇴를 요청하는 동안 다시 보내도 요청은 하나다', async () => {
+  const answered = deferred()
+  const page = accountSection(local(), { withdraw: () => answered.promise }).openWithdrawal()
+  await page.withdraw({ password: 'pw' })
+  await page.submit()
+  await page.submit()
+  assert.deepEqual(page.events, [['confirm'], ['withdraw', { password: 'pw', confirmation: '탈퇴합니다' }]])
+  answered.resolve()
+  await settle()
+  assert.deepEqual(page.events.at(-1), ['navigate', '/login', true])
+})
+
+test('브라우저가 되살린 화면에는 탈퇴하려고 입력한 비밀번호가 없다', () => {
+  const page = accountSection(local()).openWithdrawal()
+  const show = (persisted) => page.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }))
+  page.fill({ password: 'pw' })
+  show(false)
+  assert.deepEqual(page.values(), ['pw', '탈퇴합니다'], 'a first load is not a restored page')
+  show(true)
+  assert.deepEqual(page.values(), ['', '탈퇴합니다'])
+  page.fill({ password: 'pw' })
+  page.unmount()
+  show(true)
+  assert.deepEqual(page.values(), ['pw', '탈퇴합니다'], 'an unmounted page no longer listens')
 })
 
 test('앱 안 브라우저의 Google 재로그인은 이동하지 않고 안내한다', () => {

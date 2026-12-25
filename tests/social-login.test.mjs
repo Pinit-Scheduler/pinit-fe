@@ -728,7 +728,7 @@ test('error가 있으면 갱신하지 않는다', async () => {
   const plan = (search) => plain(env.social.planCallback('kakao', search, null))
   assert.match(plan('?error=account_exists').message, /설정에서 카카오 계정을 연결/)
   for (const search of ['?error=', '?error=evil&code=c']) {
-    assert.deepEqual(plan(search), { kind: 'failed', message: LOGIN_NOT_COMPLETED }, search)
+    assert.deepEqual(plan(search), { kind: 'failed', message: LOGIN_NOT_COMPLETED, returnsMember: false }, search)
   }
 })
 
@@ -1160,20 +1160,29 @@ test('실패 문구와 나가는 길이 같은 곳을 가리킨다', async () =>
     assert.equal(failed.exit, exit)
   }
   // 연결의 실패를 서버가 이 화면으로 보내는 것은 state를 모를 때(login_not_completed)뿐이다. 나머지는 로그인한 회원에게도 로그인의 실패다.
-  for (const [code, message] of [
-    ['cancelled', '로그인을 취소했어요.'],
-    ['account_exists', '이 이메일로 가입한 계정이 있어요. 아이디로 로그인한 뒤 설정에서 Google 계정을 연결해 주세요.'],
-    ['provider_unavailable', '지금은 Google 로그인을 쓸 수 없어요. 잠시 후 다시 시도하거나 다른 방법으로 로그인해 주세요.'],
+  // 설정에서 다시 로그인하다 취소한 회원은 여전히 로그인되어 있으므로 설정으로 돌아간다. 아이디로 로그인하라는 문구만 로그인 화면으로 보낸다.
+  const toSettings = ['설정으로 돌아가기', '/app/settings']
+  const toLogin = ['로그인 화면으로', '/login']
+  for (const [code, message, memberExit] of [
+    ['cancelled', '로그인을 취소했어요.', toSettings],
+    ['account_exists', '이 이메일로 가입한 계정이 있어요. 아이디로 로그인한 뒤 설정에서 Google 계정을 연결해 주세요.', toLogin],
+    ['provider_unavailable', '지금은 Google 로그인을 쓸 수 없어요. 잠시 후 다시 시도하거나 다른 방법으로 로그인해 주세요.', toSettings],
   ]) {
-    for (const stored of [member, { [ACCESS_TOKEN]: jwt('7', -60) }, {}]) {
+    for (const [stored, [label, path]] of [
+      [member, memberExit],
+      [{ [ACCESS_TOKEN]: jwt('7', -60) }, memberExit],
+      [{ ...member, [LOGOUT_MARKER]: '1' }, toLogin],
+      [{}, toLogin],
+    ]) {
       const env = callback(`/login/callback/google?error=${code}`, { stored })
       const page = env.open()
       await settle()
       assert.match(page.html(), /<h1>로그인하지 못했어요<\/h1>/, code)
       assert.ok(page.html().includes(message), code)
-      assert.deepEqual(page.buttons(), ['로그인 화면으로'], code)
-      page.click('로그인 화면으로')
-      assert.deepEqual(env.moves, [['/login', { replace: true }]], code)
+      assert.deepEqual(page.buttons(), [label], code)
+      if (path !== '/login') assert.doesNotMatch(page.html(), /로그인 화면/, code)
+      page.click(label)
+      assert.deepEqual(env.moves, [[path, { replace: true }]], code)
     }
   }
   const unknown = await shown('/login/callback/google?error=evil', { stored: member })

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useToast } from '@contexts/ToastContext'
@@ -76,6 +76,15 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
   const [isWithdrawing, setIsWithdrawing] = useState(false)
   const [isGoogleBlocked, setIsGoogleBlocked] = useState(false)
 
+  useEffect(() => {
+    // 뒤로 와서 브라우저가 떠날 때의 화면을 그대로 되살리면 입력한 비밀번호도 남아 있다.
+    const forgetPassword = (event: PageTransitionEvent) => {
+      if (event.persisted) setWithdrawalPassword('')
+    }
+    window.addEventListener('pageshow', forgetPassword)
+    return () => window.removeEventListener('pageshow', forgetPassword)
+  }, [])
+
   // 비밀번호가 없는 회원. 비밀번호가 있으면 소셜 계정을 연결했어도 비밀번호로 확인한다.
   const isPasswordless = account !== null && !hasPassword(account)
   const canSubmitWithdrawal = isWithdrawalConfirmed(confirmation) && (isPasswordless || withdrawalPassword.length > 0)
@@ -145,6 +154,7 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
       addToast('탈퇴가 끝났어요. 그동안 핀잇을 써 주셔서 고마워요.', 'info')
       navigate('/login', { replace: true })
     } catch (err) {
+      setWithdrawalPassword('')
       setWithdrawalError(getRequestFailureMessage(err, '탈퇴하지 못했어요.'))
       setIsWithdrawing(false)
     }
@@ -267,9 +277,17 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
     )
   }
 
-  /** 본인 확인. 누를 수 있는 제공자의 이름을 말하고, 하나도 없으면 연결한 제공자의 이름을 말한다. */
+  /** 본인 확인. 누를 수 있는 제공자의 이름을 말한다. 하나도 없으면 지금은 할 수 없다고만 알린다. */
   const renderReauth = (member: AccountInfo) => {
-    const names = joinProviderNames(reauthProviders(member, enabledProviders(SOCIAL_PROVIDERS))) || loginNames(member)
+    const names = joinProviderNames(reauthProviders(member, enabledProviders(SOCIAL_PROVIDERS)))
+    if (!names) {
+      const linked = loginNames(member)
+      return (
+        <p className="settings__description">
+          탈퇴하려면 {linked}로 다시 로그인해야 하는데, 지금은 {linked}로 로그인할 수 없어요.
+        </p>
+      )
+    }
     return (
       <div className="account__reauth">
         <p className="settings__description">
@@ -358,12 +376,11 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
             >
               취소
             </button>
-            {/* 보내는 동안 disabled로 막으면 포커스를 잃는다. 막힌 것은 aria-disabled로 알린다. */}
+            {/* 보내는 동안이나 실패해 비밀번호를 지웠을 때 disabled로 막으면 포커스를 잃는다. 막힌 것은 aria-disabled로 알린다. */}
             <button
               type="submit"
               className="account__danger-btn"
-              disabled={!canSubmitWithdrawal}
-              aria-disabled={isWithdrawing || undefined}
+              aria-disabled={!canSubmitWithdrawal || isWithdrawing || undefined}
             >
               {isWithdrawing ? '탈퇴하는 중...' : '탈퇴하기'}
             </button>
