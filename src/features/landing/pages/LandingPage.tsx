@@ -80,14 +80,14 @@ const LandingPage = () => {
           오늘의 집중 포인트를 고정하세요.
         </h1>
         <p data-reveal="2">
-          중요도와 난이도로 우선순위를 세우고, 의존 일정까지 한 번에 연결하는 모바일 최적화
-          일정 관리 서비스입니다.
+          Pinit(핀잇)은 중요도와 난이도로 우선순위를 세우고, 의존 일정까지 한 번에 연결하는
+          모바일 최적화 일정 관리 서비스입니다.
         </p>
         <div className="landing__actions" data-reveal="3">
           <Link to="/login" className="landing__action landing__action--primary">
             로그인하고 시작하기
           </Link>
-          <p className="landing__hint">사용 중 불편한 점이 있다면, 언제든 chkun3109@gmail.com으로 문의해주세요.</p>
+          <p className="landing__hint">사용 중 불편한 점이 있다면, 언제든 pinit@go-gradually.me으로 문의해주세요.</p>
         </div>
         <div className="landing__glow landing__glow--one" />
         <div className="landing__glow landing__glow--two" />
@@ -156,6 +156,12 @@ const LandingPage = () => {
           </button>
         </div>
       </section>
+
+      {/* Google 앱 확인은 첫 화면에 동의 화면과 같은 개인정보처리방침 주소가 있어야 통과한다. */}
+      <footer className="landing__footer">
+        <Link to="/terms">이용약관</Link>
+        <Link to="/privacy">개인정보처리방침</Link>
+      </footer>
     </div>
   )
 }
