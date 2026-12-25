@@ -1,15 +1,13 @@
 import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useOnboarding } from '@features/onboarding'
-import { currentAccountScope } from '@shared/hooks/useRevalidatingQuery'
-import { isNativeShell } from '@shared/native/nativeShell'
-import { accountStorageKey, readText, STORAGE_KEYS, writeText } from '@shared/utils/safeStorage'
+import { markAutoOpened, willAutoOpen } from '../autoOpen'
 import { requestCompletionCheck } from '../completionCheckStore'
 import { useDayOpeningToday } from '../hooks/useDayOpeningToday'
 import { formatMinutes } from '../model/format'
 import { LABELS, streakBadge } from '../model/labels'
 import StreakPill from './StreakPill'
-import { autoOpenNow, cardFrom, openedOnValue, type CommitmentRow } from '../model/today'
+import { cardFrom, type CommitmentRow } from '../model/today'
 import { DAY_OPENING_PATH } from '../paths'
 import './day-opening-card.css'
 
@@ -58,19 +56,9 @@ export default function DayOpeningTodayCard() {
 
   useEffect(() => {
     if (!data || opened.current || touring) return
-    const account = currentAccountScope()
-    const openedKey = accountStorageKey(STORAGE_KEYS.dayOpeningAutoOpenedOn, account)
-    const open = autoOpenNow({
-      eligible: data.autoOpen.eligible,
-      enabled: readText(STORAGE_KEYS.dayOpeningAutoOpen) !== '0',
-      nativeShell: isNativeShell(),
-      openedOn: readText(openedKey),
-      account,
-      date: data.date,
-    })
-    if (!open) return
+    if (!willAutoOpen(data)) return
     opened.current = true
-    writeText(openedKey, openedOnValue(account, data.date))
+    markAutoOpened(data)
     navigate(DAY_OPENING_PATH, { state: { from: 'today' } })
   }, [data, navigate, touring])
 

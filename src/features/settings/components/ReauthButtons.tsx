@@ -1,5 +1,6 @@
 import { buildAuthorizeUrl } from '@features/auth/api/auth'
 import { enabledProviders, isInAppBrowser, PROVIDER_NAMES, type AuthProvider } from '@features/auth/utils/providers'
+import { forgetLoginTerms } from '@features/auth/utils/loginTerms'
 import { rememberReauth } from '@features/auth/utils/reauth'
 import { rememberReturnTo } from '@features/auth/utils/returnTo'
 import { SOCIAL_PROVIDERS } from '@shared/api/config'
@@ -30,6 +31,8 @@ const ReauthButtons = ({ account, onGoogleBlocked }: ReauthButtonsProps) => {
     }
     rememberReturnTo(SETTINGS_PATH)
     rememberReauth()
+    // 버려진 로그인의 약관 버전이 이 로그인에 실리지 않게 한다.
+    forgetLoginTerms()
     window.location.assign(buildAuthorizeUrl(provider))
   }
   return (

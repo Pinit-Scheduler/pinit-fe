@@ -19,6 +19,8 @@ export type SocialLoginPayload = {
   accessToken?: string
   error?: string
   errorDescription?: string
+  /** 로그인 화면에서 시작했을 때 그 화면이 보여 준 약관의 버전. 서버는 새 회원을 만들 때만 기록한다. */
+  termsVersion?: string
 }
 
 export type SignupPayload = {
@@ -28,6 +30,8 @@ export type SignupPayload = {
   /** 정규화한 이메일과 그 이메일로 받은 6자리 코드. 서버 설정과 관계없이 항상 함께 보낸다. */
   email: string
   code: string
+  /** 가입 화면이 보여 준 약관의 버전. */
+  termsVersion: string
 }
 
 export type LoginPayload = {
@@ -35,9 +39,14 @@ export type LoginPayload = {
   password: string
 }
 
-/** 브라우저를 보낼 로그인 시작 주소. 모의 모드에서는 제공자 대신 같은 앱을 거쳐 콜백으로 돌아온다(`src/mocks/loginMethods.ts`). */
-export const buildAuthorizeUrl = (provider: AuthProvider) =>
-  USES_MOCK_API ? `/__mock/authorize/${provider}` : buildAuthUrl(`/login/oauth2/authorize/${provider}`)
+/**
+ * 브라우저를 보낼 로그인 시작 주소. 모의 모드에서는 제공자 대신 같은 앱을 거쳐 콜백으로 돌아온다(`src/mocks/loginMethods.ts`).
+ * `termsVersion`은 가입 안내 문장을 보여 준 로그인 화면만 준다. 설정에서 다시 로그인할 때는 주지 않는다.
+ */
+export const buildAuthorizeUrl = (provider: AuthProvider, termsVersion?: string) => {
+  const url = USES_MOCK_API ? `/__mock/authorize/${provider}` : buildAuthUrl(`/login/oauth2/authorize/${provider}`)
+  return termsVersion ? `${url}?${new URLSearchParams({ termsVersion })}` : url
+}
 
 export const exchangeSocialLogin = async (provider: AuthProvider, payload: SocialLoginPayload) => {
   const query = new URLSearchParams()
@@ -46,6 +55,7 @@ export const exchangeSocialLogin = async (provider: AuthProvider, payload: Socia
   if (payload.accessToken) query.set('access_token', payload.accessToken)
   if (payload.error) query.set('error', payload.error)
   if (payload.errorDescription) query.set('error_description', payload.errorDescription)
+  if (payload.termsVersion) query.set('termsVersion', payload.termsVersion)
 
   const url = buildAuthUrl(`/login/oauth2/code/${provider}?${query.toString()}`)
   const response = await httpClient<LoginResponse>(url, {

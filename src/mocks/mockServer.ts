@@ -11,6 +11,7 @@ import { mockNoticeSettings } from './notices'
 import { mockDayOpeningControls } from './dayOpening'
 import { mockMindMapControls } from './mindMap'
 import { landMockAuthorization, mockSocialControls } from './loginMethods'
+import { mockTermsControls } from './termsAgreement'
 import { failNextMockApply } from './taskSplitProposal'
 import { setChangeDeliveryDelay, STREAM_POLL_MS } from './workspaceState'
 import { setMockRefreshFailure, type MockRefreshFailure } from './refreshCookie'
@@ -132,6 +133,11 @@ export const setupMockServer = async () => {
        * 오류 코드를 정한다. 새로고침해도 남는다. 계정 화면은 새로고침해야 바뀐다.
        */
       social: mockSocialControls,
+      /**
+       * 이용약관 동의. `setAgreed('1' | null)`은 demo 회원이 동의한 버전을, `setOmitted(on)`은 예전 서버의 응답을,
+       * `failNext()`는 다음 동의의 실패를 정한다. 새로고침해도 남는다.
+       */
+      terms: mockTermsControls,
       /** 세션 갱신이 응답 없이 실패하게 한다('network' | 'unavailable'). null이면 되돌린다. 새로고침해도 남는다. */
       setRefreshFailure(failure: MockRefreshFailure | null) {
         setMockRefreshFailure(failure)

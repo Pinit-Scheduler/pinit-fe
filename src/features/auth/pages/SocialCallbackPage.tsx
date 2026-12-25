@@ -8,6 +8,7 @@ import useNavigateAfterLogin from '../hooks/useNavigateAfterLogin'
 import { ACCOUNT_SWITCHED_PATH } from '../utils/authPaths'
 import { currentTokenSubject } from '../utils/currentTokenSubject'
 import { readEmailRequired } from '../utils/emailRequirement'
+import { forgetLoginTerms, readLoginTerms } from '../utils/loginTerms'
 import { finishNaverLink, forgetNaverLink, readNaverLinkState } from '../utils/naverLink'
 import { forgetReauth, readReauthSubject } from '../utils/reauth'
 import {
@@ -59,6 +60,8 @@ const SocialCallbackPage = () => {
   const [attempt, setAttempt] = useState(0)
   // 새 토큰을 받으면 누가 시작했는지 알 수 없으므로 처음에 한 번만 읽는다.
   const [reauthSubject] = useState(() => readReauthSubject())
+  // 로그인 화면에서 시작한 로그인만 약관 버전을 보낸다. 다시 로그인이거나 어디서 왔는지 모르면 보내지 않는다.
+  const [termsVersion] = useState(() => (reauthSubject === null ? readLoginTerms() : null))
 
   const payload = useMemo(
     () => ({
@@ -74,6 +77,7 @@ const SocialCallbackPage = () => {
   useEffect(() => {
     let isCancelled = false
     forgetReauth()
+    forgetLoginTerms()
 
     // 다른 계정으로 바뀐 것을 모르고 설정에서 탈퇴하지 않게, 설정으로 보내기 전에 알린다. 회원이 바뀌면 App이
     // 화면을 모두 새로 만들어 여기의 상태는 사라진다. 그래서 다른 주소로 간다.
@@ -99,7 +103,7 @@ const SocialCallbackPage = () => {
       })
     } else if (plan.kind === 'naver-login') {
       // code/state/access_token 등을 백엔드로 전달해 토큰 교환
-      exchangeSocialLogin('naver', payload)
+      exchangeSocialLogin('naver', { ...payload, termsVersion: termsVersion ?? undefined })
         .then((response) => {
           if (!isCancelled) enter(response)
         })
@@ -124,7 +128,7 @@ const SocialCallbackPage = () => {
     return () => {
       isCancelled = true
     }
-  }, [plan, payload, attempt, reauthSubject, navigate, navigateAfterLogin])
+  }, [plan, payload, attempt, reauthSubject, termsVersion, navigate, navigateAfterLogin])
 
   const retry = () => {
     setProgress(WORKING)

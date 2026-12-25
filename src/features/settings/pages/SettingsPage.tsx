@@ -7,6 +7,7 @@ import useLogout from '@features/auth/hooks/useLogout'
 import { useToast } from '@contexts/ToastContext'
 import usePushSubscription from '@shared/hooks/usePushSubscription'
 import { useTimePreferences } from '@contexts/TimePreferencesContext'
+import LegalLink from '@features/legal/components/LegalLink'
 import AccountSection from '../components/AccountSection'
 import AiConnectionSection from '../components/AiConnectionSection'
 import SavedMark from '@shared/components/motion/SavedMark'
@@ -380,6 +381,18 @@ const SettingsPage = () => {
             ›
           </span>
         </Link>
+        <LegalLink to="/terms" className="settings__row settings__row--link">
+          <span className="settings__label">이용약관</span>
+          <span className="settings__chevron" aria-hidden>
+            ›
+          </span>
+        </LegalLink>
+        <LegalLink to="/privacy" className="settings__row settings__row--link">
+          <span className="settings__label">개인정보처리방침</span>
+          <span className="settings__chevron" aria-hidden>
+            ›
+          </span>
+        </LegalLink>
       </section>
 
       <AccountSection onLogout={handleLogout} isLoggingOut={isLoggingOut} />
