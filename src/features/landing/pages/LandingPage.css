@@ -202,6 +202,22 @@
   background: var(--c-blue-700);
 }
 
+.landing__footer {
+  max-width: 640px;
+  margin: 24px auto 0;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.landing__footer a {
+  padding: 12px 8px;
+  color: var(--c-slate-600);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .landing__pagination {
   display: flex;
   align-items: center;
