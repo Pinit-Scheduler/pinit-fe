@@ -32,6 +32,10 @@ const messageOf = (messages: Messages, code: string, provider: AuthProvider | nu
 export const socialErrorMessage = (code: string, provider: AuthProvider | null): string =>
   messageOf(LOGIN_MESSAGES, code, provider)
 
+/** 연결하다 실패했을 때의 문구. 다시 시도할 곳으로 설정을 말한다. */
+export const linkErrorMessage = (code: string, provider: AuthProvider | null): string =>
+  messageOf(SETTINGS_MESSAGES, code, provider)
+
 export type SettingsResult =
   | { kind: 'linked'; provider: AuthProvider }
   | { kind: 'error'; message: string }
@@ -40,7 +44,7 @@ export type SettingsResult =
 export const readSettingsResult = (search: string): SettingsResult | null => {
   const params = new URLSearchParams(search)
   const code = params.get('error')
-  if (code !== null) return { kind: 'error', message: messageOf(SETTINGS_MESSAGES, code, null) }
+  if (code !== null) return { kind: 'error', message: linkErrorMessage(code, null) }
   const provider = parseProvider(params.get('linked'))
   return provider ? { kind: 'linked', provider } : null
 }

@@ -8,7 +8,7 @@ npm run dev
 
 `.env` 파일에 `VITE_API_BASE_URL` 환경변수를 지정하면 로컬 프록시 없이 API 호출을 테스트할 수 있습니다.
 
-`VITE_SOCIAL_PROVIDERS`에는 네이버 말고 더 켤 소셜 로그인을 쉼표로 적습니다(예: `google,apple,kakao`). 비어 있으면 네이버만 켜집니다. 빌드할 때 정해지므로 바꾸려면 다시 빌드합니다.
+`VITE_SOCIAL_PROVIDERS`에는 네이버 말고 더 켤 소셜 로그인을 쉼표로 적습니다(예: `google,kakao`). 비어 있으면 네이버만 켜집니다. `apple`은 공식 로고를 저장소에 넣기 전까지 적어도 켜지지 않습니다(`src/features/auth/utils/providers.ts`). 빌드할 때 정해지므로 바꾸려면 다시 빌드합니다.
 
 ## 기능 변경 문서
 

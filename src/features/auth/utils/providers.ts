@@ -14,12 +14,21 @@ export const parseProvider = (value: unknown): AuthProvider | null =>
   PROVIDERS.find((provider) => provider === value) ?? null
 
 /**
- * 로그인 버튼을 보여 줄 제공자. `raw`는 쉼표로 이은 `VITE_SOCIAL_PROVIDERS`다.
+ * 공식 로고가 저장소에 없어 시작 버튼을 보이지 않는 제공자. Apple은 로고를 직접 그리는 것을 금하고,
+ * 공식 파일은 사용권 계약에 동의해야 쓸 수 있다. 로고를 `ProviderMark`에 넣을 때 여기서 빼면 켤 수 있다.
+ */
+const PROVIDERS_WITHOUT_LOGO: readonly AuthProvider[] = ['apple']
+
+/**
+ * 로그인·연결 시작 버튼을 보여 줄 제공자. `raw`는 쉼표로 이은 `VITE_SOCIAL_PROVIDERS`다.
  * 어떤 제공자가 켜졌는지 알려 주는 API가 없어 빌드할 때 정한다. 네이버는 언제나 있다.
  */
 export const enabledProviders = (raw: string | undefined): AuthProvider[] => {
   const listed = (raw ?? '').split(',').map((name) => name.trim().toLowerCase())
-  return PROVIDERS.filter((provider) => provider === 'naver' || listed.includes(provider))
+  return PROVIDERS.filter(
+    (provider) =>
+      provider === 'naver' || (listed.includes(provider) && !PROVIDERS_WITHOUT_LOGO.includes(provider)),
+  )
 }
 
 /** 예: 'Google 또는 카카오'. 받은 순서와 관계없이 `PROVIDERS` 순서로 잇는다. */

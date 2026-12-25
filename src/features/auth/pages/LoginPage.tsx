@@ -1,25 +1,40 @@
-import { useCallback, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { buildAuthorizeUrl, login, type AuthProvider } from '../api/auth'
+import { Link } from 'react-router-dom'
+import { buildAuthorizeUrl, login } from '../api/auth'
 import { clearLogoutMarker } from '@shared/api/authTokens'
+import { SOCIAL_PROVIDERS } from '@shared/api/config'
 import { getRequestFailureMessage } from '@shared/api/errorMessage'
 import { useToast } from '@contexts/ToastContext'
 import useNavigateAfterLogin from '../hooks/useNavigateAfterLogin'
 import { standaloneFocusProps, useAuthPageScroll } from '../hooks/useAuthPageLayout'
 import { FORGOT_PASSWORD_PATH } from '../utils/authPaths'
+import { enabledProviders, isInAppBrowser, type AuthProvider } from '../utils/providers'
 import AuthMessage from '../components/AuthMessage'
+import ProviderButton from '../components/ProviderButton'
 import './LoginPage.css'
+
+const GOOGLE_BLOCKED =
+  '이 브라우저에서는 Google 로그인을 쓸 수 없어요. Safari나 Chrome에서 핀잇을 열어 주세요.'
 
 const LoginPage = () => {
   const [activeProvider, setActiveProvider] = useState<AuthProvider | null>(null)
+  const [isGoogleBlocked, setIsGoogleBlocked] = useState(false)
   const [credentials, setCredentials] = useState({ username: '', password: '' })
   const [errors, setErrors] = useState<Partial<Record<'username' | 'password' | 'form', string>>>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const navigate = useNavigate()
   const { addToast } = useToast()
   const navigateAfterLogin = useNavigateAfterLogin()
   useAuthPageScroll()
+
+  // 제공자 화면에서 뒤로 오면 브라우저가 떠날 때의 화면을 그대로 되살린다. 잠근 버튼을 푼다.
+  useEffect(() => {
+    const unlock = (event: PageTransitionEvent) => {
+      if (event.persisted) setActiveProvider(null)
+    }
+    window.addEventListener('pageshow', unlock)
+    return () => window.removeEventListener('pageshow', unlock)
+  }, [])
 
   const validate = () => {
     const nextErrors: Partial<Record<'username' | 'password', string>> = {}
@@ -51,35 +66,26 @@ const LoginPage = () => {
     }
   }
 
-  const handleProviderLogin = useCallback(
-    (provider: AuthProvider) => {
-      setActiveProvider(provider)
+  const handleProviderLogin = (provider: AuthProvider) => {
+    // Google은 다른 앱 안에서 열린 브라우저의 로그인을 막는다. 가서 막히는 대신 여기서 알린다.
+    const isBlocked = provider === 'google' && isInAppBrowser(navigator.userAgent)
+    setIsGoogleBlocked(isBlocked)
+    if (isBlocked) return
+    setActiveProvider(provider)
 
-      // 실제 백엔드 소셜 로그인 인가 엔드포인트로 이동
-      window.location.href = buildAuthorizeUrl(provider)
-    },
-    []
-  )
+    // 실제 백엔드 소셜 로그인 인가 엔드포인트로 이동
+    window.location.href = buildAuthorizeUrl(provider)
+  }
 
   return (
-    <div className="login">
-      <div className="login__glow login__glow--primary" />
-      <div className="login__glow login__glow--accent" />
-
+    <div className="workspace-theme login">
       <div className="login__card">
         <div className="login__brand">
-          <img src="/icons/icon.svg" alt="Pinit 로고" className="login__logo" />
-          <div className="login__brand-text">
-            <span className="login__brand-name">Pinit</span>
-            <span className="login__badge">Auth</span>
-          </div>
+          <img src="/icons/icon.svg" alt="" className="login__logo" />
+          Pinit
         </div>
 
-        <p className="login__eyebrow">계정 로그인</p>
-        <h1>아이디와 비밀번호로 바로 시작</h1>
-        <p className="login__description">
-          Pinit 계정으로 로그인하거나, 아래에서 소셜 로그인으로 연결할 수 있어요.
-        </p>
+        <h1>로그인</h1>
 
         <form className="login__form" onSubmit={handleSubmit}>
           <label className="login__field">
@@ -114,7 +120,7 @@ const LoginPage = () => {
           <AuthMessage as="p" className="login__form-error" message={errors.form} />
 
           <p className="login__links">
-            <Link to={FORGOT_PASSWORD_PATH}>비밀번호를 잊으셨나요? 비밀번호 찾기</Link>
+            <Link to={FORGOT_PASSWORD_PATH}>비밀번호 찾기</Link>
           </p>
 
           <div className="login__actions">
@@ -126,38 +132,40 @@ const LoginPage = () => {
             >
               {isSubmitting ? '로그인 중...' : '로그인'}
             </button>
-            <button
-              type="button"
-              className="login__btn login__btn--secondary"
-              onClick={() => navigate('/signup')}
-              disabled={isSubmitting || !!activeProvider}
-            >
-              계정이 없으신가요? 회원가입
-            </button>
           </div>
         </form>
 
         <div className="login__divider">
           <span />
-          <p>또는 소셜 로그인</p>
+          <p>또는</p>
           <span />
         </div>
 
-        <div className="login__actions">
-          <button
-            type="button"
-            className="login__btn login__btn--naver"
-            onClick={() => handleProviderLogin('naver')}
-            disabled={!!activeProvider}
-            aria-busy={activeProvider === 'naver' || undefined}
-          >
-            <span className="login__icon">N</span>
-            {activeProvider === 'naver' ? '네이버로 이동 중...' : '네이버로 계속하기'}
-          </button>
+        <div className="login__providers">
+          {enabledProviders(SOCIAL_PROVIDERS).map((provider) => (
+            <Fragment key={provider}>
+              <ProviderButton
+                provider={provider}
+                // 카카오와 Google은 규정의 문구만 쓴다. 이동 중이라는 것은 버튼의 선이 알린다.
+                label={provider === 'naver' && activeProvider === 'naver' ? '네이버로 이동 중...' : undefined}
+                busy={activeProvider === provider}
+                disabled={!!activeProvider}
+                onClick={() => handleProviderLogin(provider)}
+              />
+              {provider === 'google' && (
+                <AuthMessage
+                  as="p"
+                  className="login__provider-note"
+                  role="alert"
+                  message={isGoogleBlocked ? GOOGLE_BLOCKED : null}
+                />
+              )}
+            </Fragment>
+          ))}
         </div>
 
-        <p className="login__helper">
-          로그인하면 곧장 대시보드로 이동해 오늘의 우선순위를 확인할 수 있어요.
+        <p className="login__switch">
+          계정이 없으신가요? <Link to="/signup">회원가입</Link>
         </p>
       </div>
     </div>

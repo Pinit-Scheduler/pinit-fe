@@ -1,0 +1,30 @@
+/* 제공자 로고. 회사가 정한 색이라 토큰을 쓰지 않는다. */
+
+.provider-mark {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+
+.provider-mark--naver {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* 공식 파일은 40px 버튼 전체다. 버튼 높이(44px)로 놓고 가운데 24px만 보여 준다.
+ * 파일의 바탕이 버튼의 바탕과 같은 색이라 "G"만 보인다. */
+.provider-mark--google {
+  background: url('../assets/google-light-square@4x.png') center / 44px 44px no-repeat;
+}
+:root[data-theme='dark'] .provider-mark--google {
+  background-image: url('../assets/google-dark-square@4x.png');
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .provider-mark--google {
+    background-image: url('../assets/google-dark-square@4x.png');
+  }
+}

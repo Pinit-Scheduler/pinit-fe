@@ -42,9 +42,17 @@ test('켜진 제공자는 네이버와 환경 변수에 적은 것이다', () =>
     ['', ['naver']],
     ['kakao, google', ['naver', 'google', 'kakao']],
     ['GOOGLE,x,google', ['naver', 'google']],
-    ['apple,naver', ['naver', 'apple']],
+    ['kakao,naver', ['naver', 'kakao']],
   ]
   for (const [raw, expected] of cases) assert.deepEqual(plain(providers.enabledProviders(raw)), expected, String(raw))
+})
+
+test('공식 로고가 저장소에 없는 Apple은 적어도 켜지지 않는다', () => {
+  assert.deepEqual(plain(providers.enabledProviders('apple')), ['naver'])
+  assert.deepEqual(plain(providers.enabledProviders('google,apple,kakao')), ['naver', 'google', 'kakao'])
+  // 막는 것은 시작 버튼뿐이다. 이미 연결된 Apple의 이름과 콜백은 그대로 다룬다.
+  assert.equal(providers.parseProvider('apple'), 'apple')
+  assert.equal(providers.joinProviderNames(['apple', 'google']), 'Google 또는 Apple')
 })
 
 test('제공자는 정해진 네 이름만 받는다', () => {
@@ -1127,4 +1135,30 @@ test('로그인한 회원의 실패 화면은 설정으로 돌아간다', async 
       assert.deepEqual(env.moves, [[path, { replace: true }]])
     }
   }
+})
+
+test('실패 문구와 나가는 길이 같은 곳을 가리킨다', async () => {
+  const member = { [ACCESS_TOKEN]: jwt('7') }
+  const shown = async (address, options) => {
+    const page = callback(address, options).open()
+    await settle()
+    return { html: page.html(), exit: page.buttons().at(-1) }
+  }
+  for (const [stored, message, exit] of [
+    [member, LINK_NOT_COMPLETED, '설정으로 돌아가기'],
+    [{ ...member, [LOGOUT_MARKER]: '1' }, LOGIN_NOT_COMPLETED, '로그인 화면으로'],
+    [{}, LOGIN_NOT_COMPLETED, '로그인 화면으로'],
+  ]) {
+    const failed = await shown('/login/callback/google?error=login_not_completed', { stored })
+    assert.ok(failed.html.includes(message), message)
+    assert.equal(failed.exit, exit)
+  }
+  const cancelled = await shown('/login/callback/google?error=cancelled', { stored: member })
+  assert.match(cancelled.html, /연결을 취소했어요\./)
+
+  // 로그인은 끝났는데 쿠키가 없다. 앞서 쓰던 토큰이 있으면 설정으로 가므로 로그인 화면을 말하지 않는다.
+  const noCookie = await shown('/login/callback/google', { stored: member, answers: [noSession] })
+  assert.match(noCookie.html, /소셜 로그인을 마치지 못했어요\./)
+  assert.doesNotMatch(noCookie.html, /로그인 화면에서/)
+  assert.equal(noCookie.exit, '설정으로 돌아가기')
 })

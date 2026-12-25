@@ -8,7 +8,7 @@ import {
 } from '@shared/api/authTokens'
 import { getApiErrorMessage, getRequestFailureMessage } from '@shared/api/errorMessage'
 import { parseProvider } from './providers'
-import { socialErrorMessage } from './socialResult'
+import { linkErrorMessage, socialErrorMessage } from './socialResult'
 
 export const SOCIAL_LOGIN_FAILED = '소셜 로그인을 마치지 못했어요.'
 export const SOCIAL_LINK_FAILED = '계정을 연결하지 못했어요.'
@@ -17,6 +17,7 @@ export const SOCIAL_LINK_FAILED = '계정을 연결하지 못했어요.'
  * 콜백 화면이 할 일.
  * - refresh: Google·Apple·카카오. 서버가 로그인을 끝내고 쿠키를 심었다. 세션 갱신만 한다.
  * - failed: 서버가 로그인을 끝내지 못했다고 알렸다. 아무 요청도 하지 않는다.
+ * - link-failed: 로그인한 회원에게 온 같은 실패다. 설정에서 시작한 연결이 끝나지 못한 것이다(state 만료 등).
  * - naver-login: 네이버의 code를 서버에 보내 로그인한다. 네이버가 준 error도 그대로 보낸다.
  * - naver-link: 이 브라우저가 시작한 네이버 연결이다. 연결을 끝낸다.
  * - to-settings: 네이버 연결이 code 없이 돌아왔다. 결과를 설정 화면에서 알린다.
@@ -24,23 +25,35 @@ export const SOCIAL_LINK_FAILED = '계정을 연결하지 못했어요.'
 export type CallbackPlan =
   | { kind: 'unsupported' }
   | { kind: 'failed'; message: string }
+  | { kind: 'link-failed'; message: string }
   | { kind: 'refresh' }
   | { kind: 'naver-login' }
   | { kind: 'naver-link'; code: string; state: string }
   | { kind: 'to-settings'; path: string }
 
-/** `naverLinkState`는 이 브라우저가 시작한 네이버 연결의 state다. 없으면 null. */
+// 갱신하려고 로그아웃 표시를 지웠고 아직 로그인하지 못했다. 응답이 없어 다시 시도할 때까지 기억한다.
+let isLogoutSuspended = false
+
+/** 로그아웃하지 않았고 토큰이 저장되어 있다. 토큰은 만료됐을 수 있다. */
+export const isSignedIn = (): boolean =>
+  !isLoggedOut() && !isLogoutSuspended && getAccessToken() !== null
+
+/** `naverLinkState`는 이 브라우저가 시작한 네이버 연결의 state다. 없으면 null. `isMember`는 `isSignedIn()`이다. */
 export const planCallback = (
   provider: string | undefined,
   search: string,
   naverLinkState: string | null,
+  isMember: boolean,
 ): CallbackPlan => {
   const known = parseProvider(provider)
   if (!known) return { kind: 'unsupported' }
   const params = new URLSearchParams(search)
   const error = params.get('error')
   if (known !== 'naver') {
-    return error === null ? { kind: 'refresh' } : { kind: 'failed', message: socialErrorMessage(error, known) }
+    if (error === null) return { kind: 'refresh' }
+    return isMember
+      ? { kind: 'link-failed', message: linkErrorMessage(error, known) }
+      : { kind: 'failed', message: socialErrorMessage(error, known) }
   }
 
   // 네이버는 로그인과 연결이 같은 주소로 돌아온다. state가 시작한 연결과 같을 때만 연결이다.
@@ -57,9 +70,6 @@ export type RedirectLoginOutcome =
   | { kind: 'done' }
   | { kind: 'retry'; message: string }
   | { kind: 'failed'; message: string }
-
-// 갱신하려고 로그아웃 표시를 지웠고 아직 로그인하지 못했다. 응답이 없어 다시 시도할 때까지 기억한다.
-let isLogoutSuspended = false
 
 /**
  * 서버가 끝낸 로그인의 access token을 받는다. 로그아웃 표시가 있으면 `refresh`가 서버에 묻지 않으므로
@@ -83,7 +93,11 @@ export const finishRedirectLogin = async (
   isLogoutSuspended = false
   if (result.kind === 'unauthorized') {
     if (wasLoggedOut) markLoggedOut()
-    return { kind: 'failed', message: socialErrorMessage('login_not_completed', null) }
+    // 앞서 쓰던 토큰이 남아 있으면 설정으로 돌아간다(callbackExit). 그때는 로그인 화면을 말하지 않는다.
+    return {
+      kind: 'failed',
+      message: isSignedIn() ? SOCIAL_LOGIN_FAILED : socialErrorMessage('login_not_completed', null),
+    }
   }
   ensureDeviceId()
   return { kind: 'done' }
@@ -94,9 +108,7 @@ export const finishRedirectLogin = async (
  * 로그아웃하지 않았고 토큰이 저장되어 있으면 설정으로 돌려보낸다. 토큰이 만료됐으면 AuthGuard가 갱신하고,
  * 세션이 끝났으면 로그인 화면으로 보낸다.
  */
-export const callbackExit = () => {
-  const isSignedIn = !isLoggedOut() && !isLogoutSuspended && getAccessToken() !== null
-  return isSignedIn
+export const callbackExit = () =>
+  isSignedIn()
     ? { label: '설정으로 돌아가기', path: '/app/settings' }
     : { label: '로그인 화면으로', path: '/login' }
-}

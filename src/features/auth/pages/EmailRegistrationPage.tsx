@@ -106,17 +106,11 @@ const EmailRegistrationPage = () => {
   }
 
   return (
-    <div className="login">
-      <div className="login__glow login__glow--primary" />
-      <div className="login__glow login__glow--accent" />
-
+    <div className="workspace-theme login">
       <div className="login__card">
         <div className="login__brand">
-          <img src="/icons/icon.svg" alt="Pinit 로고" className="login__logo" />
-          <div className="login__brand-text">
-            <span className="login__brand-name">Pinit</span>
-            <span className="login__badge">Account</span>
-          </div>
+          <img src="/icons/icon.svg" alt="" className="login__logo" />
+          Pinit
         </div>
 
         <p className="login__eyebrow">이메일 등록</p>
