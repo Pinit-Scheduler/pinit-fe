@@ -342,6 +342,8 @@ const loginMethodsSection = (account, {
     asked,
     window,
     unmount: runner.unmount,
+    /** 서버의 목록을 다시 읽었다. */
+    reload: (next) => { props.account = next },
     text: () => html().replace(/<span[^>]*aria-hidden.*?<\/span>/g, '').replace(/<[^>]+>/g, '|').replace(/\|+/g, '|'),
     buttons: () => buttonTags().map(([, attributes, text]) => nameOf(attributes, text)),
     /** 이름이 같은 버튼을 누른다. 잠겨 있어도 눌러 본다. */
@@ -380,6 +382,9 @@ test('마지막 수단에는 해제 버튼 대신 할 일을 보인다', () => {
   assert.match(page.html(), /다른 로그인 수단을 먼저 연결해 주세요/)
   assert.deepEqual(page.buttons(), ['Google 연결', '카카오 연결'])
   assert.doesNotMatch(loginMethodsSection(local(linkedTo('naver'))).html(), /먼저 연결해 주세요/)
+  const alone = loginMethodsSection(social(linkedTo('naver')), { enabled: '' })
+  assert.doesNotMatch(alone.html(), /먼저 연결해 주세요/, 'nothing else can be linked')
+  assert.deepEqual(alone.buttons(), [])
 })
 
 test('옛 응답이면 로그인 수단을 그리지 않고, 앱 안에서는 버튼 없이 그린다', () => {
@@ -459,6 +464,44 @@ test('비밀번호가 없는 회원은 바로 요청하고 403일 때만 다시 
   }
 })
 
+test('앱 안 브라우저에서 Google로 다시 로그인할 수 없으면 다른 버튼은 남는다', async () => {
+  const page = loginMethodsSection(social(linkedTo('naver'), linkedTo('google')), {
+    userAgent: KAKAOTALK, startLink: async () => { throw apiError('네이버 또는 Google로 다시 로그인한 뒤 10분 안에 연결해 주세요.', 403) },
+  })
+  await page.press('카카오 연결')
+  const before = page.buttons()
+  await page.press('Google로 다시 로그인')
+  assert.equal(page.alert(), GOOGLE_BLOCKED)
+  assert.deepEqual(page.buttons(), before)
+  assert.deepEqual(page.events.slice(1), [], 'stays on the page')
+  await page.press('네이버로 다시 로그인')
+  assert.deepEqual(page.events.slice(1), [['return to', '/app/settings'], ['go', '/authorize/naver']])
+})
+
+test('해제한 답을 잃어도 열린 양식이 연결로 바뀌지 않는다', async () => {
+  const lost = { unlink: async () => { throw new TypeError('Failed to fetch') } }
+  const page = loginMethodsSection(local(linkedTo('google')), lost)
+  await page.press('Google 연결 해제')
+  await page.submit('pw')
+  assert.deepEqual(page.events, [['unlink', 'google', 'pw'], ['refetch']])
+  page.reload(local(linkedTo('google'), linkedTo('kakao')))
+  assert.match(page.alert(), /Google 연결을 해제하지 못했어요/)
+  assert.ok(page.buttons().includes('해제하기'), 'still linked, so the form stays')
+  page.reload(local())
+  assert.equal(page.password(), null)
+  assert.equal(page.alert(), null)
+  assert.deepEqual(page.buttons(), ['네이버 연결', 'Google 연결', '카카오 연결'])
+  assert.match(page.html(), /<button[^>]*autofocus=""[^>]*aria-label="Google 연결"|<button[^>]*aria-label="Google 연결"[^>]*autofocus=""/)
+  await page.press('Google 연결')
+  assert.equal(page.password(), '')
+
+  const member = loginMethodsSection(social(linkedTo('naver'), linkedTo('google')), lost)
+  await member.press('Google 연결 해제')
+  assert.match(member.alert(), /해제하지 못했어요/)
+  member.reload(social(linkedTo('naver')))
+  assert.equal(member.alert(), null)
+})
+
 test('해제는 다른 기기가 로그아웃된다고 확인받고 목록을 다시 읽는다', async () => {
   const page = loginMethodsSection(local(linkedTo('google')))
   await page.press('Google 연결 해제')
@@ -481,13 +524,17 @@ test('요청하는 동안에는 다시 눌러도 보내지 않는다', async () 
   const answered = deferred()
   const page = loginMethodsSection(social(linkedTo('naver')), { startLink: () => answered.promise })
   await page.press('Google 연결')
-  assert.match(page.html(), /<button[^>]*aria-disabled="true"[^>]*aria-label="Google 연결"|<button[^>]*aria-label="Google 연결"[^>]*aria-disabled="true"/)
-  await page.press('Google 연결')
+  assert.match(page.html(), /<button[^>]*aria-label="Google 연결 중\.\.\."[^>]*aria-disabled="true"/)
+  await page.press('Google 연결 중...')
   await page.press('카카오 연결')
   assert.deepEqual(page.events, [['link', 'google', null]])
   answered.reject(apiError('', 500))
   await settle()
   assert.doesNotMatch(page.html(), /aria-disabled/)
+
+  const ending = loginMethodsSection(social(linkedTo('naver'), linkedTo('google')), { unlink: () => deferred().promise })
+  await ending.press('Google 연결 해제')
+  assert.ok(ending.buttons().includes('Google 연결 해제 중...'), 'the name read aloud says what the button shows')
 })
 
 test('설정 화면을 떠난 뒤에 온 답은 제공자로 보내지 않는다', async () => {

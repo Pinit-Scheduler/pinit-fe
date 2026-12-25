@@ -31,8 +31,10 @@ type LoginMethodsSectionProps = {
   refetch: () => void
 }
 
-type Failure = {
-  provider: AuthProvider
+/** 누른 행과 그때 하려던 일. 목록을 다시 읽으면 같은 행의 할 일이 바뀔 수 있다. */
+type Attempt = Pick<LoginMethodRow, 'provider' | 'action'>
+
+type Failure = Attempt & {
   message: string
   /** 최근에 로그인하지 않아 거절됐다. 다시 로그인하는 버튼을 함께 보인다. */
   needsLogin?: boolean
@@ -61,11 +63,11 @@ const describeMethod = ({ linked, maskedEmail, linkedAt }: LoginMethodRow) => {
  */
 const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSectionProps) => {
   const { addToast } = useToast()
-  const [openProvider, setOpenProvider] = useState<AuthProvider | null>(null)
+  const [openForm, setOpenForm] = useState<Attempt | null>(null)
   const [password, setPassword] = useState('')
   const [busyProvider, setBusyProvider] = useState<AuthProvider | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
-  // 비밀번호 칸을 닫은 행. 그 자리에 다시 생기는 버튼이 포커스를 받는다.
+  // 방금 끝났거나 닫은 행. 그 자리에 다시 생기는 버튼이, 버튼이 없으면 제목이 포커스를 받는다.
   const [closedProvider, setClosedProvider] = useState<AuthProvider | null>(null)
   const isLocked = useRef(false)
   const isMounted = useRef(true)
@@ -75,6 +77,8 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
   const enabled = enabledProviders(SOCIAL_PROVIDERS)
   const rows = loginMethodRows(account, enabled, isNativeShell())
   const needsPassword = hasPassword(account)
+  // 연결할 것이 없으면(네이버만 켠 배포) 먼저 연결하라고 하지 않는다.
+  const canLinkMore = rows.some(({ action }) => action === 'link')
   const loginProviders = rows.filter(({ provider, linked }) => linked && enabled.includes(provider))
 
   useEffect(() => {
@@ -84,7 +88,8 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
       if (!event.persisted) return
       isLocked.current = false
       setBusyProvider(null)
-      setOpenProvider(null)
+      setOpenForm(null)
+      setPassword('')
     }
     window.addEventListener('pageshow', unlock)
     return () => {
@@ -93,14 +98,26 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
     }
   }, [])
 
-  const closePassword = () => {
-    setClosedProvider(openProvider)
-    setOpenProvider(null)
+  const close = (provider: AuthProvider) => {
+    setClosedProvider(provider)
+    setOpenForm(null)
     setPassword('')
     setFailure(null)
   }
 
-  /** 끝나면 true. 연결은 브라우저가 떠날 때까지 잠근 채로 둔다. */
+  // 해제는 됐는데 답만 잃었으면 다시 읽은 목록에서 같은 행이 '연결'이 된다. 해제하려던 양식과 실패 문구를 닫는다.
+  const attempt = openForm ?? failure
+  if (attempt && busyProvider === null && rows.find(({ provider }) => provider === attempt.provider)?.action !== attempt.action)
+    close(attempt.provider)
+
+  const isFocusLost =
+    closedProvider !== null &&
+    !rows.some(({ provider, action }) => provider === closedProvider && (action === 'link' || action === 'unlink'))
+  useEffect(() => {
+    if (isFocusLost) headingRef.current?.focus()
+  }, [isFocusLost])
+
+  /** 연결은 브라우저가 떠날 때까지 잠근 채로 둔다. */
   const send = async ({ provider, action }: LoginMethodRow, currentPassword: string | null) => {
     if (action === 'link') {
       const { authorizationUrl } = await startLink(provider, currentPassword)
@@ -112,11 +129,9 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
       return
     }
     await unlink(provider, currentPassword)
-    closePassword()
+    close(provider)
     onUnlinked(provider)
     addToast(`${PROVIDER_NAMES[provider]} 연결을 해제했어요.`, 'success')
-    // 꺼진 제공자는 해제하면 행이 사라져 포커스를 둘 버튼이 없다.
-    if (!enabled.includes(provider)) headingRef.current?.focus()
     isLocked.current = false
     setBusyProvider(null)
   }
@@ -146,6 +161,7 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
       setPassword('')
       setFailure({
         provider,
+        action,
         message: getRequestFailureMessage(
           error,
           action === 'link' ? `${name} 계정을 연결하지 못했어요.` : `${name} 연결을 해제하지 못했어요.`,
@@ -161,20 +177,20 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
   }
 
   /** Google은 다른 앱 안에서 열린 브라우저의 로그인을 막는다. 가서 막히는 대신 누른 행에서 알린다. */
-  const isBlockedHere = (provider: AuthProvider, row: AuthProvider) => {
+  const isBlockedHere = (provider: AuthProvider, { provider: row, action }: LoginMethodRow, needsLogin = false) => {
     if (provider !== 'google' || !isInAppBrowser(navigator.userAgent)) return false
-    setFailure({ provider: row, message: GOOGLE_BLOCKED_MESSAGE })
+    setFailure({ provider: row, action, message: GOOGLE_BLOCKED_MESSAGE, needsLogin })
     return true
   }
 
   const handleAction = (row: LoginMethodRow) => {
     if (isLocked.current) return
-    setOpenProvider(null)
+    setOpenForm(null)
     setClosedProvider(null)
     setPassword('')
     setFailure(null)
-    if (row.action === 'link' && isBlockedHere(row.provider, row.provider)) return
-    if (needsPassword) setOpenProvider(row.provider)
+    if (row.action === 'link' && isBlockedHere(row.provider, row)) return
+    if (needsPassword) setOpenForm({ provider: row.provider, action: row.action })
     else void run(row, null)
   }
 
@@ -182,15 +198,16 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
     event.preventDefault()
     if (isLocked.current) return
     if (!password) {
-      setFailure({ provider: row.provider, message: '현재 비밀번호를 입력해 주세요.' })
+      setFailure({ provider: row.provider, action: row.action, message: '현재 비밀번호를 입력해 주세요.' })
       passwordRef.current?.focus()
       return
     }
     void run(row, password)
   }
 
-  const handleLoginAgain = (provider: AuthProvider, row: AuthProvider) => {
-    if (isBlockedHere(provider, row)) return
+  const handleLoginAgain = (provider: AuthProvider, row: LoginMethodRow) => {
+    // 안내로 바뀌어도 다른 제공자로 다시 로그인하는 버튼은 남긴다.
+    if (isBlockedHere(provider, row, true)) return
     rememberReturnTo(SETTINGS_PATH)
     window.location.assign(buildAuthorizeUrl(provider))
   }
@@ -238,7 +255,7 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
             className="account__secondary-btn"
             aria-disabled={locked}
             onClick={() => {
-              if (!isLocked.current) closePassword()
+              if (!isLocked.current) close(provider)
             }}
           >
             취소
@@ -254,20 +271,22 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
   const renderAction = (row: LoginMethodRow) => {
     const { provider, action } = row
     if (action === 'none') return null
-    if (action === 'last') return <p className="login-methods__hint">다른 로그인 수단을 먼저 연결해 주세요</p>
+    if (action === 'last')
+      return canLinkMore ? <p className="login-methods__hint">다른 로그인 수단을 먼저 연결해 주세요</p> : null
     const isBusy = busyProvider === provider
     const isLink = action === 'link'
+    const progress = isBusy ? ' 중...' : ''
     return (
       <button
         type="button"
         className="account__secondary-btn"
-        aria-label={`${PROVIDER_NAMES[provider]} ${isLink ? '연결' : '연결 해제'}`}
+        aria-label={`${PROVIDER_NAMES[provider]} ${isLink ? '연결' : '연결 해제'}${progress}`}
         aria-disabled={locked}
         aria-busy={isBusy || undefined}
         autoFocus={closedProvider === provider}
         onClick={() => handleAction(row)}
       >
-        {isLink ? (isBusy ? '연결 중...' : '연결') : isBusy ? '해제 중...' : '해제'}
+        {`${isLink ? '연결' : '해제'}${progress}`}
       </button>
     )
   }
@@ -281,7 +300,7 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
       <ul className="login-methods__list">
         {rows.map((row) => {
           const { provider } = row
-          const isOpen = openProvider === provider
+          const isOpen = openForm?.provider === provider
           const detail = describeMethod(row)
           return (
             <li key={provider} className="login-methods__row">
@@ -294,7 +313,7 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
               </div>
               {isOpen ? renderPasswordForm(row) : renderAction(row)}
               {!isOpen && failure?.provider === provider && (
-                <div className="login-methods__below">
+                <div className="login-methods__below login-methods__failure">
                   {renderFailure(row)}
                   {failure.needsLogin && (
                     <div className="login-methods__logins">
@@ -303,7 +322,7 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
                           key={method.provider}
                           type="button"
                           className="account__secondary-btn"
-                          onClick={() => handleLoginAgain(method.provider, provider)}
+                          onClick={() => handleLoginAgain(method.provider, row)}
                         >
                           {`${PROVIDER_NAMES[method.provider]}로 다시 로그인`}
                         </button>

@@ -93,9 +93,12 @@
   color: var(--c-slate-600);
 }
 
-/* 이름과 같은 선에서 시작한다. */
+/* 이름과 같은 선에서 시작한다. 비밀번호 양식(.account__form)에도 붙으므로 자리만 정한다. */
 .login-methods__below {
   grid-column: 2 / -1;
+}
+
+.login-methods__failure {
   display: flex;
   flex-direction: column;
   gap: 8px;
