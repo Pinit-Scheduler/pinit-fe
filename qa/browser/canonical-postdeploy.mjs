@@ -55,7 +55,7 @@ async function run() {
     context.setDefaultNavigationTimeout(30_000)
     const page = await context.newPage()
     await page.goto(CANONICAL + '/login', { waitUntil: 'load' })
-    await page.getByRole('heading', { name: '아이디와 비밀번호로 바로 시작', exact: true }).waitFor()
+    await page.getByRole('heading', { name: '로그인', exact: true }).waitFor()
     await page.getByLabel('아이디', { exact: true }).focus()
     check(await page.getByLabel('아이디', { exact: true }).evaluate((element) => element === document.activeElement), 'ERROR_FIELD_FOCUS_REQUIRED')
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'HORIZONTAL_OVERFLOW')
