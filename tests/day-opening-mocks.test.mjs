@@ -39,6 +39,9 @@ const firstSave = async (api, items = [item(1), item(4)], extra = {}) => {
   return { today: body, saved }
 }
 
+// 월·수·금에는 할 일 없는 반복 일정(07:30 아침 운동)이 목록 맨 앞에 온다. 순서는 할 일이 있는 줄만 놓고 본다.
+const firstTaskOf = (ids) => ids.find((id) => id !== null)
+
 test('demo의 오늘은 기록 없음, 후보, 연속 12, 어제 빈 결과 하나', async () => {
   const { api } = start()
   const { status, body } = await api(TODAY)
@@ -61,7 +64,7 @@ test('demo의 오늘은 기록 없음, 후보, 연속 12, 어제 빈 결과 하�
   assert.equal(body.suggestions.dailyLimit, 10)
   assert.equal(body.pickCatalog.find((entry) => entry.taskId === 1).defaultMinutes, 60, '같은 할 일의 가장 최근 기록 분')
   assert.equal(body.pickCatalog.find((entry) => entry.taskId === 5).defaultMinutes, 120, '가장 최근 기록(이틀 전)의 분')
-  assert.equal(ids[0], 1, '오늘 가장 먼저 시작하는 내 일정에 연결된 할 일')
+  assert.equal(firstTaskOf(ids), 1, '오늘 가장 먼저 시작하는 내 일정에 연결된 할 일')
   assert.ok(ids.indexOf(2) < ids.indexOf(5), '오늘 일정(14:00)이 있는 할 일이 오늘 마감보다 먼저')
 })
 
@@ -490,11 +493,11 @@ test('기간 조회의 실제 시간은 그날 완료하고 내 일정이 연결
 test('오늘 시작하는 완료한 일정은 후보 순서를 앞당기지 않는다', async () => {
   const { api, load } = start()
   const before = (await api(TODAY)).body.pickCatalog.map((entry) => entry.taskId)
-  assert.equal(before[0], 1)
+  assert.equal(firstTaskOf(before), 1)
   const db = load('src/mocks/db.ts')
   for (const schedule of db.mockSchedules.filter((s) => s.ownerId === 1 && s.taskId === 1)) schedule.state = 'COMPLETED'
   const after = (await api(TODAY)).body.pickCatalog.map((entry) => entry.taskId)
-  assert.notEqual(after[0], 1)
+  assert.notEqual(firstTaskOf(after), 1)
 })
 
 

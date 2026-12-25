@@ -1,0 +1,121 @@
+/* 설정의 로그인 수단. 버튼, 입력란, 오류 문구의 모양은 AccountSection.css에 있다. */
+
+.settings__row.login-methods {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.login-methods h3 {
+  font-size: inherit;
+}
+
+.login-methods__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 로고, 이름, 버튼이 세 열로 선다. 로고가 없는 Apple도 같은 자리를 비워 둔다. */
+.login-methods__row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 8px;
+  padding: 8px 0;
+}
+
+.login-methods__tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+/* 로그인 버튼(LoginPage.css의 .login__btn--*)과 같은 색. 회사가 정한 값이라 토큰을 쓰지 않는다. */
+.login-methods__tile--naver {
+  background: #16a34a;
+  color: #fff;
+}
+
+.login-methods__tile--kakao {
+  background: #fee500;
+}
+
+/* 로고 파일에 버튼의 바탕색이 들어 있어 칸도 같은 색이어야 한다. */
+.login-methods__tile--google {
+  border-color: #747775;
+  background: #fff;
+}
+:root[data-theme='dark'] .login-methods__tile--google {
+  border-color: #8e918f;
+  background: #131314;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .login-methods__tile--google {
+    border-color: #8e918f;
+    background: #131314;
+  }
+}
+
+/* 두 번째 줄이 없는 행도 높이가 같다. */
+.login-methods__main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.login-methods__name {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--c-slate-900);
+}
+
+.login-methods .settings__description {
+  overflow-wrap: anywhere;
+}
+
+.login-methods__date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.login-methods__hint {
+  font-size: 13px;
+  color: var(--c-slate-600);
+}
+
+/* 이름과 같은 선에서 시작한다. 비밀번호 양식(.account__form)에도 붙으므로 자리만 정한다. */
+.login-methods__below {
+  grid-column: 2 / -1;
+}
+
+.login-methods__failure {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 좁은 화면에서는 안내가 버튼 자리에 들어가지 않아 이름 아래로 내려온다. */
+@media (max-width: 600px) {
+  .login-methods__row:has(.login-methods__hint) {
+    row-gap: 0;
+  }
+  .login-methods__row:has(.login-methods__hint) .login-methods__tile {
+    grid-row: 1 / span 2;
+  }
+  .login-methods__row:has(.login-methods__hint) .login-methods__main {
+    min-height: 0;
+  }
+  .login-methods__hint {
+    grid-column: 2 / -1;
+  }
+}

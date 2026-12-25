@@ -244,15 +244,13 @@
     .onboarding-guide__replay,
     .onboarding-guide__retry,
     .profile-setting__button:not(.profile-setting__button--ghost),
-    .account__primary-btn,
     .task-detail-modal__action-btn--primary
   ),
 body:has(.workspace-theme) > .spotlight-tour .spotlight-tour__next {
   color: var(--workspace-on-accent);
 }
 
-.workspace-theme
-  :is(.account__primary-btn, .task-detail-modal__action-btn--primary) {
+.workspace-theme .task-detail-modal__action-btn--primary {
   border-color: var(--workspace-blue);
   background: var(--workspace-blue);
 }
@@ -276,32 +274,10 @@ body:has(.workspace-theme) > .spotlight-tour .spotlight-tour__next {
   border-color: var(--workspace-blue);
   color: var(--workspace-blue);
 }
-.workspace-theme .account__field {
-  color: var(--workspace-ink);
-}
-.workspace-theme
-  :is(
-    .settings__select,
-    .settings__time,
-    .account__field input,
-    .account__secondary-btn,
-    .account__danger-outline-btn
-  ) {
+.workspace-theme :is(.settings__select, .settings__time) {
   background: var(--workspace-surface);
   border-color: var(--workspace-line);
   color: var(--workspace-ink);
-}
-.workspace-theme .account__field input:focus {
-  outline-color: var(--workspace-blue);
-  border-color: var(--workspace-blue);
-}
-.workspace-theme .account__danger-outline-btn,
-.workspace-theme .account__error {
-  color: var(--c-red-700);
-}
-.workspace-theme .account__notice {
-  background: var(--c-red-50);
-  color: var(--c-red-800);
 }
 
 .workspace-theme .workspace-task__check:checked {

@@ -6,16 +6,14 @@ import '@app/App.css'
 import './index.css'
 import App from '@app/App.tsx'
 import '@shared/styles/information.css'
+import { USES_MOCK_API } from '@shared/api/config'
 import { watchSystemTheme } from '@shared/theme/theme'
 import { listenForInstallPrompt } from '@shared/pwa/installPrompt'
 import { installNativeShell } from '@shared/native/nativeShell'
 
-const enableMockApi =
-  import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API === 'true'
-
-if (enableMockApi) {
+if (USES_MOCK_API) {
   const { setupMockServer } = await import('./mocks/mockServer')
-  setupMockServer()
+  await setupMockServer()
 }
 
 // Inside the Pinit app's WebView: hide the bottom tab and let the app renew the session.

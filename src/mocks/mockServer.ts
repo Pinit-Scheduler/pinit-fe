@@ -10,6 +10,7 @@ import {
 import { mockNoticeSettings } from './notices'
 import { mockDayOpeningControls } from './dayOpening'
 import { mockMindMapControls } from './mindMap'
+import { landMockAuthorization, mockSocialControls } from './loginMethods'
 import { failNextMockApply } from './taskSplitProposal'
 import { setChangeDeliveryDelay, STREAM_POLL_MS } from './workspaceState'
 import { setMockRefreshFailure, type MockRefreshFailure } from './refreshCookie'
@@ -50,9 +51,16 @@ const wait = (ms: number, signal?: AbortSignal | null) =>
     signal?.addEventListener('abort', onAbort, { once: true })
   })
 
-export const setupMockServer = () => {
+export const setupMockServer = async () => {
   if (isInstalled) return
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') return
+
+  // 제공자의 인가 화면을 대신하는 주소다. 서버의 리다이렉트처럼 결과 주소로 옮기고, 그동안 화면을 그리지 않는다.
+  const landing = landMockAuthorization(window.location.pathname, window.location.search)
+  if (landing) {
+    window.location.replace(landing)
+    return new Promise<void>(() => {})
+  }
 
   const originalFetch = window.fetch.bind(window)
   let latency = readLatency()
@@ -118,6 +126,12 @@ export const setupMockServer = () => {
           return splitAutoFinish
         },
       },
+      /**
+       * 소셜 로그인과 로그인 수단. `setMember('local' | 'social')`은 demo 회원을 처음부터 다시 만들고,
+       * `setRecentLogin(on)`은 소셜 회원의 최근 로그인 여부를, `failNext(code | null)`는 다음에 제공자에서 돌아올 때의
+       * 오류 코드를 정한다. 새로고침해도 남는다. 계정 화면은 새로고침해야 바뀐다.
+       */
+      social: mockSocialControls,
       /** 세션 갱신이 응답 없이 실패하게 한다('network' | 'unavailable'). null이면 되돌린다. 새로고침해도 남는다. */
       setRefreshFailure(failure: MockRefreshFailure | null) {
         setMockRefreshFailure(failure)

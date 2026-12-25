@@ -153,17 +153,11 @@ const SignupPage = () => {
   const fieldError = (field: SignupField) => <AuthMessage id={errorId(field)} message={errors[field]} />
 
   return (
-    <div className="login">
-      <div className="login__glow login__glow--primary" />
-      <div className="login__glow login__glow--accent" />
-
+    <div className="workspace-theme login">
       <div className="login__card">
         <div className="login__brand">
-          <img src="/icons/icon.svg" alt="Pinit 로고" className="login__logo" />
-          <div className="login__brand-text">
-            <span className="login__brand-name">Pinit</span>
-            <span className="login__badge">Sign up</span>
-          </div>
+          <img src="/icons/icon.svg" alt="" className="login__logo" />
+          Pinit
         </div>
 
         <p className="login__eyebrow">회원가입</p>
@@ -267,7 +261,7 @@ const SignupPage = () => {
 
           <AuthMessage as="p" className="signup__form-error" role="alert" message={errors.form} />
 
-          <div className="login__actions signup__actions">
+          <div className="login__actions">
             <button
               type="submit"
               className="login__btn login__btn--primary"

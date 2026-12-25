@@ -1,4 +1,13 @@
-.account__block {
+/* 계정 카드. 붉은색은 탈퇴와 오류 문구에만 쓴다. */
+
+/* 마지막 줄에 '있어요.'만 남지 않게 줄을 나눈다. */
+.account .settings__description {
+  word-break: keep-all;
+  text-wrap: pretty;
+}
+
+/* 양식이 아래에 열리는 줄. SettingsPage.css의 .settings__row가 뒤에 읽히므로 함께 적는다. */
+.settings__row.account__block {
   flex-direction: column;
   align-items: stretch;
   gap: 12px;
@@ -8,13 +17,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
 }
 
 .account__form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  width: 100%;
+  max-width: 360px;
   /* 비밀번호 변경·탈퇴 양식을 열면 제목 줄 아래에서 살짝 올라온다. */
   animation: motion-rise-in var(--motion-enter) var(--motion-ease) both;
 }
@@ -22,39 +33,45 @@
 .account__field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 700;
-  color: #0f172a;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--c-slate-900);
+}
+
+.account__field strong {
+  font-weight: 600;
 }
 
 .account__field input {
   width: 100%;
-  padding: 10px 12px;
+  min-height: 40px;
+  padding: 8px 12px;
   border-radius: 12px;
-  border: 1px solid #e2e8f0;
-  background: #fff;
-  font-weight: 600;
-  color: #0f172a;
+  border: 1px solid var(--c-slate-300);
+  background: var(--c-surface);
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--c-slate-900);
 }
 
 .account__field input:focus {
-  outline: 2px solid #bae6fd;
-  border-color: #0ea5e9;
+  outline: 2px solid var(--c-blue-600);
+  outline-offset: -1px;
+  border-color: var(--c-blue-600);
 }
 
 .account__notice {
-  padding: 10px 12px;
+  padding: 12px;
   border-radius: 12px;
-  background-color: #fef2f2;
-  color: #991b1b;
+  background-color: var(--c-red-50);
+  color: var(--c-red-800);
   font-size: 13px;
-  font-weight: 600;
 }
 
 .account__notice ul {
-  margin: 6px 0 0;
-  padding-left: 18px;
+  margin: 8px 0 0;
+  padding-left: 16px;
 }
 
 .account__reauth {
@@ -64,17 +81,22 @@
   gap: 8px;
 }
 
+/* 다시 로그인하는 버튼. 로그인 수단의 403 안내에서도 쓴다. */
+.account__logins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .account__email {
-  color: var(--c-slate-900);
-  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
 .account__error {
   margin: 0;
-  color: #dc2626;
-  font-size: 13px;
-  font-weight: 700;
+  color: var(--c-red-700);
+  font-size: 14px;
+  word-break: keep-all;
 }
 
 .account__actions {
@@ -85,11 +107,15 @@
 
 .account__primary-btn,
 .account__secondary-btn,
-.account__danger-outline-btn {
+.account__danger-outline-btn,
+.account__danger-btn {
   flex-shrink: 0;
-  padding: 10px 14px;
+  min-height: 40px;
+  padding: 8px 16px;
   border-radius: 12px;
-  font-weight: 800;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color var(--motion-fast) var(--motion-ease),
@@ -99,32 +125,51 @@
     transform var(--motion-fast) var(--motion-ease);
 }
 
-:is(.account__primary-btn, .account__secondary-btn, .account__danger-outline-btn):not(:disabled):active {
+:is(.account__primary-btn, .account__secondary-btn, .account__danger-outline-btn, .account__danger-btn):not(
+    :disabled,
+    [aria-disabled='true']
+  ):active {
   transform: scale(var(--motion-press-scale));
 }
 
 .account__primary-btn {
-  border: 1px solid #0ea5e9;
-  background: #0ea5e9;
-  color: #fff;
+  border: 1px solid var(--c-blue-600);
+  background: var(--c-blue-600);
+  color: var(--workspace-on-accent);
 }
 
 .account__secondary-btn {
-  border: 1px solid #cbd5e1;
-  background: #fff;
-  color: #0f172a;
+  border: 1px solid var(--c-slate-300);
+  background: var(--c-surface);
+  color: var(--c-slate-900);
 }
 
 .account__danger-outline-btn {
-  border: 1px solid #ef4444;
-  background: #fff;
-  color: #dc2626;
+  border: 1px solid var(--c-red-300);
+  background: var(--c-surface);
+  color: var(--c-red-700);
 }
 
-.account__primary-btn:disabled,
-.account__secondary-btn:disabled,
-.account__danger-outline-btn:disabled,
-.account__form .settings__logout-btn:disabled {
+/* 어두운 테마의 --c-red-700은 옅은 빨강이라 글자는 카드 바탕색으로 둔다. */
+.account__danger-btn {
+  border: 1px solid var(--c-red-700);
+  background: var(--c-red-700);
+  color: var(--c-surface);
+}
+
+@media (hover: hover) {
+  .account__secondary-btn:not(:disabled, [aria-disabled='true']):hover {
+    background: var(--c-slate-50);
+  }
+  .account__danger-outline-btn:not(:disabled):hover {
+    background: var(--c-red-50);
+  }
+}
+
+:is(.account__primary-btn, .account__secondary-btn, .account__danger-outline-btn, .account__danger-btn):is(
+    :disabled,
+    [aria-disabled='true']
+  ) {
   opacity: 0.5;
   cursor: not-allowed;
 }

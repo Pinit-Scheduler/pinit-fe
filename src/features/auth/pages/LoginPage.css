@@ -1,5 +1,8 @@
+/* 로그인·가입·비밀번호 찾기·이메일 등록·소셜 콜백이 함께 쓴다.
+ * 색은 앱 안과 같은 .workspace-theme(workspacePalette.css)에서 온다. 제공자 버튼만 회사가 정한 색이다. */
+
 .login {
-  position: relative;
+  height: auto;
   min-height: 100vh;
   overflow-y: auto;
   overflow-x: hidden;
@@ -8,179 +11,106 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 20% 20%, rgba(14, 165, 233, 0.12), transparent 42%),
-    radial-gradient(circle at 80% 10%, rgba(245, 158, 11, 0.12), transparent 38%),
-    var(--c-slate-50);
-  padding: 24px 16px 32px;
-}
-
-.login__glow {
-  position: absolute;
-  filter: blur(68px);
-  opacity: 0.55;
-  z-index: 0;
-}
-
-.login__glow--primary {
-  width: 260px;
-  height: 260px;
-  background: var(--c-sky-500);
-  top: -60px;
-  right: -40px;
-}
-
-.login__glow--accent {
-  width: 220px;
-  height: 220px;
-  background: var(--c-amber-500);
-  bottom: -90px;
-  left: -50px;
+  padding: 32px 16px;
 }
 
 .login__card {
-  position: relative;
-  width: min(440px, 100%);
-  background: color-mix(in srgb, var(--c-surface) 90%, transparent);
-  border: 1px solid var(--c-slate-200);
-  border-radius: 22px;
-  padding: 26px 20px;
-  color: var(--c-slate-900);
-  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
-  backdrop-filter: blur(6px);
-  z-index: 1;
+  width: min(400px, 100%);
+  padding: 32px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 16px;
+  background: var(--workspace-surface);
+  color: var(--workspace-ink);
+  font-size: 15px;
+  line-height: 1.5;
   /* The one entrance on these screens: the card rises in when the page opens. */
   animation: motion-rise-in var(--motion-enter) var(--motion-ease) both;
 }
 
-/* The callback usually finishes at once; its card only appears if the exchange is slow. */
+/* The callback usually finishes at once; its card and line only appear if the exchange is slow. */
+.login--callback {
+  --auth-boot-delay: calc(var(--motion-status-delay) * 2);
+}
+
 .login--callback .login__card {
-  animation-delay: calc(var(--motion-status-delay) * 2);
+  animation-delay: var(--auth-boot-delay);
 }
 
 .login__brand {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: var(--c-sky-100);
-  color: var(--c-sky-900);
-  font-weight: 800;
+  gap: 8px;
+  margin-bottom: 24px;
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .login__logo {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
+  /* 아이콘 파일의 양옆 빈 자리(폭의 22%)만큼 당겨 핀을 글자의 왼쪽 선에 맞춘다. */
+  margin: 0 -4px 0 -6px;
 }
 
-.login__brand-text {
-  display: inline-flex;
+/* 기다리는 동안 핀 옆에 선이 한 번 그어진다(AuthBoot.css와 같은 선). */
+.login__pin {
+  display: flex;
   align-items: center;
-  gap: 8px;
-}
-
-.login__brand-name {
-  font-size: 16px;
-}
-
-.login__badge {
-  padding: 4px 8px;
-  border-radius: 10px;
-  background: var(--c-surface-inverse);
-  color: var(--c-slate-200);
-  font-size: 12px;
-  font-weight: 700;
+  gap: 4px;
+  margin: 0 0 16px -8px;
 }
 
 .login__eyebrow {
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--c-sky-500);
-  margin: 14px 0 6px;
-  font-weight: 700;
-}
-
-.login h1 {
-  font-size: 26px;
-  line-height: 1.25;
-  margin-bottom: 10px;
-}
-
-.login__description {
-  color: var(--c-slate-700);
-  font-size: 15px;
-  line-height: 1.5;
-}
-
-.login__status {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 12px;
-  margin: 18px 0 8px;
-  border-radius: 14px;
-  background: var(--c-slate-100);
-}
-
-.login__status-item {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 10px;
-  align-items: start;
-}
-
-.login__status-dot {
-  width: 12px;
-  height: 12px;
-  margin-top: 4px;
-  border-radius: 6px;
-  background: linear-gradient(135deg, var(--c-sky-500), var(--c-sky-600));
-  box-shadow: 0 0 0 6px rgba(14, 165, 233, 0.12);
-}
-
-.login__status-dot--amber {
-  background: linear-gradient(135deg, var(--c-amber-500), var(--c-amber-600));
-  box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.12);
-}
-
-.login__status-label {
-  font-size: 12px;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--c-slate-600);
-  margin: 0 0 2px;
-}
-
-.login__status-value {
-  color: var(--c-slate-900);
-  font-weight: 700;
+  margin: 0 0 4px;
+  color: var(--workspace-muted);
   font-size: 14px;
 }
 
-.login__actions {
+.login h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.35;
+  word-break: keep-all;
+}
+
+.login__description {
+  margin: 8px 0 0;
+  color: var(--workspace-muted);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.login__actions,
+.login__providers {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 20px;
+}
+
+.login__actions {
+  margin-top: 24px;
 }
 
 .login__btn {
   width: 100%;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 14px 12px;
-  border-radius: 16px;
-  border: none;
-  font-weight: 800;
+  gap: 12px;
+  padding: 8px 16px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
   cursor: pointer;
   position: relative;
   overflow: hidden;
   isolation: isolate;
   transition:
     transform var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease),
     opacity var(--motion-base) var(--motion-ease);
 }
 
@@ -210,18 +140,19 @@
 }
 
 .login__btn:focus-visible {
-  outline: 2px solid var(--c-sky-500);
+  outline: 2px solid var(--workspace-blue);
   outline-offset: 2px;
 }
 
 .login__btn:disabled {
-  opacity: 0.78;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
 /* Waiting on the server: a hairline draws once under the label and holds near the end.
  * Like any loading sign it waits --motion-status-delay, so a quick answer shows no line. */
 .login__btn[aria-busy='true'] {
+  opacity: 1;
   cursor: progress;
 }
 
@@ -230,7 +161,7 @@
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: 6px;
+  bottom: 4px;
   height: 2px;
   border-radius: 1px;
   background-color: currentColor;
@@ -247,75 +178,143 @@
   }
 }
 
-.login__btn--naver {
-  background: linear-gradient(135deg, #0dbf5a, var(--c-green-600));
-  color: var(--c-slate-50);
-  box-shadow: 0 12px 28px rgba(13, 191, 90, 0.22);
-}
-
 .login__btn--primary {
-  background: linear-gradient(135deg, var(--c-sky-500), var(--c-blue-600));
-  color: var(--c-slate-50);
-  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.18);
-  border: 1px solid rgba(37, 99, 235, 0.15);
+  background: var(--workspace-blue);
+  color: var(--workspace-on-accent);
 }
 
 .login__btn--secondary {
-  background: var(--c-slate-50);
-  color: var(--c-slate-900);
-  border: 1px solid var(--c-slate-200);
-  box-shadow: none;
+  border-color: var(--workspace-control-line);
+  background: var(--workspace-surface);
+  color: var(--workspace-ink);
 }
 
-.login__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
-  background: var(--c-slate-100);
-  color: inherit;
-  font-weight: 800;
+/* 제공자 버튼. 네 버튼의 높이, 폭, 글자 크기가 같다. Apple은 글자를 버튼 높이의 43%로 정하므로
+ * (44px × 0.43 = 19px) 모두 그에 맞춘다. 색은 각 회사의 규정이라 토큰을 쓰지 않는다. */
+.login__btn--provider {
+  height: 44px;
+  justify-content: flex-start;
+  padding: 0 16px;
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
 }
 
-.login__helper {
-  margin-top: 14px;
-  color: var(--c-slate-600);
+.login__btn--naver {
+  background: #16a34a;
+  color: #fff;
+}
+
+.login__btn--kakao {
+  background: #fee500;
+  color: rgba(0, 0, 0, 0.85);
+}
+
+.login__btn--google {
+  border-color: #747775;
+  background: #fff;
+  color: #1f1f1f;
+}
+
+.login__btn--apple {
+  background: #000;
+  color: #fff;
+}
+
+/* Google 로고 파일에는 버튼의 바탕색이 들어 있다. 바탕을 물들이면 로고 둘레가 네모나게 드러나므로 테두리만 바꾼다. */
+.login__btn--google::after {
+  content: none;
+}
+
+.login__btn--google:hover:not(:disabled) {
+  border-color: currentColor;
+}
+
+:root[data-theme='dark'] .login__btn--google {
+  border-color: #8e918f;
+  background: #131314;
+  color: #e3e3e3;
+}
+:root[data-theme='dark'] .login__btn--apple {
+  background: #fff;
+  color: #000;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .login__btn--google {
+    border-color: #8e918f;
+    background: #131314;
+    color: #e3e3e3;
+  }
+  :root:not([data-theme='light']) .login__btn--apple {
+    background: #fff;
+    color: #000;
+  }
+}
+
+.login__provider-note {
+  margin: -4px 0 4px;
+  color: var(--workspace-ink);
   font-size: 14px;
-  text-align: center;
+  word-break: keep-all;
+}
+
+.login__divider {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  margin: 24px 0;
+  color: var(--workspace-muted);
+  font-size: 14px;
+}
+
+.login__divider p {
+  margin: 0;
+}
+
+.login__divider span {
+  height: 1px;
+  background: var(--workspace-control-line);
 }
 
 .login__form,
 .signup__form {
-  margin-top: 18px;
+  margin-top: 24px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .login__field,
 .signup__field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-weight: 700;
-  color: var(--c-slate-900);
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .login__field input,
 .signup__field input {
   width: 100%;
-  padding: 12px 12px;
+  height: 44px;
+  padding: 0 12px;
   border-radius: 12px;
-  border: 1px solid var(--c-slate-200);
-  background: color-mix(in srgb, var(--c-slate-50) 80%, transparent);
-  font-weight: 600;
-  color: var(--c-slate-900);
+  border: 1px solid var(--workspace-control-line);
+  background: var(--workspace-surface);
+  /* 16px보다 작으면 iOS가 입력할 때 화면을 확대한다. */
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--workspace-ink);
   /* Fields are not dimmed while a submit is pending: a quick failure would flash them. */
-  transition:
-    border-color var(--motion-fast) var(--motion-ease),
-    background-color var(--motion-fast) var(--motion-ease);
+  transition: border-color var(--motion-fast) var(--motion-ease);
+}
+
+.login__field input::placeholder,
+.signup__field input::placeholder {
+  color: var(--workspace-muted);
+  opacity: 1;
 }
 
 .login__field input[aria-invalid='true'],
@@ -325,33 +324,62 @@
 
 .login__field input:focus,
 .signup__field input:focus {
-  outline: 2px solid var(--c-sky-200);
-  border-color: var(--c-sky-500);
-  background: var(--c-surface);
+  outline: 2px solid var(--workspace-blue);
+  outline-offset: -1px;
+  border-color: transparent;
 }
 
 .login__field small,
-.signup__field small {
-  color: var(--c-red-600);
-  font-weight: 600;
-}
-
+.signup__field small,
 .login__form-error,
 .signup__form-error {
-  margin: 4px 0 0;
-  color: var(--c-red-600);
-  font-weight: 700;
+  margin: 0;
+  color: var(--c-red-700);
+  font-size: 14px;
+  font-weight: 400;
+  word-break: keep-all;
 }
 
-.login__links {
+.login__links,
+.login__switch {
   margin: 0;
-  text-align: right;
   font-size: 14px;
 }
 
-.login__links a {
-  color: var(--c-sky-700);
-  font-weight: 700;
+.login__links {
+  margin-top: -4px;
+  text-align: right;
+}
+
+.login__switch {
+  margin-top: 24px;
+  color: var(--workspace-muted);
+}
+
+.login__links a,
+.login__switch a,
+.signup__hint a {
+  color: var(--workspace-blue);
+  font-weight: 500;
+}
+
+/* 글자보다 넓게 눌리게 한다. */
+.login__links a,
+.login__switch a {
+  padding: 8px 4px;
+  margin: -8px -4px;
+}
+
+.login__switch a[inert] {
+  opacity: 0.6;
+}
+
+.login__form .login__actions {
+  margin-top: 0;
+}
+
+.signup__form .login__actions {
+  margin-top: 8px;
 }
 
 .signup__inline {
@@ -366,53 +394,50 @@
 
 .signup__inline-btn {
   flex-shrink: 0;
-  padding: 0 14px;
+  padding: 0 16px;
   min-height: 44px;
   border-radius: 12px;
-  border: 1px solid var(--c-sky-200);
-  background: var(--c-sky-100);
-  color: var(--c-sky-900);
-  font-weight: 800;
+  border: 1px solid var(--workspace-control-line);
+  background: var(--workspace-surface);
+  color: var(--workspace-ink);
+  font-size: 14px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .signup__inline-btn:disabled {
-  opacity: 0.7;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
 .signup__notice,
 .signup__hint {
   margin: 0;
+  color: var(--workspace-muted);
   font-size: 13px;
-  font-weight: 600;
-  line-height: 1.45;
+  font-weight: 400;
+  word-break: keep-all;
+}
+
+/* 메일을 보내기 전에는 빈 줄이다. 간격을 차지하지 않게 한다. */
+.signup__notice:empty {
+  margin-top: -8px;
 }
 
 .signup__notice {
-  color: var(--c-sky-700);
-}
-
-.signup__hint {
-  color: var(--c-slate-600);
-}
-
-.signup__hint a {
-  color: var(--c-sky-700);
-  font-weight: 700;
+  color: var(--workspace-ink);
 }
 
 .signup__sent {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 14px 12px;
-  border-radius: 14px;
-  background: var(--c-slate-100);
-  color: var(--c-slate-700);
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--workspace-blue-soft);
   font-size: 14px;
-  line-height: 1.5;
+  word-break: keep-all;
 }
 
 .signup__sent p {
@@ -420,7 +445,7 @@
 }
 
 .signup__sent strong {
-  color: var(--c-slate-900);
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -428,6 +453,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin-top: 4px;
 }
 
 /* Field and form messages (AuthMessage) drop out of the field and fade when cleared. */
@@ -439,50 +465,24 @@
   animation: motion-fade-out var(--motion-exit) var(--motion-ease-exit) both;
 }
 
-.login__status-item--error {
-  animation: motion-rise-in var(--motion-enter) var(--motion-ease) both;
-}
-
-.login__divider {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 12px;
-  margin: 18px 0 18px;
-  color: var(--c-slate-500);
-  font-weight: 700;
-  letter-spacing: 0.01em;
-}
-
-.login__divider span {
-  display: block;
-  height: 1px;
-  background: linear-gradient(90deg, rgba(148, 163, 184, 0.1), rgba(148, 163, 184, 0.6), rgba(148, 163, 184, 0.1));
-}
-
-.signup__actions {
-  margin-top: 4px;
-}
-
+/* 좁은 화면에서는 카드 없이 화면을 그대로 쓴다. */
 @media (max-width: 520px) {
+  .login {
+    padding: 32px 20px;
+  }
+
   .login__card {
-    padding: 22px 16px;
-  }
-
-  .login h1 {
-    font-size: 24px;
-  }
-
-  .login__description {
-    font-size: 14px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   /* The fades stay; the pending line appears whole instead of drawing. */
   .login__card,
-  .auth-message,
-  .login__status-item--error {
+  .auth-message {
     --motion-keep-animation: var(--motion-base);
   }
   .auth-message[data-state='closing'] {

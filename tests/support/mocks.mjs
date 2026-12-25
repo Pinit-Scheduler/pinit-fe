@@ -9,11 +9,12 @@ import ts from 'typescript'
 /**
  * 개발용 목업(`src/mocks`)을 node --test에서 부르는 하네스. 부를 때마다 모듈을 새로 불러오므로
  * 테스트마다 `setup()`을 부르면 목업 상태가 처음부터 다시 만들어진다.
+ * 브라우저 저장소처럼 새로고침 뒤에도 남는 것은 `globals`에 같은 `window`를 넘겨 이어 쓴다.
  */
 const require = createRequire(import.meta.url),
   root = fileURLToPath(new URL('../../', import.meta.url))
 
-export const loadModules = () => {
+export const loadModules = (globals = {}) => {
   const cache = new Map()
   const load = (filename) => {
     if (!filename.endsWith('.ts')) filename += '.ts'
@@ -58,6 +59,7 @@ export const loadModules = () => {
         console,
         setTimeout,
         clearTimeout,
+        ...globals,
       },
       { filename },
     )
@@ -75,8 +77,8 @@ export const token = (sub) =>
  * 새 목업 상태와 요청 도우미. `api`는 회원 1(demo)로 부르고, `as`를 주면 그 회원으로 부른다.
  * `load`로 같은 상태의 다른 목업 모듈을 더 불러올 수 있다.
  */
-export const setup = () => {
-  const load = loadModules()
+export const setup = (globals) => {
+  const load = loadModules(globals)
   const { handleMockRequest } = load('src/mocks/handlers.ts')
   const workspace = load('src/mocks/workspace.ts')
   const split = load('src/mocks/taskSplit.ts')

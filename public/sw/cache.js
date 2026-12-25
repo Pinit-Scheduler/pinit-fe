@@ -25,14 +25,32 @@ const offlineNavigationFallback = async () => {
   return offline?.ok ? offline : Response.error()
 }
 
-const saveResponse = async (request, response, updateShell = false) => {
+const saveResponse = async (request, response) => {
   if (!response.ok) return
   try {
     const cache = await caches.open(SW_CACHE_NAME)
     await cache.put(request, response.clone())
-    if (updateShell) await cache.put('/index.html', response.clone())
   } catch {
     // 저장 공간 부족 등으로 캐시를 쓸 수 없어도 정상 온라인 응답은 보여 준다.
+  }
+}
+
+// 로그인 콜백 주소의 code와 state가 Cache Storage에 남지 않게 한다. 키에서 쿼리를 빼도 받은 응답은 자기 url에
+// 전체 주소를 들고 있으므로, 읽은 HTML로 url이 없는 응답을 새로 만들어 저장한다.
+// 오프라인에서는 /index.html과 정적 오프라인 화면만 읽으므로 쿼리로 찾는 곳은 없다.
+const saveNavigation = async ({ origin, pathname }, response, html, updateShell) => {
+  try {
+    const { status, statusText } = response
+    const headers = new Headers(response.headers)
+    // 이미 풀린 본문과 맞지 않는 헤더.
+    headers.delete('content-encoding')
+    headers.delete('content-length')
+    const saved = new Response(html, { status, statusText, headers })
+    const cache = await caches.open(SW_CACHE_NAME)
+    await cache.put(origin + pathname, saved.clone())
+    if (updateShell) await cache.put('/index.html', saved)
+  } catch {
+    // saveResponse와 같다. 저장하지 못해도 온라인 응답은 보여 준다.
   }
 }
 
@@ -46,10 +64,11 @@ const networkFirstNavigation = async (request) => {
     if (!response.ok) return offlineNavigationFallback()
     if (response.headers.get('content-type')?.includes('text/html')) {
       const html = await response.clone().text()
-      const isAppShell = new URL(request.url).pathname !== OFFLINE_URL
+      const url = new URL(request.url)
+      const isAppShell = url.pathname !== OFFLINE_URL
         && [...html.matchAll(SHELL_ASSET_PATTERN)].length > 0
-      if (new URL(request.url).pathname !== '/index.html' || isAppShell) {
-        await saveResponse(request, response, isAppShell)
+      if (url.pathname !== '/index.html' || isAppShell) {
+        await saveNavigation(url, response, html, isAppShell)
       }
     }
     return response

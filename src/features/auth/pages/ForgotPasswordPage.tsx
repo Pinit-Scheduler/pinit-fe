@@ -126,17 +126,11 @@ const ForgotPasswordPage = () => {
   ) : null
 
   return (
-    <div className="login">
-      <div className="login__glow login__glow--primary" />
-      <div className="login__glow login__glow--accent" />
-
+    <div className="workspace-theme login">
       <div className="login__card">
         <div className="login__brand">
-          <img src="/icons/icon.svg" alt="Pinit 로고" className="login__logo" />
-          <div className="login__brand-text">
-            <span className="login__brand-name">Pinit</span>
-            <span className="login__badge">Account</span>
-          </div>
+          <img src="/icons/icon.svg" alt="" className="login__logo" />
+          Pinit
         </div>
 
         <p className="login__eyebrow">비밀번호 찾기</p>
@@ -162,7 +156,7 @@ const ForgotPasswordPage = () => {
                 hideRequestButton
               />
               {formError}
-              <div className="login__actions signup__actions">
+              <div className="login__actions">
                 <button
                   type="submit"
                   className="login__btn login__btn--primary"
@@ -248,7 +242,7 @@ const ForgotPasswordPage = () => {
 
             {formError}
 
-            <div className="login__actions signup__actions">
+            <div className="login__actions">
               <button type="submit" className="login__btn login__btn--primary" disabled={isSubmitting}>
                 {isSubmitting ? '바꾸는 중...' : '비밀번호 바꾸기'}
               </button>

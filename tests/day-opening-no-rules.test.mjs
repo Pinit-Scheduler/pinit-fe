@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 // 하루 열기 규칙은 서버가 갖는다. 규칙 사본은 `src/mocks/`에만 남고, 그 밖의 `src/`에는 규칙 이름이 하나도 없어야 한다.
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 const RULE_WORDS = ['MAX_ITEMS', 'pickedCount', 'pickFull', 'togglePick', 'applyPick', 'catalogFromToday', 'catalogOf', 'rememberSearched',
   'searchView', 'searchedDefaultMinutes', 'isTaskItem', 'activeItems', 'minutesOf', 'stepsOf', 'tailFor', 'missingSteps', 'reschedulable',
   'todayStart', 'draftFromOpening', 'firstKeyOf', 'keepFirst', 'clearOverlapsAfter', 'askClearedWhens', 'hasUntimedTask', 'budgetOf',
@@ -33,8 +34,8 @@ const walk = (dir) =>
 const srcDir = join(root, 'src')
 const mocksDir = join(srcDir, 'mocks')
 const files = walk(srcDir)
-  .filter((path) => !path.startsWith(`${mocksDir}/`))
-  .map((path) => ({ rel: relative(root, path), lines: readFileSync(path, 'utf8').split('\n') }))
+  .filter((path) => !path.startsWith(mocksDir + sep))
+  .map((path) => ({ rel: relative(root, path).split(sep).join('/'), lines: readFileSync(path, 'utf8').split('\n') }))
 
 const hits = (matches) => {
   const found = []

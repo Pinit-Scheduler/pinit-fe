@@ -53,7 +53,7 @@
 }
 
 /* Public/auth labels are information too. */
-:is(.landing__badge, .login__badge) {
+.landing__badge {
   background: transparent;
   border: 0;
   border-radius: 0;

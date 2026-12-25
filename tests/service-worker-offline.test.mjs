@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
+import { gzipSync } from 'node:zlib'
 
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public')
 const ORIGIN = 'https://pinit.go-gradually.me'
@@ -34,6 +36,7 @@ const loadWorker = ({ cached = {}, fetchResponse, failCacheWrite = false } = {})
   const scope = {
     location: { origin: ORIGIN },
     URL,
+    Headers,
     Response,
     addEventListener: (name, handler) => handlers.set(name, handler),
     skipWaiting: async () => {},
@@ -68,6 +71,7 @@ const loadWorker = ({ cached = {}, fetchResponse, failCacheWrite = false } = {})
   return {
     fetches,
     writes,
+    entries,
     cachedText: async (path) => entries.get(path)?.clone().text(),
     respond: async (request) => {
       let response
@@ -112,6 +116,48 @@ test('online navigation bypasses old route HTML and updates the canonical shell 
   await worker.respond(asset('/assets/index-new.css'))
   online = false
   assert.equal(await (await worker.respond(navigate('/app/tasks/123'))).text(), NEW_SHELL)
+})
+
+test('a login callback leaves its code and state neither in a cache key nor in a stored response', async (t) => {
+  // new Response()에는 url이 없다. 저장한 응답이 주소를 들고 있는지 보려면 실제로 받은 응답이어야 한다.
+  const server = createServer((_, response) => {
+    const body = gzipSync(SHELL)
+    response.writeHead(200, 'Fine', {
+      'content-type': 'text/html; charset=utf-8', 'content-encoding': 'gzip', 'content-length': body.length, 'x-kept': 'yes',
+    })
+    response.end(body)
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const path = '/login/callback/naver?code=secret-code&state=secret-state'
+  const address = `http://127.0.0.1:${server.address().port}${path}`
+  let online = true
+  const worker = loadWorker({ cached: usableShell(), fetchResponse: async () => {
+    if (!online) throw new TypeError('Failed to fetch')
+    return fetch(address, { headers: { connection: 'close' } })
+  } })
+
+  const shown = await worker.respond(navigate(path))
+  assert.equal(shown.url, address, 'the page gets the network response itself')
+  assert.equal(await shown.text(), SHELL)
+  assert.deepEqual(worker.fetches, [ORIGIN + path], 'the server still receives the full address')
+  assert.deepEqual(worker.writes.map((write) => write.path), ['/login/callback/naver', '/index.html'])
+  for (const [key, stored] of worker.entries) assert.doesNotMatch(`${key} ${stored.url}`, /\?|secret/, key)
+  for (const key of ['/login/callback/naver', '/index.html']) {
+    const stored = worker.entries.get(key)
+    assert.deepEqual([stored.status, stored.statusText, stored.headers.get('x-kept')], [200, 'Fine', 'yes'], key)
+    assert.equal(stored.headers.get('content-type'), 'text/html; charset=utf-8', key)
+    // 본문은 이미 풀렸다. 압축된 본문을 설명하는 헤더가 남으면 안 된다.
+    assert.deepEqual([stored.headers.get('content-encoding'), stored.headers.get('content-length')], [null, null], key)
+    assert.equal(await worker.cachedText(key), SHELL, key)
+  }
+  online = false
+  assert.equal(await (await worker.respond(navigate(path))).text(), SHELL, 'offline only needs the shell')
+
+  // 화면 이동이 아닌 요청의 주소는 그대로 둔다.
+  const assets = loadWorker({ fetchResponse: async () => new Response('icon') })
+  await assets.respond(asset('/icons/icon.svg?v=2'))
+  assert.deepEqual(assets.writes.map((write) => write.path), ['/icons/icon.svg?v=2'])
 })
 
 test('offline navigation to an uncached page uses a cached shell whose assets are available', async () => {
