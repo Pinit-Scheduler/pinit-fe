@@ -1,6 +1,6 @@
 # 소셜 로그인과 로그인 수단: 켜기·콜백·연결·Apple 관문
 
-- 작성일: 2026-12-25. 기준 소스는 `709ef85`(브랜치 `claude/social-login-web`)다.
+- 작성일: 2026-12-25. 기준 소스는 `e8189a7`(브랜치 `claude/social-login-web`)다.
 - 상태: **구현.** 모의 API와 Chromium에서만 확인했다. 실제 제공자로 확인하지 않았고 운영 배포를 뜻하지 않는다. 아래 [확인한 것과 확인하지 못한 것](#확인한-것과-확인하지-못한-것)을 구분해 읽는다.
 - 설계와 결정: [소셜 로그인 설계](https://github.com/Pinit-Scheduler/pinit-docs/blob/main/docs/projects/social-login-google-apple/README.md). 서버의 동작은 `pinit-monolith`의 코드와 ADR-0043, ADR-0044가 기준이다. 이 문서에서 서버에 관한 내용은 FE가 기대하는 계약이다.
 
