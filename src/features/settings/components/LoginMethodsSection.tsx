@@ -13,12 +13,14 @@ import {
 import { SOCIAL_PROVIDERS } from '@shared/api/config'
 import { getRequestFailureMessage } from '@shared/api/errorMessage'
 import { askConfirm } from '@shared/components/common/confirm'
+import { usePresence } from '@shared/motion/usePresence'
 import { isNativeShell } from '@shared/native/nativeShell'
 import { formatDateTimeWithZone } from '@shared/utils/datetime'
 import type { AccountInfo } from '../api/account'
 import { startLink, unlink } from '../api/loginMethods'
 import useReauthentication from '../hooks/useReauthentication'
 import { hasPassword, loginMethodRows, type LoginMethodRow } from '../utils/loginMethods'
+import AccountSheet from './AccountSheet'
 import ReauthButtons from './ReauthButtons'
 import './LoginMethodsSection.css'
 
@@ -38,6 +40,8 @@ type Failure = Attempt & {
   needsLogin?: boolean
 }
 
+const UNLINK_NOTICE = '다른 기기에서는 모두 로그아웃돼요. 이 기기에서는 계속 쓸 수 있어요.'
+
 const statusOf = (error: unknown) => (error as { status?: unknown } | null)?.status
 
 /** 'd***o@gmail.com, 2026년 12월 3일 연결'. 서버가 주지 않은 값은 빼고, 둘 다 없으면 줄을 비운다. */
@@ -55,7 +59,7 @@ const describeMethod = ({ linked, maskedEmail, linkedAt }: LoginMethodRow) => {
 }
 
 /**
- * 소셜 계정의 연결과 해제. 비밀번호가 있는 회원은 누른 행 아래에서 비밀번호를 확인하고, 없는 회원은 바로 요청한다.
+ * 소셜 계정의 연결과 해제. 비밀번호가 있는 회원은 시트(AccountSheet)에서 비밀번호를 확인하고, 없는 회원은 바로 요청한다.
  * 두 요청은 비밀번호 변경·탈퇴와 합쳐 15분에 5번이고 성공도 센다. 여기서 알 수 있는 잘못은 보내기 전에 막고,
  * 실패해도 저절로 다시 보내지 않는다.
  */
@@ -65,8 +69,9 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
   const [password, setPassword] = useState('')
   const [busyProvider, setBusyProvider] = useState<AuthProvider | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
-  // 방금 끝났거나 닫은 행. 그 자리에 다시 생기는 버튼이, 버튼이 없으면 제목이 포커스를 받는다.
+  // 방금 끝났거나 닫은 행. 포커스는 누른 버튼으로 돌아가고, 그 버튼이 없어졌으면 제목이 받는다.
   const [closedProvider, setClosedProvider] = useState<AuthProvider | null>(null)
+  const sheet = usePresence(openForm)
   const isLocked = useRef(false)
   const isMounted = useRef(true)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -118,7 +123,7 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
   }, [isFocusLost])
 
   /** 연결은 브라우저가 떠날 때까지 잠근 채로 둔다. */
-  const send = async ({ provider, action }: LoginMethodRow, currentPassword: string | null) => {
+  const send = async ({ provider, action }: Attempt, currentPassword: string | null) => {
     if (action === 'link') {
       const { authorizationUrl } = await startLink(provider, currentPassword)
       // 기다리는 동안 다른 화면으로 갔으면 끌고 가지 않는다.
@@ -136,15 +141,16 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
     setBusyProvider(null)
   }
 
-  const run = async (row: LoginMethodRow, currentPassword: string | null) => {
+  const run = async (row: Attempt, currentPassword: string | null) => {
     const { provider, action } = row
     const name = PROVIDER_NAMES[provider]
     isLocked.current = true
     setFailure(null)
-    if (action === 'unlink') {
+    // 비밀번호를 받는 시트는 같은 안내를 이미 보였다.
+    if (action === 'unlink' && !needsPassword) {
       const isConfirmed = await askConfirm({
         title: `${name} 연결을 해제할까요?`,
-        body: '다른 기기에서는 모두 로그아웃돼요. 이 기기에서는 계속 쓸 수 있어요.',
+        body: UNLINK_NOTICE,
         confirmLabel: '해제',
         cancelLabel: '취소',
       })
@@ -190,7 +196,7 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
     else void run(row, null)
   }
 
-  const handleSubmit = (event: FormEvent, row: LoginMethodRow) => {
+  const handleSubmit = (event: FormEvent, row: Attempt) => {
     event.preventDefault()
     if (isLocked.current) return
     if (!password) {
@@ -204,7 +210,7 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
   // disabled로 막으면 누른 버튼이 포커스를 잃는다. 막힌 것은 aria-disabled로 알리고 처리기가 무시한다.
   const locked = busyProvider !== null || undefined
 
-  const renderFailure = ({ provider }: LoginMethodRow) => {
+  const renderFailure = ({ provider }: Attempt) => {
     if (failure?.provider !== provider) return null
     return (
       <p id={`login-method-${provider}-error`} className="account__error" role="alert">
@@ -213,47 +219,51 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
     )
   }
 
-  const renderPasswordForm = (row: LoginMethodRow) => {
+  const renderPasswordSheet = (row: Attempt) => {
     const { provider, action } = row
     const isBusy = busyProvider === provider
     const isLink = action === 'link'
+    const cancel = () => {
+      if (!isLocked.current) close(provider)
+    }
     return (
-      <form
-        className="account__form login-methods__below"
-        aria-label={`${PROVIDER_NAMES[provider]} ${isLink ? '연결' : '연결 해제'}`}
-        onSubmit={(event) => handleSubmit(event, row)}
+      <AccountSheet
+        title={`${PROVIDER_NAMES[provider]} ${isLink ? '계정 연결' : '연결 해제'}`}
+        lead={isLink ? '본인 확인을 위해 핀잇 비밀번호를 입력해 주세요.' : UNLINK_NOTICE}
+        closing={sheet.closing}
+        onClose={cancel}
       >
-        <label className="account__field">
-          <span>현재 비밀번호</span>
-          <input
-            ref={passwordRef}
-            type="password"
-            autoComplete="current-password"
-            autoFocus
-            value={password}
-            readOnly={isBusy}
-            aria-invalid={failure?.provider === provider || undefined}
-            aria-describedby={failure?.provider === provider ? `login-method-${provider}-error` : undefined}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
-        {renderFailure(row)}
-        <div className="account__actions">
-          <button
-            type="button"
-            className="account__secondary-btn"
-            aria-disabled={locked}
-            onClick={() => {
-              if (!isLocked.current) close(provider)
-            }}
-          >
-            취소
-          </button>
-          <button type="submit" className="account__primary-btn" aria-disabled={locked}>
-            {isLink ? (isBusy ? '연결 중...' : '연결하기') : isBusy ? '해제 중...' : '해제하기'}
-          </button>
-        </div>
-      </form>
+        <form className="account__form" onSubmit={(event) => handleSubmit(event, row)}>
+          <label className="account__field">
+            <span>현재 비밀번호</span>
+            <input
+              ref={passwordRef}
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              value={password}
+              readOnly={isBusy}
+              aria-invalid={failure?.provider === provider || undefined}
+              aria-describedby={failure?.provider === provider ? `login-method-${provider}-error` : undefined}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
+          {renderFailure(row)}
+          <div className="account__actions">
+            <button
+              type="button"
+              className="account__secondary-btn"
+              aria-disabled={locked}
+              onClick={cancel}
+            >
+              취소
+            </button>
+            <button type="submit" className="account__primary-btn" aria-disabled={locked}>
+              {isLink ? (isBusy ? '연결 중...' : '연결하기') : isBusy ? '해제 중...' : '해제하기'}
+            </button>
+          </div>
+        </form>
+      </AccountSheet>
     )
   }
 
@@ -272,7 +282,6 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
         aria-label={`${PROVIDER_NAMES[provider]} ${isLink ? '연결' : '연결 해제'}${progress}`}
         aria-disabled={locked}
         aria-busy={isBusy || undefined}
-        autoFocus={closedProvider === provider}
         onClick={() => handleAction(row)}
       >
         {`${isLink ? '연결' : '해제'}${progress}`}
@@ -300,7 +309,7 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
                 <p className="login-methods__name">{PROVIDER_NAMES[provider]}</p>
                 {detail && <p className="settings__description">{detail}</p>}
               </div>
-              {isOpen ? renderPasswordForm(row) : renderAction(row)}
+              {renderAction(row)}
               {!isOpen && failure?.provider === provider && (
                 <div className="login-methods__below login-methods__failure">
                   {renderFailure(row)}
@@ -317,6 +326,7 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
           )
         })}
       </ul>
+      {sheet.mounted && sheet.value && renderPasswordSheet(sheet.value)}
     </section>
   )
 }

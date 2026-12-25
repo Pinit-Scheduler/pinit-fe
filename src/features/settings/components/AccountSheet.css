@@ -1,0 +1,30 @@
+/* 계정 카드의 비밀번호 창. 기본 모양은 ConfirmDialog.css, 양식은 AccountSection.css에 있다. */
+.account-sheet .settings__description {
+  word-break: keep-all;
+  text-wrap: pretty;
+}
+
+.account-sheet .account__actions {
+  margin-top: 4px;
+}
+
+@media (max-width: 899px) {
+  /* 화면 아래에 붙인다. 키보드가 열리면 그 위에 남은 영역에 맞춘다. */
+  .confirm-dialog__backdrop.account-sheet__backdrop {
+    inset: var(--workspace-viewport-top, 0px) 0 auto 0;
+    height: var(--workspace-viewport-height, 100dvh);
+    align-items: flex-end;
+    padding: 0;
+  }
+  .account-sheet__backdrop .account-sheet {
+    width: 100%;
+    max-height: 90%;
+    border-width: 1px 0 0;
+    border-radius: 20px 20px 0 0;
+    padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  }
+  .account-sheet .account__actions > button {
+    flex: 1;
+    min-height: 48px;
+  }
+}
