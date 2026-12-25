@@ -6,20 +6,27 @@
 
 ## 배포 전 확인
 
-이용약관과 개인정보 처리방침의 빈칸은 모두 `src/features/legal/legalInfo.ts`에 있다. `null`이면 화면에 〔 〕로 보인다. **아래 명령이 통과하기 전에는 배포하지 않는다.** 평소의 `npm test`는 이 검사를 건너뛴다.
+이용약관과 개인정보 처리방침의 빈칸은 모두 `src/features/legal/legalInfo.ts`에 있다. `null`이면 화면에 〔 〕로 보인다.
+
+- **운영자 이름**은 저장소가 공개라 적지 않고 빌드 환경의 `VITE_LEGAL_OPERATOR_NAME`에서 받는다. 보호책임자의 성명도 이 값이다. 앞뒤 공백은 지우고, 비어 있으면 빈칸이다. 빌드할 때 정해지므로 바꾸려면 다시 빌드한다.
+- `LEGAL_INFO`: 문의용 이메일과 두 문서의 시행일. 모두 채워야 한다.
+- `LEGAL_REVIEW_ITEMS`: 처리방침에서 확인할 것. 확인을 마쳤고 문장에 더할 말이 없으면 `''`로 둔다. 확인한 내용이 문장과 다르면 `documents/privacy.ts`의 문장도 고친다.
+
+빈칸이 남아 있으면 **Vercel의 운영 빌드가 실패한다**(`VERCEL_ENV=production`일 때만, `vite.config.ts`). 로컬, 미리보기, GitHub 검사는 막지 않는다. Vercel 프로젝트의 "Enable access to System Environment Variables"가 꺼져 있으면 `VERCEL_ENV`가 없어 [막지 못한다](https://vercel.com/docs/environment-variables/system-environment-variables). 이 변경을 병합하면 빈칸을 다 채울 때까지 다른 변경의 운영 배포도 막힌다.
+
+직접 확인하려면 아래를 실행한다. 평소의 `npm test`는 이 검사를 건너뛴다. `.env` 파일은 읽지 않으므로 이름을 함께 준다.
 
 ```bash
-PINIT_REQUIRE_LEGAL_TEXT=1 node --test tests/terms-agreement.test.mjs
+PINIT_REQUIRE_LEGAL_TEXT=1 VITE_LEGAL_OPERATOR_NAME='…' node --test tests/terms-agreement.test.mjs
 ```
-
-- `LEGAL_INFO`: 운영자 이름, 문의용 이메일, 개인정보 보호책임자의 성명, 두 문서의 시행일. 모두 채워야 한다. 저장소가 공개이므로 이름을 여기에 적을지는 먼저 정한다.
-- `LEGAL_REVIEW_ITEMS`: 처리방침에서 확인할 12가지. 확인을 마쳤고 문장에 더할 말이 없으면 `''`로 둔다. 확인한 내용이 문장과 다르면 `documents/privacy.ts`의 문장도 고친다.
 
 배포 순서는 DB, BE, FE다. FE가 먼저 나가도 계정 응답에 `agreedTermsVersion`이 없으면 묻지 않는다.
 
 ## 문서
 
 `/terms`와 `/privacy`는 로그인과 관계없이 열린다. 글은 `src/features/legal/documents/`에 있고 `{{키}}`가 빈칸, `[글자](주소)`가 링크다. 서비스 워커(`v54`)와 `vercel.json`은 두 주소를 다른 화면과 같은 방식으로 처리하므로 고치지 않았다.
+
+문서 안에서는 "개인정보 처리방침", 화면의 문구에서는 "개인정보처리방침"으로 쓴다.
 
 문서 링크(`LegalLink`)는 입력하던 내용을 잃지 않게 새 탭으로 연다. 핀잇 앱의 WebView에는 탭이 없어 같은 링크가 화면을 바꾸므로, 앱 안에서는 지금 화면 위에 문서를 띄운다.
 

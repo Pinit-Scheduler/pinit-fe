@@ -31,6 +31,7 @@ const load = (path, dependencies = {}, globals = {}) => {
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
 const info = load('features/legal/legalInfo.ts')
+const { readOperatorName } = load('shared/api/legalOperator.ts')
 const { parseLegalText } = load('features/legal/legalText.ts')
 const { TERMS_VERSION } = load('features/legal/termsVersion.ts')
 const documents = load('features/legal/documents/index.ts', {
@@ -49,18 +50,33 @@ const sources = (document) => document.sections.flatMap(({ title, blocks }) => [
 // 문서
 // ---------------------------------------------------------------------------
 
-// 배포 전 확인. 빈칸이 남아 있으면 실패한다: PINIT_REQUIRE_LEGAL_TEXT=1 node --test tests/terms-agreement.test.mjs
+const legalItems = (operatorName) => info.createLegalItems(readOperatorName(operatorName))
+
+// 배포 전 확인. 빈칸이 남아 있으면 실패한다: PINIT_REQUIRE_LEGAL_TEXT=1 VITE_LEGAL_OPERATOR_NAME=… node --test tests/terms-agreement.test.mjs
 test('약관과 처리방침에 정하지 않은 빈칸이 없다', {
   skip: process.env.PINIT_REQUIRE_LEGAL_TEXT === '1' ? false : 'PINIT_REQUIRE_LEGAL_TEXT=1일 때만 확인한다',
 }, () => {
-  assert.deepEqual(plain(info.unresolvedLegalItems()), [])
+  assert.deepEqual(plain(info.unresolvedLegalItems(legalItems(process.env.VITE_LEGAL_OPERATOR_NAME))), [])
 })
 
 test('빈칸은 모두 상수 파일에 있고 상수는 모두 쓰인다', () => {
   const all = [...sources(TERMS), ...sources(PRIVACY)]
   const used = new Set(all.flatMap((text) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map(([, key]) => key)))
-  assert.deepEqual([...used].sort(), Object.keys(info.LEGAL_ITEMS).sort())
+  assert.deepEqual([...used].sort(), Object.keys(legalItems()).sort())
   assert.equal(all.some((text) => /[〔〕]/.test(text)), false, 'a blank typed into the text would pass the release check')
+})
+
+test('운영자 이름은 빌드 환경에서 받아 운영자와 보호책임자에 함께 쓴다', () => {
+  const written = (name) => [...sources(TERMS), ...sources(PRIVACY)]
+    .filter((text) => text.includes('{{operatorName}}'))
+    .map((text) => parseLegalText(text, legalItems(name)).map((segment) => segment.text).join(''))
+  const named = written('  가나다 상점 ')
+  assert.deepEqual(named.map((text) => text.slice(0, 16)), ['이 약관은 가나다 상점(이하 ', "가나다 상점(이하 '운영자')", '성명: 가나다 상점'])
+  for (const empty of [undefined, '', '  ']) {
+    assert.ok(written(empty).every((text) => text.includes('〔운영자 이름 또는 상호〕')))
+    assert.ok(info.unresolvedLegalItems(legalItems(empty)).includes('operatorName'))
+  }
+  assert.equal(info.unresolvedLegalItems(legalItems('가나다 상점')).includes('operatorName'), false)
 })
 
 test('null이나 비워 둘 수 없는 빈 값은 정하지 않은 것이다', () => {
@@ -91,6 +107,7 @@ test('약관은 처리방침으로 이어지고 초안의 흔적은 남지 않�
   assert.equal(PRIVACY.sections.length, 16)
   const text = [...sources(TERMS), ...sources(PRIVACY)].join('\n')
   assert.match(sources(TERMS).join('\n'), /\[개인정보 처리방침\]\(\/privacy\)/)
+  assert.doesNotMatch(text, /개인정보처리방침/, 'the documents spell it with a space, the screens without')
   assert.doesNotMatch(text, /초안|공개 전에|claude\.ai\/(?:artifact|public)|전화번호/)
   for (const [, href] of text.matchAll(/\]\(([^)]+)\)/g)) assert.match(href, /^(?:\/privacy|https:\/\/)/)
 })

@@ -10,6 +10,8 @@ npm run dev
 
 `VITE_SOCIAL_PROVIDERS`에는 네이버 말고 더 켤 소셜 로그인을 쉼표로 적습니다(예: `google,kakao`). 비어 있으면 네이버만 켜집니다. `apple`은 공식 로고의 path를 `VITE_APPLE_LOGO_PATH`로 함께 주어야 켜집니다([Apple 로고](docs/social-login.md#apple-로고)). 빌드할 때 정해지므로 바꾸려면 다시 빌드합니다. 켜고 끄는 순서는 [소셜 로그인](docs/social-login.md#제공자-켜기)을 봅니다.
 
+`VITE_LEGAL_OPERATOR_NAME`은 이용약관과 개인정보 처리방침에 적을 운영자 이름입니다. 저장소가 공개라 코드에 적지 않습니다. 빈칸이 남아 있으면 Vercel의 운영 빌드가 실패합니다([배포 전 확인](docs/terms-agreement.md#배포-전-확인)).
+
 ## 기능 변경 문서
 
 - [마감 위험 예보: 읽기 전용 화면·API 계약·로컬 검증](docs/deadline-risk.md) — `/app/deadline-risk`, 7일/14일 예보. 운영 배포 상태와 구분합니다.
@@ -19,7 +21,7 @@ npm run dev
 - [하루 열기: 흐름·오늘 카드·완료 확인·다짐 회고](docs/day-opening.md) — `/app/day-opening`, 하루 한 번. mock과 로컬 BE fixture에서 확인했고 운영 배포 상태와 구분합니다.
 - [소셜 로그인과 로그인 수단: 켜기·콜백·연결·Apple 로고](docs/social-login.md) — `VITE_SOCIAL_PROVIDERS`, `/login/callback/{provider}`, 설정의 로그인 수단. mock에서 확인했고 실제 제공자 확인·운영 배포 상태와 구분합니다.
 - [핀잇 앱(iOS·Android): 기본 화면은 네이티브, 깊은 화면은 웹뷰](docs/native-app.md) — 웹의 앱 내 동작(`src/shared/native/`). 앱 코드는 `pinit-ios`·`pinit-android` 저장소에 있습니다. 기기에서는 실행해 보지 않았고 스토어 배포도 없습니다.
-- [약관 동의: 공개 문서·가입 문장·기존 회원 대화상자](docs/terms-agreement.md) — `/terms`, `/privacy`, `termsVersion`. 빈칸이 남아 있으면 배포하지 않습니다(`PINIT_REQUIRE_LEGAL_TEXT=1`). mock에서 확인했고 운영 배포 상태와 구분합니다.
+- [약관 동의: 공개 문서·가입 문장·기존 회원 대화상자](docs/terms-agreement.md) — `/terms`, `/privacy`, `termsVersion`. 빈칸이 남아 있으면 Vercel의 운영 빌드가 실패합니다. mock에서 확인했고 운영 배포 상태와 구분합니다.
 
 ## Mock API (OpenAPI 기반 요약)
 - `.github/openapi-*.json` 스펙을 기반으로 인증(v0), 작업/일정/통계(v1), 알림(v0) 엔드포인트를 프런트 내부에서 가로채는 모크를 추가했습니다.

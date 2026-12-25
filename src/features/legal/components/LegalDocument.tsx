@@ -1,8 +1,11 @@
-import { LEGAL_ITEMS } from '../legalInfo'
+import { LEGAL_OPERATOR_NAME } from '@shared/api/config'
+import { createLegalItems } from '../legalInfo'
 import { parseLegalText, type LegalBlock, type LegalDocumentText } from '../legalText'
 import { isLegalPath } from '../documents'
 import LegalLink from './LegalLink'
 import './legal.css'
+
+const LEGAL_ITEMS = createLegalItems(LEGAL_OPERATOR_NAME)
 
 const Text = ({ children }: { children: string }) =>
   parseLegalText(children, LEGAL_ITEMS).map((segment, index) => {

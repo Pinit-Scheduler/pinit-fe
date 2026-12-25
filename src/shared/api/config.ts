@@ -1,3 +1,4 @@
+import { readOperatorName } from './legalOperator'
 import { providersWithLogo, readAppleLogoPath } from './socialProviders'
 
 const DEFAULT_VERSION = 'v0'
@@ -17,6 +18,9 @@ export const APPLE_LOGO_PATH = readAppleLogoPath(import.meta.env.VITE_APPLE_LOGO
 
 /** 네이버 말고 더 켤 소셜 로그인(README). `enabledProviders`로 읽는다. */
 export const SOCIAL_PROVIDERS = providersWithLogo(import.meta.env.VITE_SOCIAL_PROVIDERS, APPLE_LOGO_PATH)
+
+/** 이용약관과 개인정보 처리방침에 적을 운영자 이름. 저장소가 공개라 빌드 환경에서 받는다(docs/terms-agreement.md). */
+export const LEGAL_OPERATOR_NAME = readOperatorName(import.meta.env.VITE_LEGAL_OPERATOR_NAME)
 
 const normalizeVersion = (version?: string) =>
   (version ?? '').replace(/^\/+|\/+$/g, '')
