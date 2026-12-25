@@ -261,7 +261,7 @@ const SignupPage = () => {
 
           <AuthMessage as="p" className="signup__form-error" role="alert" message={errors.form} />
 
-          <div className="login__actions signup__actions">
+          <div className="login__actions">
             <button
               type="submit"
               className="login__btn login__btn--primary"

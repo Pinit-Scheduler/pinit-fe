@@ -17,7 +17,8 @@ export const SOCIAL_LINK_FAILED = '계정을 연결하지 못했어요.'
  * 콜백 화면이 할 일.
  * - refresh: Google·Apple·카카오. 서버가 로그인을 끝내고 쿠키를 심었다. 세션 갱신만 한다.
  * - failed: 서버가 로그인을 끝내지 못했다고 알렸다. 아무 요청도 하지 않는다.
- * - link-failed: 로그인한 회원에게 온 같은 실패다. 설정에서 시작한 연결이 끝나지 못한 것이다(state 만료 등).
+ * - link-failed: 로그인한 회원에게 온 login_not_completed나 모르는 코드다. 설정에서 시작한 연결의 state가 만료되면
+ *   서버가 연결인지 알 수 없어 여기로 보낸다.
  * - naver-login: 네이버의 code를 서버에 보내 로그인한다. 네이버가 준 error도 그대로 보낸다.
  * - naver-link: 이 브라우저가 시작한 네이버 연결이다. 연결을 끝낸다.
  * - to-settings: 네이버 연결이 code 없이 돌아왔다. 결과를 설정 화면에서 알린다.
@@ -38,6 +39,9 @@ let isLogoutSuspended = false
 export const isSignedIn = (): boolean =>
   !isLoggedOut() && !isLogoutSuspended && getAccessToken() !== null
 
+// 로그인에서만 이 화면으로 오는 코드. 연결이 이렇게 실패하면 서버가 설정 화면으로 보낸다.
+const LOGIN_ONLY_CODES: readonly string[] = ['cancelled', 'account_exists', 'provider_unavailable']
+
 /** `naverLinkState`는 이 브라우저가 시작한 네이버 연결의 state다. 없으면 null. `isMember`는 `isSignedIn()`이다. */
 export const planCallback = (
   provider: string | undefined,
@@ -51,7 +55,7 @@ export const planCallback = (
   const error = params.get('error')
   if (known !== 'naver') {
     if (error === null) return { kind: 'refresh' }
-    return isMember
+    return isMember && !LOGIN_ONLY_CODES.includes(error)
       ? { kind: 'link-failed', message: linkErrorMessage(error, known) }
       : { kind: 'failed', message: socialErrorMessage(error, known) }
   }
@@ -106,9 +110,9 @@ export const finishRedirectLogin = async (
 /**
  * 실패한 콜백 화면에서 나가는 길. 연결을 시작한 회원도 실패하면 이 화면으로 올 수 있어(state 만료 등),
  * 로그아웃하지 않았고 토큰이 저장되어 있으면 설정으로 돌려보낸다. 토큰이 만료됐으면 AuthGuard가 갱신하고,
- * 세션이 끝났으면 로그인 화면으로 보낸다.
+ * 세션이 끝났으면 로그인 화면으로 보낸다. 서버가 로그인의 실패라고 알린 것(failed)은 언제나 로그인 화면으로 간다.
  */
-export const callbackExit = () =>
-  isSignedIn()
+export const callbackExit = (plan: CallbackPlan) =>
+  plan.kind !== 'failed' && isSignedIn()
     ? { label: '설정으로 돌아가기', path: '/app/settings' }
     : { label: '로그인 화면으로', path: '/login' }

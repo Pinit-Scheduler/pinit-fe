@@ -111,7 +111,7 @@ const SocialCallbackPage = () => {
     setAttempt((count) => count + 1)
   }
 
-  const exit = callbackExit()
+  const exit = callbackExit(plan)
   const titles = LINK_PLANS.includes(plan.kind) ? LINK_TITLES : LOGIN_TITLES
 
   return (

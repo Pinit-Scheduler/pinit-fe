@@ -1153,8 +1153,27 @@ test('실패 문구와 나가는 길이 같은 곳을 가리킨다', async () =>
     assert.ok(failed.html.includes(message), message)
     assert.equal(failed.exit, exit)
   }
-  const cancelled = await shown('/login/callback/google?error=cancelled', { stored: member })
-  assert.match(cancelled.html, /연결을 취소했어요\./)
+  // 연결의 실패를 서버가 이 화면으로 보내는 것은 state를 모를 때(login_not_completed)뿐이다. 나머지는 로그인한 회원에게도 로그인의 실패다.
+  for (const [code, message] of [
+    ['cancelled', '로그인을 취소했어요.'],
+    ['account_exists', '이 이메일로 가입한 계정이 있어요. 아이디로 로그인한 뒤 설정에서 Google 계정을 연결해 주세요.'],
+    ['provider_unavailable', '지금은 Google 로그인을 쓸 수 없어요. 잠시 후 다시 시도하거나 다른 방법으로 로그인해 주세요.'],
+  ]) {
+    for (const stored of [member, { [ACCESS_TOKEN]: jwt('7', -60) }, {}]) {
+      const env = callback(`/login/callback/google?error=${code}`, { stored })
+      const page = env.open()
+      await settle()
+      assert.match(page.html(), /<h1>로그인하지 못했어요<\/h1>/, code)
+      assert.ok(page.html().includes(message), code)
+      assert.deepEqual(page.buttons(), ['로그인 화면으로'], code)
+      page.click('로그인 화면으로')
+      assert.deepEqual(env.moves, [['/login', { replace: true }]], code)
+    }
+  }
+  const unknown = await shown('/login/callback/google?error=evil', { stored: member })
+  assert.match(unknown.html, /<h1>연결하지 못했어요<\/h1>/)
+  assert.ok(unknown.html.includes(LINK_NOT_COMPLETED))
+  assert.equal(unknown.exit, '설정으로 돌아가기')
 
   // 로그인은 끝났는데 쿠키가 없다. 앞서 쓰던 토큰이 있으면 설정으로 가므로 로그인 화면을 말하지 않는다.
   const noCookie = await shown('/login/callback/google', { stored: member, answers: [noSession] })

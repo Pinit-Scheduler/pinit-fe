@@ -2,7 +2,6 @@
  * 색은 앱 안과 같은 .workspace-theme(workspacePalette.css)에서 온다. 제공자 버튼만 회사가 정한 색이다. */
 
 .login {
-  position: relative;
   height: auto;
   min-height: 100vh;
   overflow-y: auto;
@@ -371,8 +370,11 @@
   margin: -8px -4px;
 }
 
-.login__form .login__actions,
-.signup__form .login__actions {
+.login__switch a[inert] {
+  opacity: 0.6;
+}
+
+.login__form .login__actions {
   margin-top: 0;
 }
 

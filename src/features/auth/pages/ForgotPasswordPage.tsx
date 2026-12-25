@@ -156,7 +156,7 @@ const ForgotPasswordPage = () => {
                 hideRequestButton
               />
               {formError}
-              <div className="login__actions signup__actions">
+              <div className="login__actions">
                 <button
                   type="submit"
                   className="login__btn login__btn--primary"
@@ -242,7 +242,7 @@ const ForgotPasswordPage = () => {
 
             {formError}
 
-            <div className="login__actions signup__actions">
+            <div className="login__actions">
               <button type="submit" className="login__btn login__btn--primary" disabled={isSubmitting}>
                 {isSubmitting ? '바꾸는 중...' : '비밀번호 바꾸기'}
               </button>

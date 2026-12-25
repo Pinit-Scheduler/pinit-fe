@@ -51,7 +51,7 @@ const KAKAOTALK = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleW
 const GOOGLE_BLOCKED = '이 브라우저에서는 Google 로그인을 쓸 수 없어요. Safari나 Chrome에서 핀잇을 열어 주세요.'
 
 /** 로그인 화면. 이동한 주소는 `moves`에 남는다. */
-const loginPage = ({ enabled, userAgent = CHROME } = {}) => {
+const loginPage = ({ enabled, userAgent = CHROME, login = async () => ({}) } = {}) => {
   const moves = []
   const window = Object.assign(new EventTarget(), {
     location: { set href(address) { moves.push(address) } },
@@ -62,7 +62,7 @@ const loginPage = ({ enabled, userAgent = CHROME } = {}) => {
     react: { ...runner.react, Fragment: React.Fragment },
     'react/jsx-runtime': jsxRuntime,
     'react-router-dom': { Link },
-    '../api/auth': { buildAuthorizeUrl: (provider) => `/authorize/${provider}`, login: async () => ({}) },
+    '../api/auth': { buildAuthorizeUrl: (provider) => `/authorize/${provider}`, login },
     '@shared/api/authTokens': { clearLogoutMarker() {} },
     '@shared/api/config': { SOCIAL_PROVIDERS: enabled },
     '@shared/api/errorMessage': errorMessage,
@@ -92,6 +92,10 @@ const loginPage = ({ enabled, userAgent = CHROME } = {}) => {
     press(provider) {
       find((node) => node.type === ProviderButton && node.props.provider === provider)[0].props.onClick()
       render()
+    },
+    submit() {
+      for (const field of find((node) => node.type === 'input')) field.props.onChange({ target: { value: 'demo1234' } })
+      find((node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
     },
     unmount: runner.unmount,
   }
@@ -177,6 +181,22 @@ test('회원가입과 비밀번호 찾기는 링크로 간다', () => {
   const shown = loginPage().html()
   assert.match(shown, /<a href="\/signup"[^>]*>회원가입<\/a>/)
   assert.match(shown, /<a href="\/forgot-password"[^>]*>비밀번호 찾기<\/a>/)
+})
+
+test('로그인하거나 이동하는 동안에는 회원가입으로 가지 못한다', async () => {
+  const signup = (page) => /<a href="\/signup"([^>]*)>/.exec(page.html())[1]
+  const answered = deferred()
+  const submitting = loginPage({ login: () => answered.promise })
+  assert.doesNotMatch(signup(submitting), /inert/)
+  submitting.submit()
+  assert.match(signup(submitting), /inert=""/)
+  answered.reject(apiError('', 400))
+  await settle()
+  assert.doesNotMatch(signup(submitting), /inert/, 'a failed login gives the link back')
+
+  const leaving = loginPage()
+  leaving.press('naver')
+  assert.match(signup(leaving), /inert=""/)
 })
 
 const jargon = ['OP', 'token', '토큰', 'code', 'state', '백엔드', '세션', 'SSO']
