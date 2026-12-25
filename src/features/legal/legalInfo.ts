@@ -47,7 +47,7 @@ const LEGAL_REVIEW_ITEMS = {
     value: '처리 목적에 필요한 기간. 계약이 끝나면 합리적인 기간 안에 삭제',
   },
   /** 제8조: Google의 보유·이용 기간. 표의 칸이라 비워 둘 수 없다. */
-  googleRetention: { draft: '확인', value: '입력과 답변을 55일 동안 보관' },
+  googleRetention: { draft: '확인', value: '알림 메시지는 전달될 때까지 최대 4주, 기기 식별값은 삭제를 요청한 뒤 180일 안에 삭제' },
   /** 제9조: 앱 안에서 인공지능 동의를 철회하는 화면 */
   aiConsentWithdrawal: { draft: '앱 안에서 동의를 철회하는 화면이 아직 없음', value: '' },
   /** 제14조: 공소청 1301 */

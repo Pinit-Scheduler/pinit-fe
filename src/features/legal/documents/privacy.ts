@@ -183,7 +183,7 @@ export const PRIVACY: LegalDocumentText = {
               '서버와 데이터베이스 운영, 기록 보관 (서울 리전)',
             ],
             ['Vercel Inc.', '웹 화면 제공'],
-            ['Google Cloud Korea LLC {{googleContractParty}}', '푸시 알림 전송 (Firebase Cloud Messaging)'],
+            ['Google LLC {{googleContractParty}}', '푸시 알림 전송 (Firebase Cloud Messaging)'],
             ['Plus Five Five, Inc. (Resend)', '인증번호와 안내 이메일 발송'],
             ['Anthropic, PBC', '인공지능 제안 생성'],
           ],
