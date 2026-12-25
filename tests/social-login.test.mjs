@@ -78,6 +78,8 @@ test('이름은 정해진 순서로 잇는다', () => {
 
 const LOGIN_NOT_COMPLETED = '소셜 로그인을 마치지 못했어요. 로그인 화면에서 다시 시도해 주세요.'
 const LINK_NOT_COMPLETED = '계정을 연결하지 못했어요. 설정에서 다시 시도해 주세요.'
+const REAUTH_NOT_COMPLETED = '본인 확인을 마치지 못했어요. 설정에서 다시 시도해 주세요.'
+const ERRAND_NOT_COMPLETED = '계정 연결이나 본인 확인을 마치지 못했어요. 설정에서 다시 시도해 주세요.'
 const ALREADY_LINKED = '이미 다른 핀잇 계정에 연결된 계정이에요.'
 const PROVIDER_ALREADY_LINKED = '같은 서비스의 계정이 이미 연결되어 있어요. 바꾸려면 먼저 연결을 해제해 주세요.'
 
@@ -121,11 +123,27 @@ test('설정 화면의 결과를 읽는다', () => {
     already_linked: ALREADY_LINKED,
     provider_already_linked: PROVIDER_ALREADY_LINKED,
   }
+  const kindOf = (code) => (code === 'cancelled' ? 'cancelled' : 'error')
   for (const [code, message] of Object.entries(messages)) {
-    assert.deepEqual(read(`?error=${code}`), { kind: 'error', message }, code)
+    assert.deepEqual(read(`?error=${code}`), { kind: kindOf(code), message }, code)
   }
+
+  assert.deepEqual(read('?reauthenticated=google'), { kind: 'reauthenticated' })
+  assert.equal(read('?reauthenticated=evil'), null)
+  const reauthMessages = {
+    cancelled: '본인 확인을 취소했어요.',
+    login_not_completed: REAUTH_NOT_COMPLETED,
+    different_account: '핀잇에 연결된 계정이 아니에요. 원래 쓰던 계정으로 다시 로그인해 주세요.',
+    provider_unavailable: '지금은 본인을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.',
+  }
+  for (const [code, message] of Object.entries(reauthMessages)) {
+    assert.deepEqual(read(`?reauth_error=${code}`), { kind: kindOf(code), message }, code)
+  }
+  for (const code of ['constructor', '', '<b>'])
+    assert.deepEqual(read(`?reauth_error=${encodeURIComponent(code)}`), { kind: 'error', message: REAUTH_NOT_COMPLETED }, code)
+  assert.equal(read('?reauthenticated=google&reauth_error=different_account').kind, 'error')
   // 손으로 만든 주소가 실패를 성공으로 보이게 하지 못한다.
-  assert.equal(read('?linked=google&error=cancelled').kind, 'error')
+  assert.equal(read('?linked=google&error=already_linked').kind, 'error')
 })
 
 test('카카오톡·네이버·인스타그램·페이스북·라인은 앱 안 브라우저다', () => {
@@ -203,6 +221,8 @@ const requests = {
   startLink: (api) => api.startLink('google', SECRETS.password),
   unlink: (api) => api.unlink('kakao', SECRETS.password),
   completeNaverLink: (api) => api.completeNaverLink({ code: SECRETS.code, state: SECRETS.state }),
+  startReauthentication: (api) => api.startReauthentication('google'),
+  completeNaverReauthentication: (api) => api.completeNaverReauthentication({ code: SECRETS.code, state: SECRETS.state }),
   changePassword: (api) => api.changePassword({ currentPassword: SECRETS.password, newPassword: `${SECRETS.password}-new` }),
   withdrawAccount: (api) => api.withdrawAccount({ password: SECRETS.password, confirmation: '탈퇴합니다' }),
 }
@@ -217,6 +237,19 @@ test('연결·해제 요청은 정해진 주소와 본문으로 쿠키와 함께
     body: { currentPassword: SECRETS.password },
     credentials: 'include',
   }])
+
+  const reauth = apiHarness(() => Response.json({ authorizationUrl }))
+  assert.equal((await requests.startReauthentication(reauth.api)).authorizationUrl, authorizationUrl)
+  await requests.completeNaverReauthentication(reauth.api)
+  assert.deepEqual(reauth.calls, [
+    { url: `${API}/me/reauthentication/google`, method: 'POST', body: {}, credentials: 'include' },
+    {
+      url: `${API}/me/reauthentication/naver/complete`,
+      method: 'POST',
+      body: { code: SECRETS.code, state: SECRETS.state },
+      credentials: 'include',
+    },
+  ])
 
   const ended = apiHarness(() => new Response(null, { status: 204 }))
   assert.equal(await ended.api.unlink('kakao', null), undefined)
@@ -423,6 +456,47 @@ test('모의 연결의 실패는 설정 화면의 error 코드로 돌아온다',
   })
 })
 
+test('모의 본인 확인은 같은 회원의 로그인만 새로 하고 다른 계정은 거절한다', async () => {
+  const reauth = (browser, provider) => browser.api(`/v0/me/reauthentication/${provider}`, 'POST', {})
+  const browser = mockBrowser()
+  await browser.login()
+  browser.controls.setMember('social')
+  const linked = await browser.link('google')
+  browser.land(linked.body.authorizationUrl)
+  browser.controls.setRecentLogin(false)
+  assert.equal((await browser.link('kakao')).status, 403)
+
+  browser.controls.failNext('different_account')
+  const other = await reauth(browser, 'google')
+  assert.equal(browser.land(other.body.authorizationUrl), '/app/settings?reauth_error=different_account')
+  assert.equal(browser.cookie(), 1, 'still signed in')
+  assert.equal((await browser.link('kakao')).status, 403, 'nothing was proved')
+
+  const started = await reauth(browser, 'google')
+  assert.equal(browser.land(started.body.authorizationUrl), '/app/settings?reauthenticated=google')
+  assert.equal(browser.land(started.body.authorizationUrl), '/login/callback/google?error=login_not_completed', 'used once')
+  assert.equal((await browser.link('kakao')).status, 200)
+  assert.deepEqual(await reauth(browser, 'apple'), { status: 400, body: { message: '연결되지 않은 로그인 수단이에요.' } })
+})
+
+test('모의 네이버 본인 확인은 본인 확인의 state로 한 번만 끝난다', async () => {
+  const browser = mockBrowser()
+  await browser.login()
+  browser.controls.setMember('social')
+  const start = async () => {
+    const { body } = await browser.api('/v0/me/reauthentication/naver', 'POST', {})
+    return Object.fromEntries(new URL(browser.land(body.authorizationUrl), APP).searchParams)
+  }
+  const complete = (payload, path = 'reauthentication/naver/complete') => browser.api(`/v0/me/${path}`, 'POST', payload)
+  const payload = await start()
+  assert.equal((await browser.api(`/v0/login/oauth2/code/naver?${new URLSearchParams(payload)}`)).status, 400, 'never a login')
+  assert.equal((await complete(payload, 'login-methods/naver/link/complete')).status, 400, 'never a link')
+  assert.equal((await complete(payload)).status, 204)
+  assert.deepEqual(await complete(payload), { status: 400, body: { message: REAUTH_NOT_COMPLETED } })
+  browser.controls.failNext('different_account')
+  assert.match((await complete(await start())).body.message, /^핀잇에 연결된 계정이 아니에요/)
+})
+
 test('모의 네이버 연결은 연결의 state로 한 번만 끝난다', async () => {
   const start = async (browser) => {
     const { body } = await browser.link('naver', PASSWORD)
@@ -595,8 +669,6 @@ const loadNaverLink = (globals = { URL }) => loadModule('../src/features/auth/ut
   './returnTo': loadModule('../src/features/auth/utils/returnTo.ts', {}, globals),
 }, globals)
 
-const authPaths = loadModule('../src/features/auth/utils/authPaths.ts')
-const emailRequirement = { readEmailRequired: (response) => response?.emailRequired ?? null }
 
 const storageOf = (values) => ({
   getItem: (key) => values.get(key) ?? null,
@@ -658,11 +730,6 @@ const callback = (address, { answers = [], stored = {}, exchange, complete, tab 
   }, globals)
   const naverLink = loadNaverLink(globals)
   const returnTo = loadModule('../src/features/auth/utils/returnTo.ts', {}, globals)
-  const currentToken = loadModule('../src/features/auth/utils/currentTokenSubject.ts', { '@shared/api/authTokens': tokens }, globals)
-  const reauth = loadModule('../src/features/auth/utils/reauth.ts', {
-    './currentTokenSubject': currentToken,
-    './returnTo': returnTo,
-  }, globals)
   const loginTerms = loadModule('../src/features/auth/utils/loginTerms.ts', { './returnTo': returnTo }, globals)
   const social = loadModule('../src/features/auth/utils/socialCallback.ts', {
     '@shared/api/authTokens': tokens,
@@ -712,28 +779,11 @@ const callback = (address, { answers = [], stored = {}, exchange, complete, tab 
       '../utils/socialCallback': social,
       '../utils/naverLink': naverLink,
       '../utils/loginTerms': loginTerms,
-      '../utils/reauth': reauth,
-      '../utils/currentTokenSubject': currentToken,
-      '../utils/authPaths': authPaths,
-      '../utils/emailRequirement': emailRequirement,
       '@features/settings/api/loginMethods': settingsApi,
     }, globals).default
     return show(runner, Page)
   }
-  /** App은 회원이 바뀌면 화면을 새로 만든다. 콜백이 보낸 주소의 화면만 남는다. */
-  const openSwitched = (state = moves.at(-1)?.[1].state) => {
-    const runner = hookRunner()
-    return show(runner, loadModule('../src/features/auth/pages/AccountSwitchedPage.tsx', {
-      react: runner.react,
-      'react/jsx-runtime': jsxRuntime,
-      'react-router-dom': { Navigate: ({ to }) => `to ${to}`, useLocation: () => ({ state }), useNavigate: () => navigate },
-      '@shared/api/authTokens': tokens,
-      '../api/auth': authApi,
-      '../hooks/useNavigateAfterLogin': { default: () => navigateAfterLogin },
-      '../utils/returnTo': returnTo,
-    }, globals).default)
-  }
-  return { open, openSwitched, social, naverLink, loginTerms, reauth, returnTo, session, tokens, values, tab, refreshes, exchanges, completions, entered, moves, logs }
+  return { open, social, naverLink, loginTerms, session, tokens, values, tab, refreshes, exchanges, completions, entered, moves, logs }
 }
 
 const signsInAs = (sub) => () => Response.json({ token: jwt(sub) })
@@ -745,7 +795,7 @@ test('BE가 끝낸 로그인은 갱신만 한다', async () => {
     const env = callback(`/login/callback/${provider}`, { answers: [signsInAs('7')] })
     assert.deepEqual(plain(env.social.planCallback(provider, '', null)), { kind: 'refresh' })
     // 주소에 code가 붙어 와도 이 제공자들의 code는 화면이 교환하지 않는다.
-    assert.deepEqual(plain(env.social.planCallback(provider, '?code=c&state=s', 's')), { kind: 'refresh' })
+    assert.deepEqual(plain(env.social.planCallback(provider, '?code=c&state=s', { purpose: 'link', state: 's' })), { kind: 'refresh' })
     env.open()
     await settle()
     assert.deepEqual(env.refreshes, [{ url: `${API}/refresh`, method: 'POST', credentials: 'include' }])
@@ -780,7 +830,7 @@ test('제공자가 준 설명과 비밀값은 화면과 로그에 나오지 않�
     callback(`/login/callback/google?error=evil-5&${query}`),
     callback(`/login/callback/google?${query}`, { answers: [offline] }),
     callback(`/login/callback/naver?error=evil-5&${query}`, { exchange: refused }),
-    callback(`/login/callback/naver?${query}`, { tab: linkingTab(SECRETS.state), complete: refused }),
+    callback(`/login/callback/naver?${query}`, { tab: errandTab(SECRETS.state), complete: refused }),
     callback(`/login/callback/evil-5?${query}`),
   ]
   for (const env of envs) {
@@ -817,97 +867,6 @@ test('다른 회원의 토큰이 남아 있어도 새로 로그인한 회원으�
 const NAVER_ADDRESS = '/login/callback/naver?code=c&state=s'
 const naverSignsInAs = (sub, emailRequired) => async () => ({ token: jwt(sub), emailRequired })
 
-/** 회원 1이 설정에서 다시 로그인하러 나갔다가 돌아온 화면. */
-const reauthReturn = (address, options = {}) => {
-  const env = callback(address, { stored: { [ACCESS_TOKEN]: jwt('1') }, ...options })
-  env.returnTo.rememberReturnTo('/app/settings')
-  env.reauth.rememberReauth()
-  return env
-}
-
-test('다시 로그인한 회원이 같으면 설정으로 돌아간다', async () => {
-  const google = reauthReturn('/login/callback/google', { answers: [signsInAs('1')] })
-  const naver = reauthReturn(NAVER_ADDRESS, { exchange: naverSignsInAs('1') })
-  for (const env of [google, naver]) {
-    env.open()
-    await settle()
-    assert.equal(env.entered.length, 1)
-    assert.deepEqual(env.moves, [])
-    assert.equal(env.tab.has('pinit.reauth'), false, 'used once')
-    assert.equal(env.returnTo.consumeReturnTo(), '/app/settings')
-  }
-})
-
-test('다시 로그인하다 다른 계정을 고르면 설정으로 보내지 않고 알린다', async () => {
-  const moved = (emailRequired) => ['/login/switched', { replace: true, state: { accountSwitched: true, emailRequired } }]
-  for (const [env, emailRequired] of [
-    [reauthReturn('/login/callback/google', { answers: [signsInAs('7')] }), null],
-    [reauthReturn('/login/callback/google', { answers: [signsInAs('7')], strict: true }), null],
-    [reauthReturn(NAVER_ADDRESS, { exchange: naverSignsInAs('7', true) }), true],
-  ]) {
-    env.open()
-    await settle()
-    assert.deepEqual(env.moves, [moved(emailRequired)], 'an address outlives the rebuilt screens, a state does not')
-    assert.equal(env.entered.length, 0)
-    const page = env.openSwitched()
-    assert.match(page.html(), /다른 계정으로 로그인했어요/)
-    assert.match(page.html(), /원래 계정과 데이터는 그대로 있어요/)
-    assert.deepEqual(page.buttons(), ['원래 계정으로 로그인', '이 계정으로 계속'])
-    assert.equal(env.entered.length, 0, 'nothing happens without a choice')
-  }
-})
-
-test('바뀐 계정으로 계속하면 설정이 아니라 첫 화면으로 간다', async () => {
-  const env = reauthReturn(NAVER_ADDRESS, { exchange: naverSignsInAs('7', true) })
-  env.open()
-  await settle()
-  env.openSwitched().click('이 계정으로 계속')
-  assert.deepEqual(plain(env.entered), [{ emailRequired: true }], 'the login response still decides the email step')
-  assert.equal(env.returnTo.consumeReturnTo(), null)
-})
-
-test('원래 계정으로 가려면 바뀐 계정에서 로그아웃하고 로그인 화면으로 간다', async () => {
-  for (const fails of [false, true]) {
-    const env = reauthReturn('/login/callback/google', {
-      answers: [signsInAs('7')],
-      exchange: async () => { if (fails) throw apiError('', 503) },
-    })
-    env.open()
-    await settle()
-    const page = env.openSwitched()
-    page.click('원래 계정으로 로그인')
-    assert.equal(page.html().match(/disabled=""/g).length, 2, 'both choices are locked')
-    await settle()
-    assert.deepEqual(env.exchanges.map(({ url }) => url), [`${API}/logout`])
-    assert.equal(env.values.has(ACCESS_TOKEN), false)
-    assert.equal(env.values.get(LOGOUT_MARKER), '1', 'the other session is not picked up again')
-    assert.deepEqual(env.moves.at(-1), ['/login', { replace: true }])
-    assert.equal(env.returnTo.consumeReturnTo(), '/app/settings')
-  }
-})
-
-test('계정이 바뀌었다는 화면은 주소로 바로 열 수 없다', () => {
-  assert.equal(callback('/login').openSwitched(null).buttons().length, 0)
-})
-
-test('다시 로그인을 시작한 회원은 로그인한 동안 15분만 기억한다', () => {
-  const start = 1_000_000
-  const { reauth, tab } = callback('/login/callback/google', { stored: { [ACCESS_TOKEN]: jwt('1') } })
-  assert.equal(reauth.readReauthSubject(), null)
-  reauth.rememberReauth(undefined, start)
-  assert.equal(reauth.readReauthSubject(undefined, start + 15 * 60_000), '1')
-  assert.equal(reauth.readReauthSubject(undefined, start + 15 * 60_000 + 1), null)
-  assert.equal(reauth.readReauthSubject(undefined, start - 1), null)
-  // 그 사이 로그아웃했거나 다른 회원으로 로그인했으면 다시 로그인이 아니다.
-  for (const stored of [{}, { [ACCESS_TOKEN]: jwt('2') }]) {
-    assert.equal(callback('/login', { stored, tab }).reauth.readReauthSubject(undefined, start), null)
-  }
-  for (const value of ['{', 'null', '{"subject":1}']) {
-    tab.set('pinit.reauth', value)
-    assert.equal(reauth.readReauthSubject(undefined, start), null, value)
-  }
-})
-
 const sentTerms = (env) => env.exchanges.map(({ url }) => new URL(url).searchParams.get('termsVersion'))
 
 test('로그인 화면에서 시작한 네이버 로그인만 약관 버전을 보낸다', async () => {
@@ -925,12 +884,12 @@ test('로그인 화면에서 시작한 네이버 로그인만 약관 버전을 �
   await settle()
   assert.deepEqual(sentTerms(unknown), [null])
 
-  // 버려진 로그인의 표시가 남아 있어도 설정의 다시 로그인에는 싣지 않는다.
-  const reauth = reauthReturn(NAVER_ADDRESS, { exchange: naverSignsInAs('1') })
+  // 버려진 로그인의 표시가 남아 있어도 본인 확인은 로그인이 아니다.
+  const reauth = callback(NAVER_ADDRESS, { tab: errandTab('s', 0, 'reauth'), complete: () => undefined })
   start(reauth)
   reauth.open()
   await settle()
-  assert.deepEqual(sentTerms(reauth), [null])
+  assert.equal(reauth.exchanges.length, 0)
   assert.equal(reauth.tab.has('pinit.loginTerms'), false)
 })
 
@@ -1055,71 +1014,75 @@ test('네이버 로그인은 지금처럼 코드를 교환한다', async () => {
 
 test('네이버의 state가 시작한 연결과 같을 때만 연결로 다룬다', () => {
   const { social } = callback('/login/callback/naver')
-  const plan = (search, state) => plain(social.planCallback('naver', search, state))
-  assert.deepEqual(plan('?code=c&state=s', 's'), { kind: 'naver-link', code: 'c', state: 's' })
-  assert.deepEqual(plan('?error=access_denied&state=s', 's'), { kind: 'to-settings', path: '/app/settings?error=cancelled' })
-  assert.deepEqual(plan('?state=s', 's'), { kind: 'to-settings', path: '/app/settings?error=login_not_completed' })
-  for (const [search, state] of [
-    ['?code=c&state=s', null], ['?code=c&state=s', 'other'], ['?code=c', null], ['?code=c&state=', ''],
-    ['?error=access_denied&state=s', null], ['', null],
-  ]) assert.deepEqual(plan(search, state), { kind: 'naver-login' }, `${search} ${state}`)
+  for (const [purpose, param] of [['link', 'error'], ['reauth', 'reauth_error']]) {
+    const plan = (search, state) => plain(social.planCallback('naver', search, state === null ? null : { purpose, state }))
+    const toSettings = (reason) => ({ kind: 'to-settings', purpose, path: `/app/settings?${param}=${reason}` })
+    assert.deepEqual(plan('?code=c&state=s', 's'), { kind: 'naver-errand', purpose, code: 'c', state: 's' })
+    assert.deepEqual(plan('?error=access_denied&state=s', 's'), toSettings('cancelled'))
+    assert.deepEqual(plan('?state=s', 's'), toSettings('login_not_completed'))
+    for (const [search, state] of [
+      ['?code=c&state=s', null], ['?code=c&state=s', 'other'], ['?code=c', null], ['?code=c&state=', ''],
+      ['?error=access_denied&state=s', null], ['', null],
+    ]) assert.deepEqual(plan(search, state), { kind: 'naver-login' }, `${search} ${state}`)
+  }
 })
 
 const naverAuthorization = (state) =>
   `https://nid.naver.com/oauth2.0/authorize?response_type=code&client_id=client-6&state=${encodeURIComponent(state)}`
 
-/** 연결을 시작한 탭의 sessionStorage. `age`는 시작한 뒤 지난 시간(ms)이다. */
-const linkingTab = (state, age = 0) => {
+/** 설정에서 네이버로 나간 탭의 sessionStorage. `age`는 시작한 뒤 지난 시간(ms)이다. */
+const errandTab = (state, age = 0, purpose = 'link') => {
   const tab = new Map()
-  loadNaverLink().rememberNaverLink(naverAuthorization(state), storageOf(tab), Date.now() - age)
+  loadNaverLink().rememberNaverErrand(purpose, naverAuthorization(state), storageOf(tab), Date.now() - age)
   return tab
 }
 
 const COMPLETE_URL = `${API}/me/login-methods/naver/link/complete`
 
 test('네이버 연결은 state만 10분 동안 기억한다', () => {
-  const { rememberNaverLink, readNaverLinkState } = loadNaverLink()
+  const { rememberNaverErrand, readNaverErrand } = loadNaverLink()
   const tab = new Map()
   const storage = storageOf(tab)
   const now = 1_000_000_000
-  assert.equal(readNaverLinkState(storage, now), null)
-  rememberNaverLink(naverAuthorization('a+/b='), storage, now)
+  assert.equal(readNaverErrand(storage, now), null)
+  rememberNaverErrand('link', naverAuthorization('a+/b='), storage, now)
   const kept = [...tab.values()].join()
   assert.equal(kept.includes('naver.com') || kept.includes('client-6'), false, 'the address is not kept')
-  assert.equal(readNaverLinkState(storage, now), 'a+/b=')
-  assert.equal(readNaverLinkState(storage, now + 10 * MINUTE), 'a+/b=', 'reading does not use it up')
-  assert.equal(readNaverLinkState(storage, now + 10 * MINUTE + 1), null)
-  assert.equal(readNaverLinkState(storage, now - 1), null)
+  assert.deepEqual(plain(readNaverErrand(storage, now)), { purpose: 'link', state: 'a+/b=' })
+  assert.deepEqual(plain(readNaverErrand(storage, now + 10 * MINUTE)), { purpose: 'link', state: 'a+/b=' }, 'reading does not use it up')
+  assert.equal(readNaverErrand(storage, now + 10 * MINUTE + 1), null)
+  assert.equal(readNaverErrand(storage, now - 1), null)
 
-  rememberNaverLink(naverAuthorization('second'), storage, now)
-  assert.equal(readNaverLinkState(storage, now), 'second')
+  rememberNaverErrand('link', naverAuthorization('second'), storage, now)
+  assert.deepEqual(plain(readNaverErrand(storage, now)), { purpose: 'link', state: 'second' })
   const [key] = tab.keys()
-  for (const broken of ['', '{', 'null', '"second"', '{"state":"second"}', `{"state":"","savedAt":${now}}`, `{"state":1,"savedAt":${now}}`]) {
+  for (const broken of ['', '{', 'null', '"second"', '{"purpose":"link","state":"second"}', `{"purpose":"link","state":"","savedAt":${now}}`,
+    `{"purpose":"link","state":1,"savedAt":${now}}`, `{"state":"second","savedAt":${now}}`, `{"purpose":"x","state":"second","savedAt":${now}}`]) {
     tab.set(key, broken)
-    assert.equal(readNaverLinkState(storage, now), null, broken)
+    assert.equal(readNaverErrand(storage, now), null, broken)
   }
 
   tab.clear()
   for (const address of ['', 'not an address', 'https://nid.naver.com/authorize', 'https://nid.naver.com/authorize?state=']) {
-    rememberNaverLink(address, storage, now)
+    rememberNaverErrand('link', address, storage, now)
     assert.equal(tab.size, 0, address)
   }
   // 저장소를 쓸 수 없는 브라우저에서도 던지지 않는다.
   const refuse = () => { throw new Error('denied') }
   const denied = { getItem: refuse, setItem: refuse, removeItem: refuse }
   for (const unusable of [null, denied]) {
-    rememberNaverLink(naverAuthorization('s'), unusable, now)
-    assert.equal(readNaverLinkState(unusable, now), null)
+    rememberNaverErrand('link', naverAuthorization('s'), unusable, now)
+    assert.equal(readNaverErrand(unusable, now), null)
   }
 })
 
 test('저장한 state와 같을 때만 연결이다', async () => {
   const cases = [
-    ['same', linkingTab('s'), true],
-    ['almost expired', linkingTab('s', 9 * MINUTE), true],
-    ['different', linkingTab('other'), false],
+    ['same', errandTab('s'), true],
+    ['almost expired', errandTab('s', 9 * MINUTE), true],
+    ['different', errandTab('other'), false],
     ['missing', new Map(), false],
-    ['expired', linkingTab('s', 11 * MINUTE), false],
+    ['expired', errandTab('s', 11 * MINUTE), false],
   ]
   for (const [name, tab, isLink] of cases) {
     const env = callback('/login/callback/naver?code=c&state=s', {
@@ -1137,10 +1100,44 @@ test('저장한 state와 같을 때만 연결이다', async () => {
   }
 })
 
+test('네이버 본인 확인은 로그인하지 않고 끝낸다', async () => {
+  const token = jwt('1')
+  const env = callback(NAVER_ADDRESS, {
+    tab: errandTab('s', 0, 'reauth'), stored: { [ACCESS_TOKEN]: token }, complete: () => undefined,
+  })
+  env.open()
+  await settle()
+  assert.deepEqual(env.completions, [{ url: `${API}/me/reauthentication/naver/complete`, body: { code: 'c', state: 's' } }])
+  assert.deepEqual(env.moves, [['/app/settings?reauthenticated=naver', { replace: true }]])
+  assert.equal(env.exchanges.length + env.refreshes.length + env.entered.length, 0, 'this is not a login')
+  assert.deepEqual([...env.values], [[ACCESS_TOKEN, token]])
+  assert.equal(env.tab.size, 0)
+})
+
+test('네이버에서 다른 계정을 고르면 서버 문구를 보이고 지금 로그인은 그대로다', async () => {
+  const token = jwt('1')
+  const message = '핀잇에 연결된 계정이 아니에요. 원래 쓰던 네이버 계정으로 다시 로그인해 주세요.'
+  for (const [error, shown] of [
+    [apiError(message, 400), message],
+    [apiError('', 502), '본인 확인을 마치지 못했어요. 잠시 후 다시 시도해 주세요.'],
+  ]) {
+    const env = callback(NAVER_ADDRESS, {
+      tab: errandTab('s', 0, 'reauth'), stored: { [ACCESS_TOKEN]: token }, complete: () => { throw error },
+    })
+    const page = env.open()
+    await settle()
+    assert.ok(page.html().includes(shown), shown)
+    assert.match(page.html(), /본인을 확인하지 못했어요/)
+    assert.deepEqual(page.buttons(), ['설정으로 돌아가기'])
+    assert.equal(env.exchanges.length + env.entered.length, 0)
+    assert.deepEqual([...env.values], [[ACCESS_TOKEN, token]])
+  }
+})
+
 test('연결하다 취소하면 설정으로 간다', async () => {
   for (const [query, error] of [['error=access_denied&state=s', 'cancelled'], ['state=s', 'login_not_completed']]) {
     for (const strict of [false, true]) {
-      const env = callback(`/login/callback/naver?${query}`, { tab: linkingTab('s'), strict })
+      const env = callback(`/login/callback/naver?${query}`, { tab: errandTab('s'), strict })
       const page = env.open()
       await settle()
       page.html()
@@ -1153,30 +1150,30 @@ test('연결하다 취소하면 설정으로 간다', async () => {
 })
 
 test('완료 요청은 한 번만 보낸다', async () => {
-  const { finishNaverLink } = loadNaverLink()
-  const tab = linkingTab('s')
+  const { finishNaverErrand } = loadNaverLink()
+  const tab = errandTab('s')
   const waiting = deferred()
   const sent = []
   const complete = (payload) => {
     sent.push(payload)
     return waiting.promise
   }
-  const both = ['s', 's'].map((state) => finishNaverLink({ code: 'c', state }, complete, storageOf(tab)))
+  const both = ['s', 's'].map((state) => finishNaverErrand({ code: 'c', state }, complete, storageOf(tab)))
   assert.equal(sent.length, 1)
   assert.equal(tab.size, 0, 'cleared before the server answers')
   waiting.resolve()
   await Promise.all(both)
   // state는 한 번만 쓸 수 있어 끝난 뒤에 불러도 다시 보내지 않는다. 다음 연결은 새 state다.
-  await finishNaverLink({ code: 'c', state: 's' }, complete, storageOf(tab))
+  await finishNaverErrand({ code: 'c', state: 's' }, complete, storageOf(tab))
   assert.equal(sent.length, 1)
-  await finishNaverLink({ code: 'c', state: 'next' }, complete, storageOf(tab))
+  await finishNaverErrand({ code: 'c', state: 'next' }, complete, storageOf(tab))
   assert.equal(sent.length, 2)
 
   // 저장한 값이 지워진 뒤에 effect가 다시 돌거나 화면을 다시 그려도 로그인으로 바뀌지 않는다.
   for (const [answer, moves] of [[() => undefined, 1], [() => { throw apiError(LINK_NOT_COMPLETED, 400) }, 0]]) {
     const answered = deferred()
     const env = callback('/login/callback/naver?code=c&state=s', {
-      tab: linkingTab('s'), strict: true, complete: () => answered.promise.then(answer),
+      tab: errandTab('s'), strict: true, complete: () => answered.promise.then(answer),
     })
     const page = env.open()
     assert.equal(env.tab.size, 0)
@@ -1195,7 +1192,7 @@ test('완료 요청은 한 번만 보낸다', async () => {
 
 test('완료 요청이 가는 동안 새로고침해도 다시 보내지 않는다', async () => {
   const address = '/login/callback/naver?code=c&state=s'
-  const tab = linkingTab('s')
+  const tab = errandTab('s')
   const stored = { [ACCESS_TOKEN]: jwt('7') }
   let keptWhenSent
   const first = callback(address, {
@@ -1222,14 +1219,14 @@ test('완료 요청이 가는 동안 새로고침해도 다시 보내지 않는�
 })
 
 test('저장한 state를 지우지 못해도 연결을 끝낸다', async () => {
-  const { finishNaverLink, forgetNaverLink } = loadNaverLink()
-  const storage = { ...storageOf(linkingTab('s')), removeItem: () => { throw new Error('denied') } }
-  assert.doesNotThrow(() => forgetNaverLink(storage))
+  const { finishNaverErrand, forgetNaverErrand } = loadNaverLink()
+  const storage = { ...storageOf(errandTab('s')), removeItem: () => { throw new Error('denied') } }
+  assert.doesNotThrow(() => forgetNaverErrand(storage))
   const sent = []
-  await finishNaverLink({ code: 'c', state: 's' }, async (payload) => { sent.push(payload) }, storage)
+  await finishNaverErrand({ code: 'c', state: 's' }, async (payload) => { sent.push(payload) }, storage)
   assert.deepEqual(sent, [{ code: 'c', state: 's' }])
   await assert.rejects(
-    finishNaverLink({ code: 'c', state: 'refused' }, async () => { throw apiError(LINK_NOT_COMPLETED, 400) }, storage),
+    finishNaverErrand({ code: 'c', state: 'refused' }, async () => { throw apiError(LINK_NOT_COMPLETED, 400) }, storage),
     { message: LINK_NOT_COMPLETED },
   )
 })
@@ -1237,7 +1234,7 @@ test('저장한 state를 지우지 못해도 연결을 끝낸다', async () => {
 test('연결이 끝나면 설정으로 간다', async () => {
   const token = jwt('7')
   const env = callback('/login/callback/naver?code=c&state=s', {
-    tab: linkingTab('s'), stored: { [ACCESS_TOKEN]: token }, complete: () => undefined,
+    tab: errandTab('s'), stored: { [ACCESS_TOKEN]: token }, complete: () => undefined,
   })
   env.open()
   await settle()
@@ -1258,7 +1255,7 @@ test('거절은 서버 문구를 보여 준다', async () => {
     [apiError('Failed to fetch', 0), '계정을 연결하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'],
   ]
   for (const [error, message] of cases) {
-    const env = callback(address, { tab: linkingTab('s'), stored: signedIn, complete: () => { throw error } })
+    const env = callback(address, { tab: errandTab('s'), stored: signedIn, complete: () => { throw error } })
     const page = env.open()
     await settle()
     assert.ok(page.html().includes(message), message)
@@ -1283,7 +1280,7 @@ test('거절은 서버 문구를 보여 준다', async () => {
 test('모르는 제공자는 멈춘다', async () => {
   const env = callback('/login/callback/evil?code=c&state=s')
   for (const provider of [undefined, 'evil', 'Google', 'constructor']) {
-    assert.deepEqual(plain(env.social.planCallback(provider, '?code=c&state=s', 's')), { kind: 'unsupported' })
+    assert.deepEqual(plain(env.social.planCallback(provider, '?code=c&state=s', { purpose: 'link', state: 's' })), { kind: 'unsupported' })
   }
   const page = env.open()
   await settle()
@@ -1326,7 +1323,7 @@ test('실패 문구와 나가는 길이 같은 곳을 가리킨다', async () =>
     return { html: page.html(), exit: page.buttons().at(-1) }
   }
   for (const [stored, message, exit] of [
-    [member, LINK_NOT_COMPLETED, '설정으로 돌아가기'],
+    [member, ERRAND_NOT_COMPLETED, '설정으로 돌아가기'],
     [{ ...member, [LOGOUT_MARKER]: '1' }, LOGIN_NOT_COMPLETED, '로그인 화면으로'],
     [{}, LOGIN_NOT_COMPLETED, '로그인 화면으로'],
   ]) {
@@ -1335,7 +1332,7 @@ test('실패 문구와 나가는 길이 같은 곳을 가리킨다', async () =>
     assert.equal(failed.exit, exit)
   }
   // 연결의 실패를 서버가 이 화면으로 보내는 것은 state를 모를 때(login_not_completed)뿐이다. 나머지는 로그인한 회원에게도 로그인의 실패다.
-  // 설정에서 다시 로그인하다 취소한 회원은 여전히 로그인되어 있으므로 설정으로 돌아간다. 아이디로 로그인하라는 문구만 로그인 화면으로 보낸다.
+  // 로그인한 채로 취소한 회원은 여전히 로그인되어 있으므로 설정으로 돌아간다. 아이디로 로그인하라는 문구만 로그인 화면으로 보낸다.
   const toSettings = ['설정으로 돌아가기', '/app/settings']
   const toLogin = ['로그인 화면으로', '/login']
   for (const [code, message, memberExit] of [
@@ -1361,8 +1358,8 @@ test('실패 문구와 나가는 길이 같은 곳을 가리킨다', async () =>
     }
   }
   const unknown = await shown('/login/callback/google?error=evil', { stored: member })
-  assert.match(unknown.html, /<h1>연결하지 못했어요<\/h1>/)
-  assert.ok(unknown.html.includes(LINK_NOT_COMPLETED))
+  assert.match(unknown.html, /<h1>끝까지 마치지 못했어요<\/h1>/)
+  assert.ok(unknown.html.includes(ERRAND_NOT_COMPLETED))
   assert.equal(unknown.exit, '설정으로 돌아가기')
 
   // 로그인은 끝났는데 쿠키가 없다. 앞서 쓰던 토큰이 있으면 설정으로 가므로 로그인 화면을 말하지 않는다.

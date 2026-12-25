@@ -41,7 +41,7 @@ PINIT_REQUIRE_LEGAL_TEXT=1 VITE_LEGAL_OPERATOR_NAME='…' node --test tests/term
 | 네이버 콜백 | `GET /v0/login/oauth2/code/naver`의 `termsVersion`. 로그인 화면에서 시작했을 때만 보낸다 |
 | 기존 회원의 동의 | `PUT /v0/me/terms-agreement` 본문의 `version` |
 
-설정의 다시 로그인과 로그인 수단 연결에는 싣지 않는다. 네이버는 로그인 화면이 `sessionStorage`의 `pinit.loginTerms`에 버전을 10분 동안 기억하고, 콜백이 한 번 쓰고 지운다. 다시 로그인이거나 어디서 시작했는지 모르면(표시 없음, 새로고침) 보내지 않는다. 그렇게 가입한 회원에게는 앱에서 묻는다.
+설정의 본인 확인과 로그인 수단 연결에는 싣지 않는다. 네이버는 로그인 화면이 `sessionStorage`의 `pinit.loginTerms`에 버전을 10분 동안 기억하고, 콜백이 한 번 쓰고 지운다. 어디서 시작했는지 모르면(표시 없음, 새로고침) 보내지 않는다. 그렇게 가입한 회원에게는 앱에서 묻는다.
 
 약관을 바꿀 때는 새 버전을 아는 BE를 먼저 배포한 뒤 `TERMS_VERSION`과 문서를 함께 바꾼다. 대화상자의 제목("이용약관이 생겼어요")은 첫 약관의 문구이므로 함께 고친다.
 

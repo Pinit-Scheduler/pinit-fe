@@ -2,7 +2,7 @@
 
 - 작성일: 2026-12-25. 기준 소스는 `e8189a7`(브랜치 `claude/social-login-web`)다.
 - 상태: **구현.** 모의 API와 Chromium에서만 확인했다. 실제 제공자로 확인하지 않았고 운영 배포를 뜻하지 않는다. 아래 [확인한 것과 확인하지 못한 것](#확인한-것과-확인하지-못한-것)을 구분해 읽는다.
-- 설계와 결정: [소셜 로그인 설계](https://github.com/Pinit-Scheduler/pinit-docs/blob/main/docs/projects/social-login-google-apple/README.md). 서버의 동작은 `pinit-monolith`의 코드와 ADR-0043, ADR-0044가 기준이다. 이 문서에서 서버에 관한 내용은 FE가 기대하는 계약이다.
+- 설계와 결정: [소셜 로그인 설계](https://github.com/Pinit-Scheduler/pinit-docs/blob/main/docs/projects/social-login-google-apple/README.md). 서버의 동작은 `pinit-monolith`의 코드와 ADR-0043, ADR-0044, ADR-0047이 기준이다. 이 문서에서 서버에 관한 내용은 FE가 기대하는 계약이다.
 
 ## 제공자 켜기
 
@@ -33,18 +33,18 @@ BE의 계정 응답에 `loginMethods`가 없으면(예전 서버) "로그인 수
 | Google, Apple, 카카오 | BE가 로그인을 끝내고 refresh 쿠키를 심은 뒤 보낸다 | 세션 갱신(`refreshSession`)만 한다. `error`가 있으면 요청하지 않고 문구를 보인다 |
 | 네이버 | FE가 주소의 `code`와 `state`를 `GET /v0/login/oauth2/code/naver`로 보낸다 | 응답의 access token을 저장한다. 네이버가 준 `error`도 그대로 BE에 보낸다 |
 
-- 로그인 화면에서 시작한 로그인은 그 화면이 보여 준 약관 버전도 보낸다. 다시 로그인과 연결은 보내지 않는다([약관 동의](terms-agreement.md#버전을-보내는-곳)).
+- 로그인 화면에서 시작한 로그인은 그 화면이 보여 준 약관 버전도 보낸다. 본인 확인과 연결은 보내지 않는다([약관 동의](terms-agreement.md#버전을-보내는-곳)).
 - 갱신하기 전에 이 기기의 로그아웃 표시를 지운다. 표시가 있으면 `refreshSession`이 서버에 묻지 않는다. 서버가 세션이 없다고 답하면 되돌린다.
 - 갱신이 일시적으로 실패하면(응답 없음, 5xx 등) "다시 시도"를 보인다. 로그인은 끝났으므로 제공자부터 다시 하지 않는다.
 - 주소의 `error`는 정해 둔 코드의 문구로만 바꾼다. 모르는 코드는 `login_not_completed`로 본다. 받은 값과 `error_description`은 화면에 쓰지 않는다(`socialResult.ts`).
-- 연결의 `state`가 만료되면 BE는 연결이었는지 알 수 없어 로그인 콜백으로 보낸다. 그래서 로그인한 회원에게 온 `login_not_completed`와 모르는 코드는 연결 실패로 말하고 "설정으로 돌아가기"를 보인다. `cancelled`, `account_exists`, `provider_unavailable`은 언제나 로그인의 실패로 말한다. 다만 설정에서 다시 로그인하다 `cancelled`나 `provider_unavailable`로 끝난 회원은 여전히 로그인되어 있으므로 버튼은 "설정으로 돌아가기"다. `account_exists`는 아이디로 로그인하라는 문구라 "로그인 화면으로"를 보인다.
+- 연결이나 본인 확인의 `state`가 만료되면 BE는 무엇이었는지 알 수 없어 로그인 콜백으로 보낸다. 그래서 로그인한 회원에게 온 `login_not_completed`와 모르는 코드는 "계정 연결이나 본인 확인을 마치지 못했어요"라고 말하고 "설정으로 돌아가기"를 보인다. `cancelled`, `account_exists`, `provider_unavailable`은 언제나 로그인의 실패로 말한다. 다만 로그인한 채로 `cancelled`나 `provider_unavailable`로 끝난 회원은 버튼은 "설정으로 돌아가기"다. `account_exists`는 아이디로 로그인하라는 문구라 "로그인 화면으로"를 보인다.
 - 서비스 워커는 화면 이동을 쿼리 없는 주소로 캐시한다. 콜백 주소의 `code`와 `state`는 Cache Storage에 남지 않는다(`public/sw/cache.js`).
 
-## 네이버 연결과 로그인 구분
+## 네이버의 연결·본인 확인·로그인 구분
 
-네이버는 연결도 로그인과 같은 콜백 주소로 돌아온다. `naverLink.ts`가 `state`로 구분한다.
+네이버는 셋이 모두 같은 콜백 주소로 돌아온다. `naverLink.ts`가 `state`로 구분한다. 아래는 연결로 적었고 본인 확인도 같다. 다른 것은 함께 저장하는 용도(`link`, `reauth`), 완료 요청(`POST /v0/me/reauthentication/naver/complete`), 돌아가는 주소(`?reauthenticated=naver`, `?reauth_error=`)뿐이다.
 
-1. 연결을 시작하면 BE가 준 `authorizationUrl`에서 `state`만 꺼내 시각과 함께 `sessionStorage`의 `pinit.naverLink`에 둔다. 10분이 지나면 쓰지 않는다.
+1. 연결을 시작하면 BE가 준 `authorizationUrl`에서 `state`만 꺼내 용도, 시각과 함께 `sessionStorage`의 `pinit.naverLink`에 둔다. 10분이 지나면 쓰지 않는다.
 2. 돌아온 `state`가 저장한 값과 **같을 때만** 연결이다. 다르거나 없으면 로그인으로 처리한다. 버려진 연결이 다음 로그인에 끼어들지 않는다.
 3. 연결이면 `POST /v0/me/login-methods/naver/link/complete`를 보내고 `/app/settings?linked=naver`로 간다. 취소하고 돌아왔으면 요청 없이 `/app/settings?error=cancelled`로 간다.
 
@@ -63,6 +63,9 @@ BE의 계정 응답에 `loginMethods`가 없으면(예전 서버) "로그인 수
 | `?error=already_linked`, `provider_already_linked` | 다른 핀잇 계정에 연결됨, 같은 서비스의 계정이 이미 연결됨 |
 | `?error=provider_unavailable` | "지금은 연결할 수 없어요. 잠시 후 다시 시도해 주세요." |
 | `?error=login_not_completed`, 모르는 코드 | "계정을 연결하지 못했어요. 설정에서 다시 시도해 주세요." |
+| `?reauthenticated={provider}` | "본인을 확인했어요. 하려던 일을 10분 안에 마쳐 주세요." |
+| `?reauth_error=different_account` | "핀잇에 연결된 계정이 아니에요. 원래 쓰던 계정으로 다시 로그인해 주세요." |
+| `?reauth_error=`의 `cancelled`, `provider_unavailable`, `login_not_completed` | 본인 확인을 취소함(안내), 지금은 확인할 수 없음, 마치지 못함 |
 
 `error`와 `linked`가 함께 있으면 실패로 읽는다. 모르는 제공자의 `linked`는 알리지 않고 지운다.
 
@@ -71,12 +74,12 @@ BE의 계정 응답에 `loginMethods`가 없으면(예전 서버) "로그인 수
 연결 시작과 해제는 본인 확인을 거친다. 판단은 서버가 한다.
 
 - **비밀번호가 있는 회원:** 누른 행 아래에서 현재 비밀번호를 입력한다. 소셜 계정을 연결했어도 같다.
-- **비밀번호가 없는 회원:** 바로 요청한다. 최근 10분 안에 로그인하지 않았으면 서버가 403으로 거절하고, 화면은 서버 문구와 "○○로 다시 로그인" 버튼을 보인다. 버튼은 연결했고 켜져 있는 제공자마다 하나다. 끝나면 설정으로 돌아온다. 탈퇴도 같은 버튼을 쓴다. 켜져 있는 것이 하나도 없으면 버튼 대신 지금은 로그인할 수 없다고 알린다.
-- 다시 로그인하다 다른 계정을 고르면 설정으로 보내지 않고 "다른 계정으로 로그인했어요"에서 멈춘다. 새로 생긴 빈 계정을 원래 계정으로 알고 탈퇴하지 않게 한다. "원래 계정으로 로그인"은 로그아웃하고 로그인 화면으로, "이 계정으로 계속"은 첫 화면으로 간다. 나간 회원은 같은 탭에 15분 동안 기억한다(`reauth.ts`).
+- **비밀번호가 없는 회원:** 바로 요청한다. 최근 10분 안에 로그인하지 않았으면 서버가 403으로 거절하고, 화면은 서버 문구와 "○○로 다시 로그인" 버튼을 보인다. 버튼은 연결했고 켜져 있는 제공자마다 하나다. 버튼은 보통 로그인이 아니라 `POST /v0/me/reauthentication/{provider}`로 시작한다(`useReauthentication`). 끝나면 설정으로 돌아온다. 탈퇴도 같은 버튼을 쓴다. 켜져 있는 것이 하나도 없으면 버튼 대신 지금은 로그인할 수 없다고 알린다.
+- 다시 로그인하다 다른 계정을 고르면 **서버가 거절한다.** 새 회원으로 가입하지 않고, 지금 로그인도 그대로다. 화면은 그렇게 알리기만 한다. 전에는 계정이 바뀐 뒤 "다른 계정으로 로그인했어요" 화면(`/login/switched`)으로 알렸는데, 이제 바뀌지 않으므로 없앴다. 이 API가 없는 서버에서는 버튼이 실패하므로 **BE를 먼저 배포한다.**
 - 비밀번호가 없는 회원의 마지막 수단에는 해제 버튼이 없다.
 - 해제하면 다른 기기는 모두 로그아웃된다. 이 기기는 응답의 새 refresh 쿠키로 유지된다.
 
-연결 시작, 해제, 비밀번호 변경, 탈퇴는 **합쳐서 15분에 5번**이고 성공도 센다. 세는 것은 서버이고 넘으면 429다. 그래서 화면은 빈 비밀번호를 보내지 않고(거절되거나 실패하면 연결·해제·탈퇴의 비밀번호 칸을 비운다), 요청하는 동안 목록의 버튼을 모두 잠그고, 실패해도 저절로 다시 보내지 않는다. 예외는 공통 `httpClient`가 401 뒤 세션을 갱신하고 한 번 다시 보내는 것뿐이다. 서버는 횟수를 세기 전에 401로 답하므로 이 재전송은 시도를 하나 더 쓰지 않는다. 이 화면에 자동 재시도를 더하지 않는다.
+연결 시작, 해제, 비밀번호 변경, 탈퇴는 **합쳐서 15분에 5번**이고 성공도 센다. 세는 것은 서버이고 넘으면 429다. 본인 확인의 시작은 세지 않는다. 그래서 화면은 빈 비밀번호를 보내지 않고(거절되거나 실패하면 연결·해제·탈퇴의 비밀번호 칸을 비운다), 요청하는 동안 목록의 버튼을 모두 잠그고, 실패해도 저절로 다시 보내지 않는다. 예외는 공통 `httpClient`가 401 뒤 세션을 갱신하고 한 번 다시 보내는 것뿐이다. 서버는 횟수를 세기 전에 401로 답하므로 이 재전송은 시도를 하나 더 쓰지 않는다. 이 화면에 자동 재시도를 더하지 않는다.
 
 카카오톡, 네이버, 인스타그램, 페이스북, 라인 앱이 연 브라우저에서는 Google로 이동하지 않고 안내만 보인다. Google이 이런 웹뷰의 로그인을 막기 때문이다. User-Agent로 알아본다(`isInAppBrowser`).
 
@@ -121,7 +124,7 @@ VITE_SOCIAL_PROVIDERS=google,kakao
 | --- | --- |
 | `setMember('local')`, `setMember('social')` | `demo`를 비밀번호 회원 또는 네이버로 가입한 회원으로 처음부터 만든다. 시도 횟수도 지운다 |
 | `setRecentLogin(true)`, `setRecentLogin(false)` | 소셜 회원의 마지막 로그인을 지금 또는 오래전으로 바꾼다. `false`면 연결·해제가 403이다 |
-| `failNext('cancelled')` 등 | 다음에 제공자에서 돌아올 때 한 번 그 오류 코드로 끝낸다. `null`이면 지운다 |
+| `failNext('cancelled')` 등 | 다음에 제공자에서 돌아올 때 한 번 그 오류 코드로 끝낸다. 본인 확인은 `different_account`도 된다. `null`이면 지운다 |
 
 - 바꾼 회원은 설정을 새로고침해야 보인다.
 - 비밀번호 변경과 탈퇴 API는 모의 서버에 없다. 15분에 5번은 연결 시작과 해제만 센다.
@@ -146,4 +149,4 @@ VITE_SOCIAL_PROVIDERS=google,kakao
 - 네이버의 공식 초록색. 개발자 센터를 열지 못해 전부터 쓰던 `#16a34a`를 쓴다. 흰 글자의 대비는 약 3.3:1로 4.5:1보다 낮다. 공식 색을 확인하면 `LoginPage.css`와 `LoginMethodsSection.css`를 함께 고친다.
 - Apple 버튼의 공식 한국어 문구. "Apple로 계속하기"는 Continue with Apple을 옮긴 것이다.
 
-서비스 워커 캐시는 `pinit-cache-v52`로 올렸다.
+서비스 워커 캐시는 `pinit-cache-v56`으로 올렸다.
