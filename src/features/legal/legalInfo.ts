@@ -13,8 +13,8 @@ export type LegalItem = {
 const LEGAL_INFO = {
   contactEmail: { draft: '문의용 이메일', value: 'pinit@go-gradually.me' },
   /** 예: '2027년 1월 4일' */
-  termsEffectiveDate: { draft: '시행일', value: null },
-  privacyEffectiveDate: { draft: '시행일', value: null },
+  termsEffectiveDate: { draft: '시행일', value: '2026년 12월 25일' },
+  privacyEffectiveDate: { draft: '시행일', value: '2026년 12월 25일' },
 } satisfies Record<string, LegalItem>
 
 /**
@@ -25,11 +25,11 @@ const LEGAL_REVIEW_ITEMS = {
   /** 제1조: 접속 기록과 오류 기록의 처리 근거 */
   accessLogLegalBasis: { draft: '근거 적용 검토', value: '' },
   /** 제3조: '서버 기록 30일'이 웹 서버 접속 기록에도 맞는지 */
-  accessLogRetention: { draft: '웹 서버 접속 기록의 기간 확인', value: null },
+  accessLogRetention: { draft: '웹 서버 접속 기록의 기간 확인', value: '' },
   /** 제3조: '자동 백업 1일'이 현재 설정과 맞는지 */
   backupRetention: { draft: '현재 설정 확인', value: '' },
   /** 제3조: 법령에 따라 따로 보존하는 정보 */
-  statutoryRetention: { draft: '해당하는 법령, 항목, 기간 확인', value: null },
+  statutoryRetention: { draft: '해당하는 법령, 항목, 기간 확인', value: '' },
   /** 제4조: 탈퇴 처리 기록의 보유 기간. 문장으로 적는다. */
   withdrawalRecordRetention: {
     draft: '보유 기간 결정',
