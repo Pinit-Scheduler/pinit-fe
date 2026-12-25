@@ -47,9 +47,14 @@ test('켜진 제공자는 네이버와 환경 변수에 적은 것이다', () =>
   for (const [raw, expected] of cases) assert.deepEqual(plain(providers.enabledProviders(raw)), expected, String(raw))
 })
 
-test('공식 로고가 저장소에 없는 Apple은 적어도 켜지지 않는다', () => {
-  assert.deepEqual(plain(providers.enabledProviders('apple')), ['naver'])
-  assert.deepEqual(plain(providers.enabledProviders('google,apple,kakao')), ['naver', 'google', 'kakao'])
+test('빌드가 공식 로고를 받지 않으면 Apple은 적어도 켜지지 않는다', () => {
+  const { providersWithLogo, readAppleLogoPath } = loadModule('../src/shared/api/socialProviders.ts')
+  const enabled = (raw, logo) => plain(providers.enabledProviders(providersWithLogo(raw, readAppleLogoPath(logo))))
+  for (const logo of [undefined, '', ' ', 'todo', '<path d="M0 0"/>', 'https://example.com/logo.svg']) {
+    assert.deepEqual(enabled('google, Apple,kakao', logo), ['naver', 'google', 'kakao'], String(logo))
+  }
+  assert.deepEqual(enabled('google,apple,kakao', ' M1.5,2 C3,4 5,6 7,8 Z '), ['naver', 'google', 'apple', 'kakao'])
+  assert.deepEqual(enabled(undefined, 'M0 0Z'), ['naver'])
   // 막는 것은 시작 버튼뿐이다. 이미 연결된 Apple의 이름과 콜백은 그대로 다룬다.
   assert.equal(providers.parseProvider('apple'), 'apple')
   assert.equal(providers.joinProviderNames(['apple', 'google']), 'Google 또는 Apple')

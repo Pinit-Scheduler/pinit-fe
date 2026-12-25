@@ -34,7 +34,12 @@ const ui = { react: React, 'react/jsx-runtime': jsxRuntime }
 const Link = ({ to, children, ...props }) => React.createElement('a', { href: to, ...props }, children)
 
 const providers = load('features/auth/utils/providers.ts')
-const ProviderMark = load('features/auth/components/ProviderMark.tsx', ui)
+/** 공식 로고가 아닌 시험용 모양. 진짜 로고는 저장소에 두지 않는다. */
+const TEST_LOGO = 'M16 16h24v24z'
+const providerMark = (APPLE_LOGO_PATH) => load('features/auth/components/ProviderMark.tsx', {
+  ...ui, '@shared/api/config': { APPLE_LOGO_PATH },
+})
+const ProviderMark = providerMark(TEST_LOGO)
 const ProviderButton = load('features/auth/components/ProviderButton.tsx', {
   ...ui, '../utils/providers': providers, './ProviderMark': ProviderMark,
 }).default
@@ -120,8 +125,8 @@ test('카카오와 Google의 문구는 규정과 같다', () => {
   assert.match(html(ProviderButton, { provider: 'google', label: '다른 문구', onClick() {} }), /다른 문구/)
 })
 
-test('로고는 저장소의 파일로 그리고 읽어 주지 않는다', () => {
-  for (const provider of ['naver', 'google', 'kakao']) {
+test('로고는 바깥 주소에서 불러오지 않고 읽어 주지 않는다', () => {
+  for (const provider of ['naver', 'google', 'apple', 'kakao']) {
     const mark = html(ProviderMark.default, { provider })
     assert.match(mark, /^<span[^>]*aria-hidden="true"/, provider)
     assert.doesNotMatch(mark, /https?:|<image/, provider)
@@ -130,8 +135,9 @@ test('로고는 저장소의 파일로 그리고 읽어 주지 않는다', () =>
     readFileSync(new URL('../src/features/auth/components/ProviderMark.css', import.meta.url), 'utf8'),
     /url\(['"]?(?:https?:)?\/\//,
   )
-  // 공식 파일이 저장소에 없다. 비슷하게 그린 것을 대신 넣지 않는다.
-  assert.equal(html(ProviderMark.default, { provider: 'apple' }), '')
+  assert.match(html(ProviderMark.default, { provider: 'apple' }), new RegExp(`<path d="${TEST_LOGO}" fill="currentColor"`))
+  // 로고를 받지 않은 빌드. 비슷하게 그린 것을 대신 넣지 않는다.
+  assert.equal(html(providerMark(null).default, { provider: 'apple' }), '')
 })
 
 test('이동 중에는 누른 버튼만 바쁨으로 표시한다', () => {
@@ -414,11 +420,10 @@ test('옛 응답이면 로그인 수단을 그리지 않고, 앱 안에서는 �
   assert.deepEqual(inApp.buttons(), [])
 })
 
-test('로고가 저장소에 없는 Apple은 연결할 수 없지만 연결돼 있으면 해제할 수 있다', () => {
-  assert.doesNotMatch(loginMethodsSection(local(), { enabled: 'apple' }).html(), /Apple/)
-  const page = loginMethodsSection(local(linkedTo('apple')), { enabled: 'apple' })
-  assert.deepEqual(page.buttons(), ['네이버 연결', 'Apple 연결 해제'])
-  assert.equal(page.html().match(/login-methods__tile/g).length >= 2, true, 'the empty mark keeps its place')
+test('Apple은 켜져 있으면 연결할 수 있고, 꺼져 있어도 연결돼 있으면 해제할 수 있다', () => {
+  assert.deepEqual(loginMethodsSection(local(), { enabled: 'apple' }).buttons(), ['네이버 연결', 'Apple 연결'])
+  assert.doesNotMatch(loginMethodsSection(local(), { enabled: '' }).html(), /Apple/)
+  assert.deepEqual(loginMethodsSection(local(linkedTo('apple')), { enabled: '' }).buttons(), ['네이버 연결', 'Apple 연결 해제'])
 })
 
 test('비밀번호가 있는 회원은 비밀번호를 입력해야 연결을 시작한다', async () => {

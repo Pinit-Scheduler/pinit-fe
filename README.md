@@ -8,7 +8,7 @@ npm run dev
 
 `.env` 파일에 `VITE_API_BASE_URL` 환경변수를 지정하면 로컬 프록시 없이 API 호출을 테스트할 수 있습니다.
 
-`VITE_SOCIAL_PROVIDERS`에는 네이버 말고 더 켤 소셜 로그인을 쉼표로 적습니다(예: `google,kakao`). 비어 있으면 네이버만 켜집니다. `apple`은 공식 로고를 저장소에 넣기 전까지 적어도 켜지지 않습니다(`src/features/auth/utils/providers.ts`). 빌드할 때 정해지므로 바꾸려면 다시 빌드합니다. 켜고 끄는 순서는 [소셜 로그인](docs/social-login.md#제공자-켜기)을 봅니다.
+`VITE_SOCIAL_PROVIDERS`에는 네이버 말고 더 켤 소셜 로그인을 쉼표로 적습니다(예: `google,kakao`). 비어 있으면 네이버만 켜집니다. `apple`은 공식 로고의 path를 `VITE_APPLE_LOGO_PATH`로 함께 주어야 켜집니다([Apple 로고](docs/social-login.md#apple-로고)). 빌드할 때 정해지므로 바꾸려면 다시 빌드합니다. 켜고 끄는 순서는 [소셜 로그인](docs/social-login.md#제공자-켜기)을 봅니다.
 
 ## 기능 변경 문서
 
@@ -17,7 +17,7 @@ npm run dev
 - [작업 쪼개기: 맡기기·잠긴 원본·보관함(A단계)](docs/task-split.md) — `/v2/task-splits…`, 동의·확인 창·접수, 보관함에서 취소·버리기. mock에서 확인했고 운영 배포 상태와 구분합니다.
 - [마인드맵: 페이지·홈 카드·저장과 충돌](docs/mind-map.md) — `/app/mind-map`, 계정당 한 장. mock에서 확인했고 운영 배포 상태와 구분합니다.
 - [하루 열기: 흐름·오늘 카드·완료 확인·다짐 회고](docs/day-opening.md) — `/app/day-opening`, 하루 한 번. mock과 로컬 BE fixture에서 확인했고 운영 배포 상태와 구분합니다.
-- [소셜 로그인과 로그인 수단: 켜기·콜백·연결·Apple 관문](docs/social-login.md) — `VITE_SOCIAL_PROVIDERS`, `/login/callback/{provider}`, 설정의 로그인 수단. mock에서 확인했고 실제 제공자 확인·운영 배포 상태와 구분합니다.
+- [소셜 로그인과 로그인 수단: 켜기·콜백·연결·Apple 로고](docs/social-login.md) — `VITE_SOCIAL_PROVIDERS`, `/login/callback/{provider}`, 설정의 로그인 수단. mock에서 확인했고 실제 제공자 확인·운영 배포 상태와 구분합니다.
 - [핀잇 앱(iOS·Android): 기본 화면은 네이티브, 깊은 화면은 웹뷰](docs/native-app.md) — 웹의 앱 내 동작(`src/shared/native/`). 앱 코드는 `pinit-ios`·`pinit-android` 저장소에 있습니다. 기기에서는 실행해 보지 않았고 스토어 배포도 없습니다.
 
 ## Mock API (OpenAPI 기반 요약)

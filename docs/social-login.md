@@ -1,4 +1,4 @@
-# 소셜 로그인과 로그인 수단: 켜기·콜백·연결·Apple 관문
+# 소셜 로그인과 로그인 수단: 켜기·콜백·연결·Apple 로고
 
 - 작성일: 2026-12-25. 기준 소스는 `e8189a7`(브랜치 `claude/social-login-web`)다.
 - 상태: **구현.** 모의 API와 Chromium에서만 확인했다. 실제 제공자로 확인하지 않았고 운영 배포를 뜻하지 않는다. 아래 [확인한 것과 확인하지 못한 것](#확인한-것과-확인하지-못한-것)을 구분해 읽는다.
@@ -10,7 +10,7 @@
 
 - 비어 있으면 네이버만 켜진다. 네이버는 적지 않아도 언제나 있다. 모르는 이름은 무시한다.
 - 순서는 적은 순서와 관계없이 네이버, Google, Apple, 카카오다.
-- `apple`은 적어도 켜지지 않는다. [Apple 관문](#apple-관문)을 본다.
+- `apple`은 `VITE_APPLE_LOGO_PATH`도 있어야 켜진다. [Apple 로고](#apple-로고)를 본다.
 - **빌드할 때 정해진다.** 배포한 곳의 환경 변수만 바꾸면 그대로이고, 다시 빌드해 배포해야 바뀐다. 값은 번들에 들어가므로 비밀 값을 적지 않는다.
 
 어떤 제공자가 켜졌는지 알려 주는 API가 없다. BE에서 꺼진 제공자의 버튼을 누르면 오류로 끝나므로 순서를 지킨다.
@@ -81,25 +81,16 @@ BE의 계정 응답에 `loginMethods`가 없으면(예전 서버) "로그인 수
 
 [핀잇 앱](native-app.md) 안에서는 로그인 수단 목록만 보이고 연결·해제 버튼은 없다. refresh token을 앱이 쥐고 있어 연결은 실패하고 해제는 앱의 세션을 끝낸다.
 
-## Apple 관문
+## Apple 로고
 
-`src/features/auth/utils/providers.ts`의 `PROVIDERS_WITHOUT_LOGO`에 `apple`이 있다. 공식 로고가 저장소에 없는 제공자는 `VITE_SOCIAL_PROVIDERS`에 적어도 로그인·연결·다시 로그인 버튼이 나오지 않는다. 이미 연결된 Apple은 로고 자리를 비운 채 목록에 보이고 해제할 수 있다. 콜백도 처리한다.
+Apple의 공식 로고는 **저장소에 넣지 않는다.** 사용권 계약(Apple Developer Artwork License Agreement)이 재배포를 막는데 이 저장소는 공개다. 로고를 직접 그리는 것도 [규정](https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple)이 금한다. 그래서 빌드 환경의 `VITE_APPLE_LOGO_PATH`로 받는다.
 
-로고가 없는 이유:
+- 값은 공식 파일 `Logo - SIWA - Logo-only - White.svg`에 있는 `<path>`의 `d`다. 검은 로고 파일의 `d`와 같다. 바꾸거나 줄이지 않는다.
+- 파일은 Apple Design Resources의 [`Logo-Sign-in-with-Apple.dmg`](https://devimages-cdn.apple.com/design/resources/download/Logo-Sign-in-with-Apple.dmg)에 있다. 프로젝트 소유자가 2026-12-25에 받았고, 계약에 동의했으며 같은 이름의 iOS 앱을 낼 계획이라고 확인했다.
+- 계약은 웹에서 쓰는 것을 Apple 기기에서 도는 같은 이름의 앱의 웹 버전으로 한정한다. iOS 앱을 내지 않기로 하면 Apple 버튼을 끈다.
+- 값이 없거나 path가 아니면 `VITE_SOCIAL_PROVIDERS`에 `apple`이 있어도 버튼이 나오지 않는다(`src/shared/api/socialProviders.ts`). 이미 연결된 Apple은 로고 없이 목록에 보이고 해제할 수 있다.
 
-- Apple은 로고를 직접 그리는 것을 금한다. 공식 파일만 쓸 수 있다([규정](https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple)).
-- 공식 파일은 Apple Design Resources의 [`Logo-Sign-in-with-Apple.dmg`](https://devimages-cdn.apple.com/design/resources/download/Logo-Sign-in-with-Apple.dmg)다. 사용권 계약(Developer Artwork License Agreement)이 붙어 있고, 쓰면 동의한 것이 된다. **Apple Developer Program 회원인 프로젝트 소유자가 직접 읽고 동의해야 한다.** 다른 사람이나 에이전트가 대신할 수 없다.
-
-동의한 뒤 할 일:
-
-1. 공식 파일을 `src/features/auth/assets/`에 넣는다. 밝은 화면의 검정 버튼에는 흰 로고, 어두운 화면의 흰 버튼에는 검정 로고를 쓴다.
-2. `ProviderMark`에서 `apple`이면 `null`을 주는 줄을 지우고 로고를 그린다. 자르거나 모양을 바꾸지 않는다. 버튼의 색은 `LoginPage.css`에 이미 있다. 설정 목록의 칸(`LoginMethodsSection.css`)에는 Apple 색이 없으므로 더한다.
-3. `PROVIDERS_WITHOUT_LOGO`에서 `apple`을 뺀다.
-4. 테스트를 고친다. `tests/social-login.test.mjs`의 "공식 로고가 저장소에 없는 Apple은 적어도 켜지지 않는다", `tests/social-login-screens.test.mjs`의 "로고는 저장소의 파일로 그리고 읽어 주지 않는다"와 "로고가 저장소에 없는 Apple은 연결할 수 없지만 연결돼 있으면 해제할 수 있다"다.
-5. README와 이 문서의 Apple 설명을 고친다.
-6. BE에서 Apple을 켠 다음 `VITE_SOCIAL_PROVIDERS`에 `apple`을 더해 배포한다.
-
-**1~5를 배포하기 전에는 BE에서 Apple을 켜지 않는다.** Apple만 연결한 비밀번호 없는 회원이 생기면, 다시 로그인할 버튼이 없어 웹에서 본인 확인을 할 수 없다. 탈퇴할 수 없고, 다른 수단을 연결하는 것도 최근 로그인을 요구해 막힌다.
+켜는 순서는 BE → `VITE_APPLE_LOGO_PATH`와 `VITE_SOCIAL_PROVIDERS`의 `apple` → 다시 빌드해 배포다. **BE만 켜 둔 채로 두지 않는다.** Apple만 연결한 비밀번호 없는 회원은 다시 로그인할 버튼이 없어 웹에서 본인 확인을 할 수 없다.
 
 ## 로고 출처
 
@@ -109,6 +100,7 @@ BE의 계정 응답에 `loginMethods`가 없으면(예전 서버) "로그인 수
 | --- | --- | --- |
 | Google | [`signin-assets.zip`](https://developers.google.com/static/identity/images/signin-assets.zip) (855,303바이트, sha256 `ba884069e12093b06bcfd776915081254a7c95094b80d50be2c5dc6bac1c1da1`) | Android + Web, PNG @4x, 글자 없는 사각 버튼. 이름만 바꿔 `src/features/auth/assets/google-{light,dark}-square@4x.png`로 두고 CSS로 가운데의 "G"만 보인다 |
 | 카카오 | [`login-simple-ko.svg`](https://developers.kakao.com/tool/images/resource/preview/login-simple-ko.svg) (1,239바이트) | 말풍선의 path를 `ProviderMark.tsx`에 옮겼다. 색은 [디자인 가이드](https://developers.kakao.com/docs/ko/kakaologin/design-guide)의 `#000000`이다 |
+| Apple | [위](#apple-로고)를 본다 | 없음. 빌드 환경에서 받는다 |
 | 네이버 | 없음 | 전부터 쓰던 글자 "N"이다 |
 
 Google의 SVG는 `foreignObject`로 색을 그려 브라우저마다 다르게 보일 수 있다고 보고 쓰지 않았다. 버튼 문구 "Google 계정으로 계속하기"와 "카카오 로그인"은 각 규정의 문구이므로 바꾸지 않는다([Google 규정](https://developers.google.com/identity/branding-guidelines)).
