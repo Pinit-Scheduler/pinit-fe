@@ -11,9 +11,10 @@ import {
   isWithdrawalConfirmed,
   validatePassword,
 } from '@features/auth/utils/accountRules'
-import { enabledProviders, GOOGLE_BLOCKED_MESSAGE, joinProviderNames } from '@features/auth/utils/providers'
+import { enabledProviders, joinProviderNames } from '@features/auth/utils/providers'
 import { changePassword, withdrawAccount, type AccountInfo } from '../api/account'
 import useAccount from '../hooks/useAccount'
+import useReauthentication from '../hooks/useReauthentication'
 import { hasPassword, loginNames, reauthProviders } from '../utils/loginMethods'
 import LoginMethodsSection from './LoginMethodsSection'
 import ReauthButtons from './ReauthButtons'
@@ -74,7 +75,8 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
   const [confirmation, setConfirmation] = useState('')
   const [withdrawalError, setWithdrawalError] = useState<string | null>(null)
   const [isWithdrawing, setIsWithdrawing] = useState(false)
-  const [isGoogleBlocked, setIsGoogleBlocked] = useState(false)
+  const [reauthError, setReauthError] = useState<string | null>(null)
+  const reauthentication = useReauthentication(setReauthError)
 
   useEffect(() => {
     // 뒤로 와서 브라우저가 떠날 때의 화면을 그대로 되살리면 입력한 비밀번호도 남아 있다.
@@ -134,7 +136,7 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
     setWithdrawalPassword('')
     setConfirmation('')
     setWithdrawalError(null)
-    setIsGoogleBlocked(false)
+    setReauthError(null)
   }
 
   const handleWithdraw = async (event: FormEvent) => {
@@ -293,10 +295,14 @@ const AccountSection = ({ onLogout, isLoggingOut }: AccountSectionProps) => {
         <p className="settings__description">
           본인 확인을 위해 {names}로 다시 로그인한 뒤 10분 안에 탈퇴할 수 있어요.
         </p>
-        <ReauthButtons account={member} onGoogleBlocked={() => setIsGoogleBlocked(true)} />
-        {isGoogleBlocked && (
+        <ReauthButtons
+          account={member}
+          busyProvider={reauthentication.busyProvider}
+          onStart={reauthentication.start}
+        />
+        {reauthError && (
           <p className="account__error" role="alert">
-            {GOOGLE_BLOCKED_MESSAGE}
+            {reauthError}
           </p>
         )}
       </div>

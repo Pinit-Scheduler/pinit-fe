@@ -5,8 +5,8 @@ import { makeToken, mockUsers } from './db'
 import { readMockRefreshCookie, readMockRefreshIssuedAt, setMockRefreshCookie, setMockRefreshIssuedAt } from './refreshCookie'
 
 /**
- * 소셜 로그인과 로그인 수단 연결·해제의 개발용 모크. 문구와 순서는 BE(`LoginMethodController`,
- * `OidcLoginController`, `NaverLinkService`)에서 옮겼다.
+ * 소셜 로그인, 로그인 수단 연결·해제, 본인 확인의 개발용 모크. 문구와 순서는 BE(`LoginMethodController`,
+ * `ReauthenticationController`, `OidcLoginController`, `NaverLinkService`)에서 옮겼다.
  *
  * 로그인과 연결은 화면 전체가 이동했다 돌아오므로 상태를 localStorage에 둔다. 비밀번호, code, state는
  * 저장하지도 기록하지도 않는다. 제공자의 인가 화면은 같은 앱의 `/__mock/authorize/{provider}`가 대신한다.
@@ -24,12 +24,17 @@ const RECENT_LOGIN_MINUTES = 10
 /** 소셜 로그인은 언제나 demo 회원으로 끝난다. */
 const DEMO_MEMBER_ID = 1
 
-/** 서버는 state로만 로그인과 연결을 구분한다. 모크는 state의 앞부분 `link-{시도 번호}-`로 알아본다. */
+/** 서버는 state로만 셋을 구분한다. 모크는 state의 앞부분 `link-{시도 번호}-`, `reauth-{시도 번호}-`로 알아본다. */
 const LINK_STATE = 'link-'
+const REAUTH_STATE = 'reauth-'
+const isErrandState = (state: string) => state.startsWith(LINK_STATE) || state.startsWith(REAUTH_STATE)
 const REFUSED_CODE = 'mock-refused-'
 
 const LOGIN_NOT_COMPLETED = '소셜 로그인을 마치지 못했어요. 로그인 화면에서 다시 시도해 주세요.'
 const LINK_NOT_COMPLETED = '계정을 연결하지 못했어요. 설정에서 다시 시도해 주세요.'
+const REAUTH_NOT_COMPLETED = '본인 확인을 마치지 못했어요. 설정에서 다시 시도해 주세요.'
+const DIFFERENT_NAVER_ACCOUNT = '핀잇에 연결된 계정이 아니에요. 원래 쓰던 네이버 계정으로 다시 로그인해 주세요.'
+const NOT_LINKED = '연결되지 않은 로그인 수단이에요.'
 const LOGIN_METHOD_ALREADY_LINKED = '이미 연결한 로그인 수단이에요.'
 
 type LinkedMethod = LoginMethod & { provider: AuthProvider }
@@ -41,18 +46,22 @@ type MockLoginMember = {
   attempts: number[]
 }
 
+type PendingErrand = { provider: AuthProvider; memberId: number; attempt: number }
+
 type MockSocialState = {
   members: Record<string, MockLoginMember>
   /** 시작했지만 돌아오지 않은 연결. 돌아오면 지워 같은 state를 두 번 쓰지 못하게 한다. */
-  pendingLink: { provider: AuthProvider; memberId: number; attempt: number } | null
-  /** 지금까지 시작한 연결의 수. 버려졌거나 끝난 연결의 state가 다음 연결을 끝내지 못하게 한다. */
+  pendingLink: PendingErrand | null
+  /** 시작했지만 돌아오지 않은 본인 확인. */
+  pendingReauth: PendingErrand | null
+  /** 지금까지 시작한 연결과 본인 확인의 수. 버려졌거나 끝난 일의 state가 다음 일을 끝내지 못하게 한다. */
   linkAttempts: number
   /** 다음에 돌아올 로그인·연결을 끝낼 오류 코드. */
   failure: string | null
 }
 
 const readState = (): MockSocialState => {
-  const empty: MockSocialState = { members: {}, pendingLink: null, linkAttempts: 0, failure: null }
+  const empty: MockSocialState = { members: {}, pendingLink: null, pendingReauth: null, linkAttempts: 0, failure: null }
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY)
     return stored ? { ...empty, ...(JSON.parse(stored) as Partial<MockSocialState>) } : empty
@@ -118,6 +127,13 @@ const takePendingLink = (provider: AuthProvider, state: string) => {
   return pendingLink
 }
 
+const takePendingReauth = (provider: AuthProvider, state: string) => {
+  const { pendingReauth } = readState()
+  if (pendingReauth?.provider !== provider || !state.startsWith(`${REAUTH_STATE}${pendingReauth.attempt}-`)) return null
+  updateState((state) => { state.pendingReauth = null })
+  return pendingReauth
+}
+
 const takeFailure = () => {
   const { failure } = readState()
   if (failure !== null) updateState((state) => { state.failure = null })
@@ -149,11 +165,20 @@ export const landMockAuthorization = (pathname: string, search: string): string 
   if (provider === 'naver') return landNaver(state)
 
   const callback = `/login/callback/${provider}`
-  if (!state.startsWith(LINK_STATE)) {
+  if (!isErrandState(state)) {
     const failure = takeFailure()
     if (failure !== null) return `${callback}?error=${encodeURIComponent(failure)}`
     setMockRefreshCookie(DEMO_MEMBER_ID)
     return callback
+  }
+
+  if (state.startsWith(REAUTH_STATE)) {
+    const reauth = takePendingReauth(provider, state)
+    if (!reauth) return `${callback}?error=login_not_completed`
+    const failure = takeFailure() ?? (readMockRefreshCookie() === reauth.memberId ? null : 'login_not_completed')
+    if (failure !== null) return `/app/settings?reauth_error=${encodeURIComponent(failure)}`
+    setMockRefreshCookie(reauth.memberId)
+    return `/app/settings?reauthenticated=${provider}`
   }
 
   const link = takePendingLink(provider, state)
@@ -170,7 +195,7 @@ export const landMockAuthorization = (pathname: string, search: string): string 
 /** 네이버 로그인의 code 교환(`GET /v0/login/oauth2/code/{provider}`). */
 export const exchangeMockSocialLogin = (searchParams: URLSearchParams) => {
   if (searchParams.has('error')) return new Response(null, { status: 400 })
-  if (searchParams.get('state')?.startsWith(LINK_STATE) || searchParams.get('code')?.startsWith(REFUSED_CODE))
+  if (isErrandState(searchParams.get('state') ?? '') || searchParams.get('code')?.startsWith(REFUSED_CODE))
     return refusal(LOGIN_NOT_COMPLETED)
   setMockRefreshCookie(DEMO_MEMBER_ID)
   return json({ token: makeToken(DEMO_MEMBER_ID), refreshToken: 'mock-refresh' })
@@ -186,6 +211,29 @@ const completeNaverLink = (memberId: number, body: { code?: unknown; state?: unk
   if (code.startsWith(REFUSED_CODE)) return refusal(LINK_NOT_COMPLETED)
   addMethod(memberId, 'naver')
   return new Response(null, { status: 204 })
+}
+
+const completeNaverReauthentication = (memberId: number, body: { code?: unknown; state?: unknown }) => {
+  const code = typeof body.code === 'string' ? body.code : ''
+  const reauth = typeof body.state === 'string' ? takePendingReauth('naver', body.state) : null
+  if (reauth?.memberId !== memberId || !code || readMockRefreshCookie() !== memberId) return refusal(REAUTH_NOT_COMPLETED)
+  if (code === `${REFUSED_CODE}different_account`) return refusal(DIFFERENT_NAVER_ACCOUNT)
+  if (code.startsWith(REFUSED_CODE)) return refusal(REAUTH_NOT_COMPLETED)
+  setMockRefreshCookie(memberId)
+  return new Response(null, { status: 204 })
+}
+
+/** 본인 확인을 시작한다. 연결 시작·해제와 달리 15분에 5번에 세지 않는다. */
+const startReauthentication = (memberId: number, name: string) => {
+  const provider = parseProvider(name)
+  if (!provider || !isLinked(memberId, provider)) return refusal(NOT_LINKED)
+  const attempt = readState().linkAttempts + 1
+  updateState((state) => {
+    state.linkAttempts = attempt
+    state.pendingReauth = { provider, memberId, attempt }
+  })
+  const state = newState(`${REAUTH_STATE}${attempt}-`)
+  return json({ authorizationUrl: `${window.location.origin}${AUTHORIZE_PATH}${provider}?state=${state}` })
 }
 
 /** 서버의 `MemberReauthentication`. 성공도 시도로 센다. 통과하면 null. */
@@ -235,7 +283,7 @@ const unlink = (memberId: number, name: string, password: unknown) => {
   const rejection = reauthenticate(memberId, password, '연결을 해제해')
   if (rejection) return rejection
   const { kind, methods } = readMockLoginMember(memberId)
-  if (!methods.some((method) => method.provider === name)) return refusal('연결되지 않은 로그인 수단이에요.')
+  if (!methods.some((method) => method.provider === name)) return refusal(NOT_LINKED)
   if (kind === 'social' && methods.length === 1)
     return refusal('마지막 로그인 수단은 연결을 해제할 수 없어요. 다른 로그인 수단을 먼저 연결해 주세요.')
   updateMember(memberId, (member) => {
@@ -246,7 +294,20 @@ const unlink = (memberId: number, name: string, password: unknown) => {
   return new Response(null, { status: 204 })
 }
 
+const handleReauthentication = async (name: string, isComplete: boolean, request: Request) => {
+  const memberId = mockCategoryOwnerId(request)
+  if (memberId === null) return refusal('로그인이 필요합니다.', 401)
+  if (!isComplete) return startReauthentication(memberId, name)
+  return completeNaverReauthentication(memberId, ((await request.json().catch(() => null)) ?? {}) as object)
+}
+
 export const handleLoginMethods = async (path: string, method: string, request: Request) => {
+  const reauth = path.match(/^\/v0\/me\/reauthentication\/([^/]+)(\/complete)?$/)
+  if (reauth) {
+    const [, name, complete] = reauth
+    if (method !== 'POST' || (complete && name !== 'naver')) return null
+    return handleReauthentication(name, Boolean(complete), request)
+  }
   const route = path.match(/^\/v0\/me\/login-methods\/([^/]+)(\/link(?:\/complete)?)?$/)
   if (!route) return null
   const [, provider, action] = route
@@ -277,7 +338,7 @@ export const mockSocialControls = {
     setMockRefreshIssuedAt(on ? Date.now() : 0)
     return on
   },
-  /** 다음에 제공자에서 돌아올 때 이 오류 코드로 끝낸다. 예: 'cancelled', 'account_exists'. null이면 지운다. */
+  /** 다음에 제공자에서 돌아올 때 이 오류 코드로 끝낸다. 예: 'cancelled', 'account_exists', 'different_account'. null이면 지운다. */
   failNext(code: string | null) {
     updateState((state) => { state.failure = code })
     return code

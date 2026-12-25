@@ -1,21 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { completeNaverLink } from '@features/settings/api/loginMethods'
+import { completeNaverLink, completeNaverReauthentication } from '@features/settings/api/loginMethods'
 import { refreshSession } from '@shared/api/authSession'
 import { getRequestFailureMessage } from '@shared/api/errorMessage'
 import { exchangeSocialLogin } from '../api/auth'
 import useNavigateAfterLogin from '../hooks/useNavigateAfterLogin'
-import { ACCOUNT_SWITCHED_PATH } from '../utils/authPaths'
-import { currentTokenSubject } from '../utils/currentTokenSubject'
-import { readEmailRequired } from '../utils/emailRequirement'
 import { forgetLoginTerms, readLoginTerms } from '../utils/loginTerms'
-import { finishNaverLink, forgetNaverLink, readNaverLinkState } from '../utils/naverLink'
-import { forgetReauth, readReauthSubject } from '../utils/reauth'
+import { finishNaverErrand, forgetNaverErrand, readNaverErrand } from '../utils/naverLink'
 import {
   callbackExit,
   finishRedirectLogin,
   isSignedIn,
   planCallback,
+  REAUTH_FAILED,
   SOCIAL_LINK_FAILED,
   SOCIAL_LOGIN_FAILED,
   type CallbackPlan,
@@ -34,7 +31,7 @@ const stopped = (message: string, canRetry = false): Progress => ({ kind: 'stopp
 /** 요청하기 전에 정해지는 상태. */
 const initialProgress = (plan: CallbackPlan): Progress => {
   if (plan.kind === 'unsupported') return stopped('지원하지 않는 소셜 로그인 경로예요.')
-  return plan.kind === 'failed' || plan.kind === 'link-failed' ? stopped(plan.message) : WORKING
+  return plan.kind === 'failed' || plan.kind === 'errand-failed' ? stopped(plan.message) : WORKING
 }
 
 const LOGIN_TITLES: Record<Progress['kind'], string> = {
@@ -47,21 +44,43 @@ const LINK_TITLES: Record<Progress['kind'], string> = {
   stopped: '연결하지 못했어요',
 }
 
-const LINK_PLANS: ReadonlyArray<CallbackPlan['kind']> = ['naver-link', 'to-settings', 'link-failed']
+const REAUTH_TITLES: Record<Progress['kind'], string> = {
+  working: '본인을 확인하고 있어요',
+  stopped: '본인을 확인하지 못했어요',
+}
+
+// 연결이었는지 본인 확인이었는지 모른다. 요청하지 않으므로 stopped만 보인다.
+const ERRAND_TITLES: Record<Progress['kind'], string> = {
+  working: '설정으로 돌아가고 있어요',
+  stopped: '끝까지 마치지 못했어요',
+}
+
+const titlesOf = (plan: CallbackPlan) => {
+  if (plan.kind === 'errand-failed') return ERRAND_TITLES
+  if (plan.kind !== 'naver-errand' && plan.kind !== 'to-settings') return LOGIN_TITLES
+  return plan.purpose === 'link' ? LINK_TITLES : REAUTH_TITLES
+}
+
+const ERRANDS = {
+  link: { complete: completeNaverLink, done: '/app/settings?linked=naver', failed: SOCIAL_LINK_FAILED },
+  reauth: {
+    complete: completeNaverReauthentication,
+    done: '/app/settings?reauthenticated=naver',
+    failed: REAUTH_FAILED,
+  },
+}
 
 const SocialCallbackPage = () => {
   const { provider } = useParams<{ provider?: string }>()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const navigateAfterLogin = useNavigateAfterLogin()
-  // 연결을 끝내러 가면서 저장한 state를 지우므로 할 일은 처음에 한 번만 정한다. 다시 정하면 연결이 로그인으로 바뀐다.
-  const [plan] = useState(() => planCallback(provider, searchParams.toString(), readNaverLinkState(), isSignedIn()))
+  // 완료 요청을 보내며 저장한 state를 지우므로 할 일은 처음에 한 번만 정한다. 다시 정하면 로그인으로 바뀐다.
+  const [plan] = useState(() => planCallback(provider, searchParams.toString(), readNaverErrand(), isSignedIn()))
   const [progress, setProgress] = useState(() => initialProgress(plan))
   const [attempt, setAttempt] = useState(0)
-  // 새 토큰을 받으면 누가 시작했는지 알 수 없으므로 처음에 한 번만 읽는다.
-  const [reauthSubject] = useState(() => readReauthSubject())
-  // 로그인 화면에서 시작한 로그인만 약관 버전을 보낸다. 다시 로그인이거나 어디서 왔는지 모르면 보내지 않는다.
-  const [termsVersion] = useState(() => (reauthSubject === null ? readLoginTerms() : null))
+  // 로그인 화면에서 시작한 로그인만 약관 버전을 보낸다. 어디서 왔는지 모르면 보내지 않는다.
+  const [termsVersion] = useState(() => readLoginTerms())
 
   const payload = useMemo(
     () => ({
@@ -76,21 +95,7 @@ const SocialCallbackPage = () => {
 
   useEffect(() => {
     let isCancelled = false
-    forgetReauth()
     forgetLoginTerms()
-
-    // 다른 계정으로 바뀐 것을 모르고 설정에서 탈퇴하지 않게, 설정으로 보내기 전에 알린다. 회원이 바뀌면 App이
-    // 화면을 모두 새로 만들어 여기의 상태는 사라진다. 그래서 다른 주소로 간다.
-    const enter = (response?: unknown) => {
-      if (reauthSubject !== null && currentTokenSubject() !== reauthSubject) {
-        navigate(ACCOUNT_SWITCHED_PATH, {
-          replace: true,
-          state: { accountSwitched: true, emailRequired: readEmailRequired(response) },
-        })
-        return
-      }
-      navigateAfterLogin(response)
-    }
 
     if (plan.kind === 'refresh') {
       finishRedirectLogin(refreshSession).then((outcome) => {
@@ -99,36 +104,37 @@ const SocialCallbackPage = () => {
           setProgress(stopped(outcome.message, outcome.kind === 'retry'))
           return
         }
-        enter()
+        navigateAfterLogin()
       })
     } else if (plan.kind === 'naver-login') {
       // code/state/access_token 등을 백엔드로 전달해 토큰 교환
       exchangeSocialLogin('naver', { ...payload, termsVersion: termsVersion ?? undefined })
         .then((response) => {
-          if (!isCancelled) enter(response)
+          if (!isCancelled) navigateAfterLogin(response)
         })
         .catch((err) => {
           if (isCancelled) return
           setProgress(stopped(getRequestFailureMessage(err, SOCIAL_LOGIN_FAILED)))
         })
-    } else if (plan.kind === 'naver-link') {
-      finishNaverLink({ code: plan.code, state: plan.state }, completeNaverLink)
+    } else if (plan.kind === 'naver-errand') {
+      const { complete, done, failed } = ERRANDS[plan.purpose]
+      finishNaverErrand({ code: plan.code, state: plan.state }, complete)
         .then(() => {
-          if (!isCancelled) navigate('/app/settings?linked=naver', { replace: true })
+          if (!isCancelled) navigate(done, { replace: true })
         })
         .catch((err) => {
           if (isCancelled) return
-          setProgress(stopped(getRequestFailureMessage(err, SOCIAL_LINK_FAILED)))
+          setProgress(stopped(getRequestFailureMessage(err, failed)))
         })
     } else if (plan.kind === 'to-settings') {
-      forgetNaverLink()
+      forgetNaverErrand()
       navigate(plan.path, { replace: true })
     }
 
     return () => {
       isCancelled = true
     }
-  }, [plan, payload, attempt, reauthSubject, termsVersion, navigate, navigateAfterLogin])
+  }, [plan, payload, attempt, termsVersion, navigate, navigateAfterLogin])
 
   const retry = () => {
     setProgress(WORKING)
@@ -136,7 +142,7 @@ const SocialCallbackPage = () => {
   }
 
   const exit = callbackExit(plan)
-  const titles = LINK_PLANS.includes(plan.kind) ? LINK_TITLES : LOGIN_TITLES
+  const titles = titlesOf(plan)
 
   return (
     <div className="workspace-theme login login--callback">

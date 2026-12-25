@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useToast } from '@contexts/ToastContext'
 import ProviderMark from '@features/auth/components/ProviderMark'
-import { rememberNaverLink } from '@features/auth/utils/naverLink'
+import { rememberNaverErrand } from '@features/auth/utils/naverLink'
 import {
   enabledProviders,
   GOOGLE_BLOCKED_MESSAGE,
@@ -17,6 +17,7 @@ import { isNativeShell } from '@shared/native/nativeShell'
 import { formatDateTimeWithZone } from '@shared/utils/datetime'
 import type { AccountInfo } from '../api/account'
 import { startLink, unlink } from '../api/loginMethods'
+import useReauthentication from '../hooks/useReauthentication'
 import { hasPassword, loginMethodRows, type LoginMethodRow } from '../utils/loginMethods'
 import ReauthButtons from './ReauthButtons'
 import './LoginMethodsSection.css'
@@ -71,6 +72,9 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
   const headingRef = useRef<HTMLHeadingElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
 
+  // 문구만 바꾼다. 다시 로그인하는 버튼은 남는다.
+  const reauthentication = useReauthentication((message) => setFailure((current) => current && { ...current, message }))
+
   const enabled = enabledProviders(SOCIAL_PROVIDERS)
   const rows = loginMethodRows(account, enabled, isNativeShell())
   const needsPassword = hasPassword(account)
@@ -120,7 +124,7 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
       // 기다리는 동안 다른 화면으로 갔으면 끌고 가지 않는다.
       if (!isMounted.current) return
       setPassword('')
-      if (provider === 'naver') rememberNaverLink(authorizationUrl)
+      if (provider === 'naver') rememberNaverErrand('link', authorizationUrl)
       window.location.assign(authorizationUrl)
       return
     }
@@ -303,8 +307,8 @@ const LoginMethodsSection = ({ account, onUnlinked, refetch }: LoginMethodsSecti
                   {failure.needsLogin && (
                     <ReauthButtons
                       account={account}
-                      // 문구만 바꾼다. 다른 제공자로 다시 로그인하는 버튼은 남는다.
-                      onGoogleBlocked={() => setFailure({ ...failure, message: GOOGLE_BLOCKED_MESSAGE })}
+                      busyProvider={reauthentication.busyProvider}
+                      onStart={reauthentication.start}
                     />
                   )}
                 </div>

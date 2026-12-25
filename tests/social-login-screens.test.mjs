@@ -238,7 +238,7 @@ test('로그인하거나 이동하는 동안에는 회원가입으로 가지 못
 const jargon = ['OP', 'token', '토큰', 'code', 'state', '백엔드', '세션', 'SSO']
 
 /** 콜백 화면. 저장소는 `token`뿐이고 서버의 답은 `answer`로 정한다. */
-const callbackPage = (address, { token = null, linkState = null, answer = () => deferred().promise } = {}) => {
+const callbackPage = (address, { token = null, errand = null, answer = () => deferred().promise } = {}) => {
   const { pathname, search } = new URL(address, 'http://localhost:5173')
   const runner = hookRunner()
   const social = load('features/auth/utils/socialCallback.ts', {
@@ -257,17 +257,13 @@ const callbackPage = (address, { token = null, linkState = null, answer = () => 
       useSearchParams: () => runner.react.useState(() => new URLSearchParams(search)),
       useNavigate: () => () => {},
     },
-    '@features/settings/api/loginMethods': {},
+    '@features/settings/api/loginMethods': { completeNaverLink: 1, completeNaverReauthentication: 1 },
     '@shared/api/authSession': { refreshSession: answer },
     '@shared/api/errorMessage': errorMessage,
     '../api/auth': { exchangeSocialLogin: answer },
-    '../utils/authPaths': load('features/auth/utils/authPaths.ts'),
-    '../utils/emailRequirement': {},
-    '../utils/currentTokenSubject': {},
     '../utils/loginTerms': { forgetLoginTerms() {}, readLoginTerms: () => null },
-    '../utils/reauth': { forgetReauth() {}, readReauthSubject: () => null },
     '../hooks/useNavigateAfterLogin': { default: () => () => {} },
-    '../utils/naverLink': { finishNaverLink: answer, forgetNaverLink() {}, readNaverLinkState: () => linkState },
+    '../utils/naverLink': { finishNaverErrand: answer, forgetNaverErrand() {}, readNaverErrand: () => errand },
     '../utils/socialCallback': social,
   }).default
   runner.render(() => Page())
@@ -279,15 +275,19 @@ const refuse = async () => { throw apiError('', 400) }
 
 test('콜백 화면에 개발자 말이 없다', async () => {
   const NAVER = '/login/callback/naver?code=c&state=s'
+  const link = { purpose: 'link', state: 's' }
+  const reauth = { purpose: 'reauth', state: 's' }
   const cases = [
     ['/login/callback/google', {}, '로그인하고 있어요', false],
     [NAVER, {}, '로그인하고 있어요', false],
-    [NAVER, { linkState: 's', token: 't' }, '계정을 연결하고 있어요', false],
+    [NAVER, { errand: link, token: 't' }, '계정을 연결하고 있어요', false],
     ['/login/callback/google?error=cancelled', {}, '로그인하지 못했어요', true],
     ['/login/callback/google', { answer: async () => ({ kind: 'transient', status: 0, data: null }) }, '로그인하지 못했어요', true],
     [NAVER, { answer: refuse }, '로그인하지 못했어요', true],
-    [NAVER, { linkState: 's', token: 't', answer: refuse }, '연결하지 못했어요', true],
-    ['/login/callback/google?error=login_not_completed', { token: 't' }, '연결하지 못했어요', true],
+    [NAVER, { errand: link, token: 't', answer: refuse }, '연결하지 못했어요', true],
+    [NAVER, { errand: reauth, token: 't' }, '본인을 확인하고 있어요', false],
+    [NAVER, { errand: reauth, token: 't', answer: refuse }, '본인을 확인하지 못했어요', true],
+    ['/login/callback/google?error=login_not_completed', { token: 't' }, '끝까지 마치지 못했어요', true],
     ['/login/callback/evil', {}, '로그인하지 못했어요', true],
   ]
   for (const [address, options, title, isStopped] of cases) {
@@ -338,25 +338,29 @@ const findIn = (node, match) => {
 const buttonNames = (shown) => [...shown.matchAll(/<button([^>]*)>(.*?)<\/button>/g)]
   .map(([, attributes, text]) => /aria-label="([^"]*)"/.exec(attributes)?.[1] ?? text)
 
-/** 두 영역이 함께 쓰는 다시 로그인 버튼. 기억한 주소와 이동은 `events`에 남는다. */
-const reauthButtons = (events, { window, enabled, userAgent }) => load('features/settings/components/ReauthButtons.tsx', {
+const reauthButtons = (enabled) => load('features/settings/components/ReauthButtons.tsx', {
   ...ui,
-  '@features/auth/api/auth': {
-    // 다시 로그인은 가입이 아니므로 약관 버전을 싣지 않는다.
-    buildAuthorizeUrl: (provider, ...rest) => { assert.equal(rest.length, 0); return `/authorize/${provider}` },
-  },
-  '@features/auth/utils/loginTerms': { forgetLoginTerms() {} },
   '@features/auth/utils/providers': providers,
-  '@features/auth/utils/reauth': { rememberReauth: () => events.push(['remember member']) },
-  '@features/auth/utils/returnTo': { rememberReturnTo: (path) => events.push(['return to', path]) },
   '@shared/api/config': { SOCIAL_PROVIDERS: enabled },
   '../utils/loginMethods': loginMethodRules,
+})
+
+/** 두 영역이 함께 쓰는 본인 확인. 보낸 요청과 이동은 `events`에 남는다. */
+const reauthentication = (react, events, { window, userAgent, startReauth }) => load('features/settings/hooks/useReauthentication.ts', {
+  react,
+  '@features/auth/utils/naverLink': { rememberNaverErrand: (...args) => events.push(['remember', ...args]) },
+  '@features/auth/utils/providers': providers,
+  '@shared/api/errorMessage': errorMessage,
+  '../api/loginMethods': {
+    startReauthentication: (provider) => { events.push(['reauth', provider]); return startReauth() },
+  },
 }, { window, navigator: { userAgent } })
+const startsReauth = async () => ({ authorizationUrl: AUTHORIZATION_URL })
 
 /** 로그인 수단 영역. 보낸 요청과 그 뒤에 한 일은 순서대로 `events`에 남는다. */
 const loginMethodsSection = (account, {
   enabled = 'google,kakao', userAgent = CHROME, nativeShell = false, confirm = true,
-  startLink = async () => ({ authorizationUrl: AUTHORIZATION_URL }), unlink = async () => {},
+  startLink = async () => ({ authorizationUrl: AUTHORIZATION_URL }), unlink = async () => {}, startReauth = startsReauth,
 } = {}) => {
   const events = []
   const asked = []
@@ -369,7 +373,7 @@ const loginMethodsSection = (account, {
     'react/jsx-runtime': jsxRuntime,
     '@contexts/ToastContext': { useToast: () => ({ addToast: (message, type) => events.push(['toast', message, type]) }) },
     '@features/auth/components/ProviderMark': ProviderMark,
-    '@features/auth/utils/naverLink': { rememberNaverLink: (address) => events.push(['remember', address]) },
+    '@features/auth/utils/naverLink': { rememberNaverErrand: (...args) => events.push(['remember', ...args]) },
     '@features/auth/utils/providers': providers,
     '@shared/api/config': { SOCIAL_PROVIDERS: enabled },
     '@shared/api/errorMessage': errorMessage,
@@ -381,7 +385,8 @@ const loginMethodsSection = (account, {
       unlink: (...args) => { events.push(['unlink', ...args]); return unlink(...args) },
     },
     '../utils/loginMethods': loginMethodRules,
-    './ReauthButtons': reauthButtons(events, { window, enabled, userAgent }),
+    '../hooks/useReauthentication': reauthentication(runner.react, events, { window, userAgent, startReauth }),
+    './ReauthButtons': reauthButtons(enabled),
   }, { window, navigator: { userAgent } }).default
   const props = {
     account,
@@ -470,7 +475,7 @@ test('비밀번호가 있는 회원은 비밀번호를 입력해야 연결을 �
   assert.deepEqual(page.events, [], 'an empty password never spends one of the five tries')
   await page.submit('pw')
   // 네이버는 떠나기 전에 state를 기억한다.
-  assert.deepEqual(page.events, [['link', 'naver', 'pw'], ['remember', AUTHORIZATION_URL], ['go', AUTHORIZATION_URL]])
+  assert.deepEqual(page.events, [['link', 'naver', 'pw'], ['remember', 'link', AUTHORIZATION_URL], ['go', AUTHORIZATION_URL]])
   assert.equal(page.password(), '')
 
   const google = loginMethodsSection(local())
@@ -507,7 +512,7 @@ test('비밀번호가 없는 회원은 바로 요청하고 403일 때만 다시 
     '네이버 연결 해제', 'Google 연결 해제', 'Apple 연결 해제', '카카오 연결', '네이버로 다시 로그인', 'Google로 다시 로그인',
   ], 'only the providers whose login is on')
   await stale.press('Google로 다시 로그인')
-  assert.deepEqual(stale.events.slice(1), [['return to', '/app/settings'], ['remember member'], ['go', '/authorize/google']])
+  assert.deepEqual(stale.events.slice(1), [['reauth', 'google'], ['go', AUTHORIZATION_URL]])
 
   const limited = '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.'
   for (const [error, shown] of [
@@ -534,7 +539,7 @@ test('앱 안 브라우저에서 Google로 다시 로그인할 수 없으면 다
   assert.deepEqual(page.buttons(), before)
   assert.deepEqual(page.events.slice(1), [], 'stays on the page')
   await page.press('네이버로 다시 로그인')
-  assert.deepEqual(page.events.slice(1), [['return to', '/app/settings'], ['remember member'], ['go', '/authorize/naver']])
+  assert.deepEqual(page.events.slice(1), [['reauth', 'naver'], ['remember', 'reauth', AUTHORIZATION_URL], ['go', AUTHORIZATION_URL]])
 })
 
 test('다시 로그인할 제공자가 모두 꺼져 있으면 로그인 수단도 안내를 보인다', async () => {
@@ -650,7 +655,7 @@ test('앱 안 브라우저의 Google 연결은 시작하지 않고 안내한다'
 
 /** 계정 영역. 탈퇴할 때 보낸 요청과 그 뒤에 한 일은 순서대로 `events`에 남는다. */
 const accountSection = (account, {
-  enabled = 'google,kakao', userAgent = CHROME, withdraw = async () => {},
+  enabled = 'google,kakao', userAgent = CHROME, withdraw = async () => {}, startReauth = startsReauth,
 } = {}) => {
   const events = []
   const window = Object.assign(new EventTarget(), {
@@ -677,7 +682,8 @@ const accountSection = (account, {
     '../hooks/useAccount': { default: () => ({ account, isLoading: false, error: null, refetch() {}, dropLoginMethod() {} }) },
     '../utils/loginMethods': loginMethodRules,
     './LoginMethodsSection': { default: () => null },
-    './ReauthButtons': reauthButtons(events, { window, enabled, userAgent }),
+    '../hooks/useReauthentication': reauthentication(runner.react, events, { window, userAgent, startReauth }),
+    './ReauthButtons': reauthButtons(enabled),
   }, { window, navigator, console: { warn() {} } }).default
   const render = () => runner.render(() => Section({ onLogout() {}, isLoggingOut: false }))
   const html = () => renderToStaticMarkup(render())
@@ -722,7 +728,7 @@ const accountSection = (account, {
   }
 }
 
-test('네이버만 연결한 회원의 안내는 네이버를 말한다', () => {
+test('네이버만 연결한 회원의 안내는 네이버를 말한다', async () => {
   // 로그인 수단을 모르는 예전 서버의 소셜 회원도 네이버로 가입했다.
   for (const account of [social(linkedTo('naver')), { ...social(), hasPassword: undefined, loginMethods: undefined }]) {
     const page = accountSection(account).openWithdrawal()
@@ -731,17 +737,60 @@ test('네이버만 연결한 회원의 안내는 네이버를 말한다', () => 
     assert.doesNotMatch(page.text(), /Google|Apple|카카오/)
     assert.ok(page.buttons().includes('네이버로 다시 로그인'))
     page.press('네이버로 다시 로그인')
-    assert.deepEqual(page.events, [['return to', '/app/settings'], ['remember member'], ['go', '/authorize/naver']])
+    await settle()
+    assert.deepEqual(page.events, [['reauth', 'naver'], ['remember', 'reauth', AUTHORIZATION_URL], ['go', AUTHORIZATION_URL]])
   }
 })
 
-test('여러 개면 하나를 골라 다시 로그인한다', () => {
+test('여러 개면 하나를 골라 다시 로그인한다', async () => {
   const page = accountSection(social(linkedTo('google'), linkedTo('apple'), linkedTo('kakao'))).openWithdrawal()
   assert.match(page.text(), /Google 또는 Apple 또는 카카오로 로그인하는 계정이라/)
   assert.match(page.text(), /Google 또는 카카오로 다시 로그인한 뒤/, 'only the ones there is a button for')
   assert.deepEqual(page.buttons().filter((name) => name.includes('다시 로그인')), ['Google로 다시 로그인', '카카오로 다시 로그인'])
   page.press('카카오로 다시 로그인')
-  assert.deepEqual(page.events, [['return to', '/app/settings'], ['remember member'], ['go', '/authorize/kakao']])
+  await settle()
+  assert.deepEqual(page.events, [['reauth', 'kakao'], ['go', AUTHORIZATION_URL]])
+})
+
+test('본인 확인을 시작하는 동안에는 다시 눌러도 한 번만 보낸다', async () => {
+  const answered = deferred()
+  const page = accountSection(social(linkedTo('google'), linkedTo('kakao')), { startReauth: () => answered.promise }).openWithdrawal()
+  page.press('Google로 다시 로그인')
+  assert.ok(page.buttons().includes('Google로 이동 중...'))
+  page.press('Google로 이동 중...')
+  page.press('카카오로 다시 로그인')
+  assert.deepEqual(page.events, [['reauth', 'google']])
+  answered.resolve({ authorizationUrl: AUTHORIZATION_URL })
+  await settle()
+  assert.deepEqual(page.events.at(-1), ['go', AUTHORIZATION_URL])
+  // 제공자 화면에서 뒤로 와 되살아난 화면에서는 다시 누를 수 있다.
+  page.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  assert.ok(page.buttons().includes('Google로 다시 로그인'))
+})
+
+test('본인 확인을 시작하지 못하면 이동하지 않고 알린다', async () => {
+  const refused = '연결되지 않은 로그인 수단이에요.'
+  for (const [error, message] of [
+    [apiError(refused, 400), refused],
+    [new TypeError('Failed to fetch'), '본인 확인을 시작하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.'],
+  ]) {
+    const page = accountSection(social(linkedTo('google')), { startReauth: async () => { throw error } }).openWithdrawal()
+    page.press('Google로 다시 로그인')
+    await settle()
+    assert.equal(page.alert(), message)
+    assert.deepEqual(page.events, [['reauth', 'google']])
+    assert.ok(page.buttons().includes('Google로 다시 로그인'), 'can be tried again')
+  }
+})
+
+test('기다리는 동안 설정을 떠나면 제공자로 보내지 않는다', async () => {
+  const answered = deferred()
+  const page = accountSection(social(linkedTo('google')), { startReauth: () => answered.promise }).openWithdrawal()
+  page.press('Google로 다시 로그인')
+  page.unmount()
+  answered.resolve({ authorizationUrl: AUTHORIZATION_URL })
+  await settle()
+  assert.deepEqual(page.events, [['reauth', 'google']])
 })
 
 test('로컬 회원은 소셜을 연결해도 비밀번호로 탈퇴한다', async () => {
@@ -885,6 +934,15 @@ test('돌아온 결과는 한 번 알리고 주소에서 지운다', () => {
   const failed = settingsResult('/app/settings?error=%3Cb%3E&linked=google')
   assert.deepEqual(failed.toasts, [['계정을 연결하지 못했어요. 설정에서 다시 시도해 주세요.', 'error']])
   assert.equal(failed.address, '/app/settings')
+
+  const reauthenticated = settingsResult('/app/settings?reauthenticated=google')
+  assert.deepEqual(reauthenticated.toasts, [['본인을 확인했어요. 하려던 일을 10분 안에 마쳐 주세요.', 'success']])
+  assert.equal(reauthenticated.address, '/app/settings')
+
+  const different = settingsResult('/app/settings?reauth_error=different_account')
+  assert.deepEqual(different.toasts, [['핀잇에 연결된 계정이 아니에요. 원래 쓰던 계정으로 다시 로그인해 주세요.', 'error']])
+  assert.equal(different.address, '/app/settings')
+  assert.deepEqual(settingsResult('/app/settings?reauth_error=cancelled').toasts, [['본인 확인을 취소했어요.', 'info']])
 
   const unknown = settingsResult('/app/settings?linked=evil')
   assert.deepEqual(unknown.toasts, [])
