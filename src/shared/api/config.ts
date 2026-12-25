@@ -1,3 +1,5 @@
+import { providersWithLogo, readAppleLogoPath } from './socialProviders'
+
 const DEFAULT_VERSION = 'v0'
 
 const SERVICE_VERSIONS = {
@@ -10,8 +12,11 @@ const SERVICE_VERSIONS = {
 export const USES_MOCK_API =
   import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API === 'true'
 
+/** Apple 공식 로고의 path. 사용권 계약이 재배포를 막아 저장소에 두지 않고 빌드 환경에서 받는다(docs/social-login.md). */
+export const APPLE_LOGO_PATH = readAppleLogoPath(import.meta.env.VITE_APPLE_LOGO_PATH)
+
 /** 네이버 말고 더 켤 소셜 로그인(README). `enabledProviders`로 읽는다. */
-export const SOCIAL_PROVIDERS: string | undefined = import.meta.env.VITE_SOCIAL_PROVIDERS
+export const SOCIAL_PROVIDERS = providersWithLogo(import.meta.env.VITE_SOCIAL_PROVIDERS, APPLE_LOGO_PATH)
 
 const normalizeVersion = (version?: string) =>
   (version ?? '').replace(/^\/+|\/+$/g, '')
