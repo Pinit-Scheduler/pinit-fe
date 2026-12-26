@@ -9,6 +9,7 @@ import { OnboardingTourProvider } from '@features/onboarding'
 import { ConfirmHost } from '@shared/components/common'
 import SplitStartHost from '@features/task-split/components/SplitStartHost'
 import CompletionCheckHost from '@features/day-opening/components/CompletionCheckHost'
+import PrivacyChangeHost from '@features/legal/components/PrivacyChangeHost'
 import TermsAgreementHost from '@features/legal/components/TermsAgreementHost'
 import NoticeButton from '@features/notices/components/NoticeButton'
 import { refreshSession } from '@shared/api/authSession'
@@ -215,6 +216,7 @@ const AppShell = () => {
         <SplitStartHost />
         <CompletionCheckHost />
         <TermsAgreementHost pathname={pathname} />
+        <PrivacyChangeHost pathname={pathname} />
         {!isFocusPage && <WorkspaceSidebar />}
         {!isFocusPage && (
           <TopBar

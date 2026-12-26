@@ -204,6 +204,8 @@ const AppRoutes = () => (
       <Route path="/login/callback/:provider" element={<SocialCallbackPage />} />
       <Route path="/terms" element={<LegalPage path="/terms" />} />
       <Route path="/privacy" element={<LegalPage path="/privacy" />} />
+      <Route path="/privacy/2026-12-25" element={<LegalPage path="/privacy/2026-12-25" />} />
+      <Route path="/privacy/2027-01-02" element={<LegalPage path="/privacy/2027-01-02" />} />
       <Route element={<AuthGuard />}>
         <Route path="/spaces/join/:token" element={<InvitationPage />} />
         <Route path="/oauth/consent" element={<OAuthConsentPage />} />

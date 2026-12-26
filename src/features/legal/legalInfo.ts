@@ -14,7 +14,6 @@ const LEGAL_INFO = {
   contactEmail: { draft: '문의용 이메일', value: 'pinit@go-gradually.me' },
   /** 예: '2027년 1월 4일' */
   termsEffectiveDate: { draft: '시행일', value: '2026년 12월 25일' },
-  privacyEffectiveDate: { draft: '시행일', value: '2026년 12월 25일' },
 } satisfies Record<string, LegalItem>
 
 /**

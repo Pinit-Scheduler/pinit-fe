@@ -2,7 +2,7 @@ import { useId } from 'react'
 import { createPortal } from 'react-dom'
 import Modal from '@shared/components/common/Modal'
 import WorkspaceIcon from '@shared/components/common/WorkspaceIcon'
-import { LEGAL_DOCUMENTS, type LegalPath } from '../documents'
+import { legalDocument, type LegalPath } from '../documents'
 import LegalDocument from './LegalDocument'
 import '@shared/routing/RouteSurface.css'
 
@@ -15,7 +15,7 @@ type LegalSheetProps = {
 /** 핀잇 앱 안에서 지금 화면을 떠나지 않고 문서를 읽는 창. */
 const LegalSheet = ({ path, closing, onClose }: LegalSheetProps) => {
   const titleId = useId()
-  const text = LEGAL_DOCUMENTS[path]
+  const text = legalDocument(path)
   return createPortal(
     <Modal
       sheet
