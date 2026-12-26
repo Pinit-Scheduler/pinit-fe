@@ -38,8 +38,10 @@ const documents = load('features/legal/documents/index.ts', {
   './terms': load('features/legal/documents/terms.ts'),
   './privacy': load('features/legal/documents/privacy.ts'),
 })
-const TERMS = documents.LEGAL_DOCUMENTS['/terms']
-const PRIVACY = documents.LEGAL_DOCUMENTS['/privacy']
+const BEFORE = Date.parse('2027-01-01T23:59:59+09:00')
+const AFTER = Date.parse('2027-01-02T00:00:00+09:00')
+const TERMS = documents.legalDocument('/terms', AFTER)
+const PRIVACY = documents.legalDocument('/privacy', AFTER)
 
 const sources = (document) => document.sections.flatMap(({ title, blocks }) => [
   title,
@@ -110,6 +112,42 @@ test('약관은 처리방침으로 이어지고 초안의 흔적은 남지 않�
   assert.doesNotMatch(text, /개인정보처리방침/, 'the documents spell it with a space, the screens without')
   assert.doesNotMatch(text, /초안|공개 전에|claude\.ai\/(?:artifact|public)|전화번호/)
   for (const [, href] of text.matchAll(/\]\(([^)]+)\)/g)) assert.match(href, /^(?:\/privacy|https:\/\/)/)
+})
+
+test('처리방침은 시행일 0시에 저절로 바뀌고, 두 판을 언제든 볼 수 있다', () => {
+  const text = (path, now) => sources(documents.legalDocument(path, now)).join('\n')
+  const oldItems = /\n작업과 일정의 내용, 이전 답변, 공간의 목적\n/
+  const newItems = /\n작업과 일정의 내용, 이전 답변, 프로젝트의 이름·성과·계획, 공간의 목적\n/
+  const shared = /다만 함께 쓰는 공간의 목적과 프로젝트에 쓴 글은 다른 회원이 이 기능을 쓸 때 이전될 수 있습니다\./
+
+  const before = text('/privacy', BEFORE)
+  assert.match(before, oldItems)
+  assert.doesNotMatch(before, shared)
+  assert.match(before, /이 방침은 2026년 12월 25일부터 시행합니다/)
+  assert.match(before, /2027년 1월 2일부터 제7조가 바뀝니다\. \[바뀌는 방침 보기\]\(\/privacy\/2027-01-02\)/)
+
+  const after = text('/privacy', AFTER)
+  assert.match(after, newItems)
+  assert.match(after, shared)
+  assert.match(after, /이 방침은 2027년 1월 2일부터 시행합니다/)
+  assert.match(after, /\[이전 방침 보기\]\(\/privacy\/2026-12-25\)/)
+  assert.doesNotMatch(after, /바뀌는 방침 보기/)
+  assert.match(text('/privacy/2027-01-02', BEFORE), /2027년 1월 2일부터 시행할 방침입니다\. \[지금 방침 보기\]\(\/privacy\)/)
+  assert.match(text('/privacy/2026-12-25', AFTER), /2027년 1월 1일까지 시행한 이전 방침입니다\. \[지금 방침 보기\]\(\/privacy\)/)
+
+  for (const now of [BEFORE, AFTER]) {
+    assert.match(text('/privacy/2026-12-25', now), oldItems)
+    assert.match(text('/privacy/2027-01-02', now), newItems)
+  }
+  for (const path of ['/terms', '/privacy', '/privacy/2026-12-25', '/privacy/2027-01-02']) assert.equal(documents.isLegalPath(path), true)
+  assert.equal(documents.isLegalPath('/privacy/2020-01-01'), false)
+})
+
+test('두 판은 제7조와 시행일, 서로를 가리키는 링크만 다르다', () => {
+  const lines = (path) => sources(documents.legalDocument(path, AFTER))
+  const [old, next] = [lines('/privacy/2026-12-25'), lines('/privacy/2027-01-02')]
+  assert.equal(old.filter((line) => !next.includes(line)).length, 4)
+  assert.equal(next.filter((line) => !old.includes(line)).length, 4)
 })
 
 // ---------------------------------------------------------------------------
@@ -184,19 +222,21 @@ const host = ({ account = member(), put = async () => {}, tab = new Map(), subje
     'react/jsx-runtime': jsxRuntime,
     'react-dom': { createPortal: (node) => node },
     '@features/auth/utils/currentTokenSubject': { currentTokenSubject: () => subject },
-    '@features/day-opening/autoOpen': { willAutoOpen: () => state.autoOpens },
-    '@features/day-opening/hooks/useDayOpeningToday': { useDayOpeningToday: (enabled) => (enabled ? state.today : { data: null, error: null }) },
-    '@features/day-opening/paths': { DAY_OPENING_PATH: '/app/day-opening' },
-    '@features/onboarding': {
-      useOnboarding: () => ({
-        isLoading: state.isLoading, tourAvailable: true, response: { pendingTour: state.touring ? ['a'] : [] },
-      }),
-    },
+    '../hooks/useStartupSettled': load('features/legal/hooks/useStartupSettled.ts', {
+      '@features/day-opening/autoOpen': { willAutoOpen: () => state.autoOpens },
+      '@features/day-opening/hooks/useDayOpeningToday': { useDayOpeningToday: (enabled) => (enabled ? state.today : { data: null, error: null }) },
+      '@features/day-opening/paths': { DAY_OPENING_PATH: '/app/day-opening' },
+      '@features/onboarding': {
+        useOnboarding: () => ({
+          isLoading: state.isLoading, tourAvailable: true, response: { pendingTour: state.touring ? ['a'] : [] },
+        }),
+      },
+      '@shared/native/nativeShell': { isNativeShell: () => state.native },
+    }),
     '@features/settings/hooks/useAccount': { default: () => ({ account: state.account, refetch: () => { refetches += 1 } }) },
     '@shared/api/errorMessage': errorMessage,
     '@shared/components/common/Modal': { default: Modal },
     '@shared/motion/usePresence': { usePresence: (open) => ({ mounted: open, closing: false }) },
-    '@shared/native/nativeShell': { isNativeShell: () => state.native },
     '../api/termsAgreement': { agreeToTerms: (version) => { puts.push(version); return put() } },
     '../termsPrompt': load('features/legal/termsPrompt.ts', { './termsVersion': { TERMS_VERSION } }, { window }),
     '../termsVersion': { TERMS_VERSION },
@@ -288,6 +328,70 @@ test('동의를 저장하지 못하면 서버 문구를 보여 주고 다시 누
   page.click('동의하기')
   await settle()
   assert.equal(page.isOpen(), false)
+})
+
+// ---------------------------------------------------------------------------
+// 처리방침이 바뀌는 것을 알리는 창
+// ---------------------------------------------------------------------------
+
+const agreed = () => member({ agreedTermsVersion: TERMS_VERSION })
+
+const changeHost = ({ account = agreed(), now = BEFORE, seen = new Map(), subject = '7', settled = true, termsClosed = false } = {}) => {
+  const runner = hookRunner()
+  const window = {
+    localStorage: { getItem: (key) => seen.get(key) ?? null, setItem: (key, value) => seen.set(key, value) },
+    sessionStorage: { getItem: () => (termsClosed ? `${subject}|${TERMS_VERSION}` : null), setItem: () => {} },
+  }
+  const Modal = 'x-modal'
+  const Host = load('features/legal/components/PrivacyChangeHost.tsx', {
+    react: { ...runner.react, useId: () => 'id' },
+    'react/jsx-runtime': jsxRuntime,
+    'react-dom': { createPortal: (node) => node },
+    '@features/auth/utils/currentTokenSubject': { currentTokenSubject: () => subject },
+    '@features/settings/hooks/useAccount': { default: () => ({ account, refetch: () => {} }) },
+    '@shared/components/common/Modal': { default: Modal },
+    '@shared/motion/usePresence': { usePresence: (open) => ({ mounted: open, closing: false }) },
+    '../documents': documents,
+    '../hooks/useStartupSettled': { useStartupSettled: () => settled },
+    '../privacyChange': load('features/legal/privacyChange.ts', { './documents': documents }, { window }),
+    '../termsPrompt': load('features/legal/termsPrompt.ts', { './termsVersion': { TERMS_VERSION } }, { window }),
+    './LegalLink': { default: ({ to, children }) => React.createElement('a', { href: to }, children) },
+  }, { document: { querySelector: () => null, body: null }, Date: { now: () => now } }).default
+  const render = () => runner.render(() => Host({ pathname: '/app/tasks' }))
+  return {
+    seen, render,
+    isOpen: () => render() !== null,
+    html: () => renderToStaticMarkup(render()),
+    confirm: () => findIn(render(), (node) => node.type === 'button')[0].props.onClick(),
+  }
+}
+
+test('처리방침이 바뀌기 전에 회원마다 한 번 알린다', () => {
+  const page = changeHost()
+  const shown = page.html()
+  assert.match(shown, /개인정보처리방침이 바뀌어요/)
+  assert.match(shown, /2027년 1월 2일부터/)
+  assert.match(shown, /프로젝트의 이름·성과·계획/)
+  assert.match(shown, /href="\/privacy\/2027-01-02"/)
+  page.confirm()
+  assert.equal(page.isOpen(), false)
+  assert.equal(changeHost({ seen: page.seen }).isOpen(), false, 'the next time the app opens')
+  assert.equal(changeHost({ seen: page.seen, subject: '8' }).isOpen(), true, 'another member')
+})
+
+test('시행한 뒤에도 30일 동안은 못 본 회원에게 알린다', () => {
+  const day = 24 * 60 * 60 * 1000
+  assert.match(changeHost({ now: AFTER }).html(), /개인정보처리방침이 바뀌었어요/)
+  assert.equal(changeHost({ now: AFTER + 30 * day - 1 }).isOpen(), true)
+  assert.equal(changeHost({ now: AFTER + 30 * day }).isOpen(), false)
+})
+
+test('약관 동의와 앞선 창이 끝난 뒤에 알린다', () => {
+  assert.equal(changeHost({ account: null }).isOpen(), false)
+  assert.equal(changeHost({ settled: false }).isOpen(), false)
+  assert.equal(changeHost({ account: member() }).isOpen(), false, 'the terms dialog is open')
+  assert.equal(changeHost({ account: member(), termsClosed: true }).isOpen(), true, 'the member put the terms off')
+  assert.equal(changeHost({ account: member({ emailRequired: true }) }).isOpen(), false)
 })
 
 // ---------------------------------------------------------------------------

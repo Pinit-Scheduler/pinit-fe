@@ -9,7 +9,7 @@
 이용약관과 개인정보 처리방침의 빈칸은 모두 `src/features/legal/legalInfo.ts`에 있다. `null`이면 화면에 〔 〕로 보인다.
 
 - **운영자 이름**은 저장소가 공개라 적지 않고 빌드 환경의 `VITE_LEGAL_OPERATOR_NAME`에서 받는다. 보호책임자의 성명도 이 값이다. 앞뒤 공백은 지우고, 비어 있으면 빈칸이다. 빌드할 때 정해지므로 바꾸려면 다시 빌드한다.
-- `LEGAL_INFO`: 문의용 이메일과 두 문서의 시행일. 모두 채워야 한다.
+- `LEGAL_INFO`: 문의용 이메일과 이용약관의 시행일. 모두 채워야 한다. 처리방침의 시행일은 판마다 다르므로 `documents/privacy.ts`에 있다.
 - `LEGAL_REVIEW_ITEMS`: 처리방침에서 확인할 것. 확인을 마쳤고 문장에 더할 말이 없으면 `''`로 둔다. 확인한 내용이 문장과 다르면 `documents/privacy.ts`의 문장도 고친다.
 
 빈칸이 남아 있으면 **Vercel의 운영 빌드가 실패한다**(`VERCEL_ENV=production`일 때만, `vite.config.ts`). 로컬, 미리보기, GitHub 검사는 막지 않는다. Vercel 프로젝트의 "Enable access to System Environment Variables"가 꺼져 있으면 `VERCEL_ENV`가 없어 [막지 못한다](https://vercel.com/docs/environment-variables/system-environment-variables). 이 변경을 병합하면 빈칸을 다 채울 때까지 다른 변경의 운영 배포도 막힌다.
@@ -25,6 +25,15 @@ PINIT_REQUIRE_LEGAL_TEXT=1 VITE_LEGAL_OPERATOR_NAME='…' node --test tests/term
 ## 문서
 
 `/terms`와 `/privacy`는 로그인과 관계없이 열린다. 글은 `src/features/legal/documents/`에 있고 `{{키}}`가 빈칸, `[글자](주소)`가 링크다. 서비스 워커(`v54`)와 `vercel.json`은 두 주소를 다른 화면과 같은 방식으로 처리하므로 고치지 않았다.
+
+### 처리방침을 바꿀 때
+
+처리방침 제13조는 시행 전에 핀잇에서 알리고 이전 방침도 볼 수 있게 한다고 약속한다. 그래서 이미 시행한 판은 고치지 않는다.
+
+- 판마다 다른 문장은 `documents/privacy.ts`의 `EDITIONS`에 있다. 새 판을 더하고 주소(`/privacy/<시행일>`)를 `documents/index.ts`와 `App.tsx`에 더한다.
+- `/privacy`는 지금 시행하는 판이다. `PRIVACY_CHANGES_AT`(한국 시각 0시)이 지나면 다시 배포하지 않아도 새 판으로 바뀐다.
+- `PrivacyChangeHost`가 로그인한 회원에게 브라우저마다 한 번 알린다. 시행 전부터 시행 뒤 30일까지이고, 둘러보기, 하루 열기, 약관 동의 창이 끝난 뒤에 뜬다. 문구에는 바뀌는 내용이 적혀 있으므로 판을 더할 때 함께 고친다.
+- 2027-01-02 판: Anthropic으로 이전하는 항목에 프로젝트의 이름·성과·계획을 더하고, 함께 쓰는 공간에 쓴 글이 다른 회원의 사용으로 이전될 수 있음을 적었다. 쪼개기 보고서(`PINIT_TASK_SPLIT_REPORT_ENABLED`)는 이 판을 시행하기 전에 켜지 않는다.
 
 두 문서에는 기능 이름을 하나씩 늘어놓지 않는다. 처리 항목, 보유 기간, 위탁과 국외 이전처럼 법이 적으라고 한 것만 적고, 이용 안내나 이유 설명은 넣지 않는다. 인공지능에 보내는 정보의 자세한 범위는 앱의 동의 안내가 보여 준다.
 

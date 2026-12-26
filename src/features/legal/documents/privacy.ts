@@ -1,11 +1,62 @@
-import type { LegalDocumentText } from '../legalText'
+import type { LegalBlock, LegalDocumentText } from '../legalText'
 
-export const PRIVACY: LegalDocumentText = {
+/** 판마다 다른 곳. 나머지 문장은 모든 판이 같다. 문장을 바꾸려면 새 판을 더하고 여기로 뺀다. */
+type PrivacyEdition = {
+  effectiveDate: string
+  /** 제7조: Anthropic으로 이전하는 항목 */
+  aiItems: string
+  /** 제7조: 인공지능 기능의 이전을 거부하는 방법 */
+  aiRefusal: string
+}
+
+const AI_REFUSAL =
+  '인공지능 기능: 기능을 쓰지 않거나 동의하지 않으면 이전되지 않습니다. 다른 기능은 그대로 쓸 수 있습니다.'
+
+const EDITIONS = {
+  '2026-12-25': {
+    effectiveDate: '2026년 12월 25일',
+    aiItems: '작업과 일정의 내용, 이전 답변, 공간의 목적',
+    aiRefusal: AI_REFUSAL,
+  },
+  '2027-01-02': {
+    effectiveDate: '2027년 1월 2일',
+    aiItems: '작업과 일정의 내용, 이전 답변, 프로젝트의 이름·성과·계획, 공간의 목적',
+    aiRefusal: `${AI_REFUSAL} 다만 함께 쓰는 공간의 목적과 프로젝트에 쓴 글은 다른 회원이 이 기능을 쓸 때 이전될 수 있습니다.`,
+  },
+} satisfies Record<string, PrivacyEdition>
+
+export type PrivacyEditionId = keyof typeof EDITIONS
+
+/** 새 판을 시행하는 순간. 회원의 기기 시간대와 관계없이 한국 시각 0시다. */
+export const PRIVACY_CHANGES_AT = Date.parse('2027-01-02T00:00:00+09:00')
+
+export const currentPrivacyEdition = (now: number): PrivacyEditionId =>
+  now < PRIVACY_CHANGES_AT ? '2026-12-25' : '2027-01-02'
+
+/** 이 판이 지금 방침이 아니거나 곧 바뀐다는 안내. 머리말 맨 앞에 둔다. */
+const editionNote = (id: PrivacyEditionId, now: number): LegalBlock[] => {
+  const isCurrent = id === currentPrivacyEdition(now)
+  if (id === '2026-12-25')
+    return [
+      {
+        kind: 'text',
+        text: isCurrent
+          ? '2027년 1월 2일부터 제7조가 바뀝니다. [바뀌는 방침 보기](/privacy/2027-01-02)'
+          : '2027년 1월 1일까지 시행한 이전 방침입니다. [지금 방침 보기](/privacy)',
+      },
+    ]
+  return isCurrent
+    ? []
+    : [{ kind: 'text', text: '2027년 1월 2일부터 시행할 방침입니다. [지금 방침 보기](/privacy)' }]
+}
+
+export const privacyDocument = (id: PrivacyEditionId, now: number): LegalDocumentText => ({
   title: '핀잇 개인정보 처리방침',
   sections: [
     {
       title: '머리말',
       blocks: [
+        ...editionNote(id, now),
         {
           kind: 'text',
           text: "{{operatorName}}(이하 '운영자')는 「개인정보 보호법」에 따라 핀잇 이용자의 개인정보를 보호하고, 관련한 고충을 빠르게 처리하기 위해 이 개인정보 처리방침을 정하여 공개합니다.",
@@ -206,7 +257,7 @@ export const PRIVACY: LegalDocumentText = {
             [
               'Anthropic, PBC (privacy@anthropic.com)',
               '미국 등',
-              '작업과 일정의 내용, 이전 답변, 공간의 목적',
+              EDITIONS[id].aiItems,
               '인공지능 제안 생성',
               '원칙적으로 30일 이내 삭제, 이용 정책 위반으로 분류되면 최대 2년',
             ],
@@ -219,7 +270,7 @@ export const PRIVACY: LegalDocumentText = {
           ordered: false,
           items: [
             '푸시 알림: 알림을 끄면 이전되지 않습니다. 이때 알림을 받을 수 없습니다.',
-            '인공지능 기능: 기능을 쓰지 않거나 동의하지 않으면 이전되지 않습니다. 다른 기능은 그대로 쓸 수 있습니다.',
+            EDITIONS[id].aiRefusal,
             '웹 화면과 이메일 인증: 서비스 제공에 꼭 필요하여, 거부하면 웹 이용이나 이메일 인증을 할 수 없습니다. 거부하려면 제11조의 연락처로 요청하거나 탈퇴할 수 있습니다.',
           ],
         },
@@ -329,9 +380,12 @@ export const PRIVACY: LegalDocumentText = {
       blocks: [
         {
           kind: 'text',
-          text: '이 방침은 {{privacyEffectiveDate}}부터 시행합니다. 내용을 바꾸면 시행 전에 핀잇에서 알리고, 이전 방침도 볼 수 있게 합니다.',
+          text: `이 방침은 ${EDITIONS[id].effectiveDate}부터 시행합니다. 내용을 바꾸면 시행 전에 핀잇에서 알리고, 이전 방침도 볼 수 있게 합니다.`,
         },
+        ...(id === '2027-01-02'
+          ? [{ kind: 'text' as const, text: '2026년 12월 25일부터 시행한 방침: [이전 방침 보기](/privacy/2026-12-25)' }]
+          : []),
       ],
     },
   ],
-}
+})

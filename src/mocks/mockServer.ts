@@ -12,6 +12,7 @@ import { mockDayOpeningControls } from './dayOpening'
 import { mockMindMapControls } from './mindMap'
 import { landMockAuthorization, mockSocialControls } from './loginMethods'
 import { mockTermsControls } from './termsAgreement'
+import { mockPrivacyChangeControls, prepareMockPrivacyChange } from './privacyChange'
 import { failNextMockApply } from './taskSplitProposal'
 import { setChangeDeliveryDelay, STREAM_POLL_MS } from './workspaceState'
 import { setMockRefreshFailure, type MockRefreshFailure } from './refreshCookie'
@@ -63,6 +64,7 @@ export const setupMockServer = async () => {
     return new Promise<void>(() => {})
   }
 
+  prepareMockPrivacyChange()
   const originalFetch = window.fetch.bind(window)
   let latency = readLatency()
   // 실시간 이벤트는 응답이 도착한 뒤에 온다. 서버가 기록을 주기적으로 읽어 보내는 것과 같은 순서다.
@@ -140,6 +142,8 @@ export const setupMockServer = async () => {
        * `failNext()`는 다음 동의의 실패를 정한다. 새로고침해도 남는다.
        */
       terms: mockTermsControls,
+      /** 처리방침 변경 안내. `show()`는 demo 회원이 아직 보지 않은 것으로 한다. 새로고침하면 창이 뜬다. */
+      privacyChange: mockPrivacyChangeControls,
       /** 세션 갱신이 응답 없이 실패하게 한다('network' | 'unavailable'). null이면 되돌린다. 새로고침해도 남는다. */
       setRefreshFailure(failure: MockRefreshFailure | null) {
         setMockRefreshFailure(failure)

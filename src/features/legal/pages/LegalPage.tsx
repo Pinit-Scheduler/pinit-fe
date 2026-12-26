@@ -2,11 +2,11 @@ import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuthPageScroll } from '@features/auth/hooks/useAuthPageLayout'
 import LegalDocument from '../components/LegalDocument'
-import { LEGAL_DOCUMENTS, type LegalPath } from '../documents'
+import { legalDocument, type LegalPath } from '../documents'
 
 /** 로그인하지 않아도 볼 수 있는 이용약관(/terms)과 개인정보 처리방침(/privacy). */
 const LegalPage = ({ path }: { path: LegalPath }) => {
-  const text = LEGAL_DOCUMENTS[path]
+  const text = legalDocument(path)
   useAuthPageScroll()
 
   useEffect(() => {
