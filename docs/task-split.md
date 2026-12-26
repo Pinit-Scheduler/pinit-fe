@@ -19,7 +19,7 @@
 - **mock**: 개발 서버의 mock은 보고서를 켠 채로 시작한다. `__pinitMock.split.settings.reportEnabled = false`면 꺼진 서버의 화면이고, `previouslyConsented = true`면 다시 동의받는 회원이다. 테스트에서는 꺼진 채로 시작한다.
 - **화면 확인**: `node qa/task-split/report.mjs`가 켜진 화면을, `node qa/task-split/local.mjs`가 꺼진 화면을 걷는다.
 
-서비스 워커 캐시는 `pinit-cache-v58`이다.
+서비스 워커 캐시는 `pinit-cache-v59`이다.
 
 ## 사용자 흐름
 

@@ -1,5 +1,5 @@
 importScripts(
-  '/sw/constants.js?cache=pinit-cache-v58',
+  '/sw/constants.js?cache=pinit-cache-v59',
   '/sw/cache.js',
   '/sw/time.js',
   '/sw/idempotency.js',
