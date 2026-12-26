@@ -38,8 +38,8 @@ const documents = load('features/legal/documents/index.ts', {
   './terms': load('features/legal/documents/terms.ts'),
   './privacy': load('features/legal/documents/privacy.ts'),
 })
-const BEFORE = Date.parse('2027-01-01T23:59:59+09:00')
-const AFTER = Date.parse('2027-01-02T00:00:00+09:00')
+const BEFORE = Date.parse('2026-12-25T23:59:59+09:00')
+const AFTER = Date.parse('2026-12-26T00:00:00+09:00')
 const TERMS = documents.legalDocument('/terms', AFTER)
 const PRIVACY = documents.legalDocument('/privacy', AFTER)
 
@@ -124,28 +124,28 @@ test('처리방침은 시행일 0시에 저절로 바뀌고, 두 판을 언제�
   assert.match(before, oldItems)
   assert.doesNotMatch(before, shared)
   assert.match(before, /이 방침은 2026년 12월 25일부터 시행합니다/)
-  assert.match(before, /2027년 1월 2일부터 제7조가 바뀝니다\. \[바뀌는 방침 보기\]\(\/privacy\/2027-01-02\)/)
+  assert.match(before, /2026년 12월 26일부터 제7조가 바뀝니다\. \[바뀌는 방침 보기\]\(\/privacy\/2026-12-26\)/)
 
   const after = text('/privacy', AFTER)
   assert.match(after, newItems)
   assert.match(after, shared)
-  assert.match(after, /이 방침은 2027년 1월 2일부터 시행합니다/)
+  assert.match(after, /이 방침은 2026년 12월 26일부터 시행합니다/)
   assert.match(after, /\[이전 방침 보기\]\(\/privacy\/2026-12-25\)/)
   assert.doesNotMatch(after, /바뀌는 방침 보기/)
-  assert.match(text('/privacy/2027-01-02', BEFORE), /2027년 1월 2일부터 시행할 방침입니다\. \[지금 방침 보기\]\(\/privacy\)/)
-  assert.match(text('/privacy/2026-12-25', AFTER), /2027년 1월 1일까지 시행한 이전 방침입니다\. \[지금 방침 보기\]\(\/privacy\)/)
+  assert.match(text('/privacy/2026-12-26', BEFORE), /2026년 12월 26일부터 시행할 방침입니다\. \[지금 방침 보기\]\(\/privacy\)/)
+  assert.match(text('/privacy/2026-12-25', AFTER), /2026년 12월 25일까지 시행한 이전 방침입니다\. \[지금 방침 보기\]\(\/privacy\)/)
 
   for (const now of [BEFORE, AFTER]) {
     assert.match(text('/privacy/2026-12-25', now), oldItems)
-    assert.match(text('/privacy/2027-01-02', now), newItems)
+    assert.match(text('/privacy/2026-12-26', now), newItems)
   }
-  for (const path of ['/terms', '/privacy', '/privacy/2026-12-25', '/privacy/2027-01-02']) assert.equal(documents.isLegalPath(path), true)
+  for (const path of ['/terms', '/privacy', '/privacy/2026-12-25', '/privacy/2026-12-26']) assert.equal(documents.isLegalPath(path), true)
   assert.equal(documents.isLegalPath('/privacy/2020-01-01'), false)
 })
 
 test('두 판은 제7조와 시행일, 서로를 가리키는 링크만 다르다', () => {
   const lines = (path) => sources(documents.legalDocument(path, AFTER))
-  const [old, next] = [lines('/privacy/2026-12-25'), lines('/privacy/2027-01-02')]
+  const [old, next] = [lines('/privacy/2026-12-25'), lines('/privacy/2026-12-26')]
   assert.equal(old.filter((line) => !next.includes(line)).length, 4)
   assert.equal(next.filter((line) => !old.includes(line)).length, 4)
 })
@@ -370,9 +370,9 @@ test('처리방침이 바뀌기 전에 회원마다 한 번 알린다', () => {
   const page = changeHost()
   const shown = page.html()
   assert.match(shown, /개인정보처리방침이 바뀌어요/)
-  assert.match(shown, /2027년 1월 2일부터/)
+  assert.match(shown, /2026년 12월 26일부터/)
   assert.match(shown, /프로젝트의 이름·성과·계획/)
-  assert.match(shown, /href="\/privacy\/2027-01-02"/)
+  assert.match(shown, /href="\/privacy\/2026-12-26"/)
   page.confirm()
   assert.equal(page.isOpen(), false)
   assert.equal(changeHost({ seen: page.seen }).isOpen(), false, 'the next time the app opens')

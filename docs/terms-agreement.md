@@ -33,7 +33,7 @@ PINIT_REQUIRE_LEGAL_TEXT=1 VITE_LEGAL_OPERATOR_NAME='…' node --test tests/term
 - 판마다 다른 문장은 `documents/privacy.ts`의 `EDITIONS`에 있다. 새 판을 더하고 주소(`/privacy/<시행일>`)를 `documents/index.ts`와 `App.tsx`에 더한다.
 - `/privacy`는 지금 시행하는 판이다. `PRIVACY_CHANGES_AT`(한국 시각 0시)이 지나면 다시 배포하지 않아도 새 판으로 바뀐다.
 - `PrivacyChangeHost`가 로그인한 회원에게 브라우저마다 한 번 알린다. 시행 전부터 시행 뒤 30일까지이고, 둘러보기, 하루 열기, 약관 동의 창이 끝난 뒤에 뜬다. 문구에는 바뀌는 내용이 적혀 있으므로 판을 더할 때 함께 고친다.
-- 2027-01-02 판: Anthropic으로 이전하는 항목에 프로젝트의 이름·성과·계획을 더하고, 함께 쓰는 공간에 쓴 글이 다른 회원의 사용으로 이전될 수 있음을 적었다. 쪼개기 보고서(`PINIT_TASK_SPLIT_REPORT_ENABLED`)는 이 판을 시행하기 전에 켜지 않는다.
+- 2026-12-26 판: Anthropic으로 이전하는 항목에 프로젝트의 이름·성과·계획을 더하고, 함께 쓰는 공간에 쓴 글이 다른 회원의 사용으로 이전될 수 있음을 적었다. 쪼개기 보고서(`PINIT_TASK_SPLIT_REPORT_ENABLED`)는 이 판을 시행하기 전에 켜지 않는다.
 
 두 문서에는 기능 이름을 하나씩 늘어놓지 않는다. 처리 항목, 보유 기간, 위탁과 국외 이전처럼 법이 적으라고 한 것만 적고, 이용 안내나 이유 설명은 넣지 않는다. 인공지능에 보내는 정보의 자세한 범위는 앱의 동의 안내가 보여 준다.
 

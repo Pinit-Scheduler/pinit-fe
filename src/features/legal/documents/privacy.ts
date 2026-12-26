@@ -18,8 +18,8 @@ const EDITIONS = {
     aiItems: '작업과 일정의 내용, 이전 답변, 공간의 목적',
     aiRefusal: AI_REFUSAL,
   },
-  '2027-01-02': {
-    effectiveDate: '2027년 1월 2일',
+  '2026-12-26': {
+    effectiveDate: '2026년 12월 26일',
     aiItems: '작업과 일정의 내용, 이전 답변, 프로젝트의 이름·성과·계획, 공간의 목적',
     aiRefusal: `${AI_REFUSAL} 다만 함께 쓰는 공간의 목적과 프로젝트에 쓴 글은 다른 회원이 이 기능을 쓸 때 이전될 수 있습니다.`,
   },
@@ -28,10 +28,10 @@ const EDITIONS = {
 export type PrivacyEditionId = keyof typeof EDITIONS
 
 /** 새 판을 시행하는 순간. 회원의 기기 시간대와 관계없이 한국 시각 0시다. */
-export const PRIVACY_CHANGES_AT = Date.parse('2027-01-02T00:00:00+09:00')
+export const PRIVACY_CHANGES_AT = Date.parse('2026-12-26T00:00:00+09:00')
 
 export const currentPrivacyEdition = (now: number): PrivacyEditionId =>
-  now < PRIVACY_CHANGES_AT ? '2026-12-25' : '2027-01-02'
+  now < PRIVACY_CHANGES_AT ? '2026-12-25' : '2026-12-26'
 
 /** 이 판이 지금 방침이 아니거나 곧 바뀐다는 안내. 머리말 맨 앞에 둔다. */
 const editionNote = (id: PrivacyEditionId, now: number): LegalBlock[] => {
@@ -41,13 +41,13 @@ const editionNote = (id: PrivacyEditionId, now: number): LegalBlock[] => {
       {
         kind: 'text',
         text: isCurrent
-          ? '2027년 1월 2일부터 제7조가 바뀝니다. [바뀌는 방침 보기](/privacy/2027-01-02)'
-          : '2027년 1월 1일까지 시행한 이전 방침입니다. [지금 방침 보기](/privacy)',
+          ? '2026년 12월 26일부터 제7조가 바뀝니다. [바뀌는 방침 보기](/privacy/2026-12-26)'
+          : '2026년 12월 25일까지 시행한 이전 방침입니다. [지금 방침 보기](/privacy)',
       },
     ]
   return isCurrent
     ? []
-    : [{ kind: 'text', text: '2027년 1월 2일부터 시행할 방침입니다. [지금 방침 보기](/privacy)' }]
+    : [{ kind: 'text', text: '2026년 12월 26일부터 시행할 방침입니다. [지금 방침 보기](/privacy)' }]
 }
 
 export const privacyDocument = (id: PrivacyEditionId, now: number): LegalDocumentText => ({
@@ -382,7 +382,7 @@ export const privacyDocument = (id: PrivacyEditionId, now: number): LegalDocumen
           kind: 'text',
           text: `이 방침은 ${EDITIONS[id].effectiveDate}부터 시행합니다. 내용을 바꾸면 시행 전에 핀잇에서 알리고, 이전 방침도 볼 수 있게 합니다.`,
         },
-        ...(id === '2027-01-02'
+        ...(id === '2026-12-26'
           ? [{ kind: 'text' as const, text: '2026년 12월 25일부터 시행한 방침: [이전 방침 보기](/privacy/2026-12-25)' }]
           : []),
       ],
