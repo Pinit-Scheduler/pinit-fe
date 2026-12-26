@@ -35,22 +35,20 @@ const LEGAL_REVIEW_ITEMS = {
     draft: '보유 기간 결정',
     value: '탈퇴 처리 기록은 탈퇴한 날부터 1년 동안 보관한 뒤 지웁니다.',
   },
-  /** 제7조: AWS의 계약 상대 */
+  /** 제6조: AWS의 계약 상대 */
   awsContractParty: { draft: '계약 상대 확인', value: '' },
-  /** 제7조: Google의 계약 상대 */
+  /** 제6조: Google의 계약 상대 */
   googleContractParty: { draft: '계약 상대 확인', value: '' },
-  /** 제8조: 국외 이전의 근거 */
+  /** 제7조: 국외 이전의 근거 */
   overseasTransferBasis: { draft: '근거 적용 검토', value: '' },
-  /** 제8조: Vercel의 보유·이용 기간. 표의 칸이라 비워 둘 수 없다. */
+  /** 제7조: Vercel의 보유·이용 기간. 표의 칸이라 비워 둘 수 없다. */
   vercelRetention: {
     draft: '확인',
     value: '처리 목적에 필요한 기간. 계약이 끝나면 합리적인 기간 안에 삭제',
   },
-  /** 제8조: Google의 보유·이용 기간. 표의 칸이라 비워 둘 수 없다. */
+  /** 제7조: Google의 보유·이용 기간. 표의 칸이라 비워 둘 수 없다. */
   googleRetention: { draft: '확인', value: '알림 메시지는 전달될 때까지 최대 4주, 기기 식별값은 삭제를 요청한 뒤 180일 안에 삭제' },
-  /** 제9조: 앱 안에서 인공지능 동의를 철회하는 화면 */
-  aiConsentWithdrawal: { draft: '앱 안에서 동의를 철회하는 화면이 아직 없음', value: '' },
-  /** 제14조: 공소청 1301 */
+  /** 제12조: 공소청 1301 */
   prosecutorPhone: { draft: '번호 확인', value: '' },
 } satisfies Record<string, LegalItem>
 
