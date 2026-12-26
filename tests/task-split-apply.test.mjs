@@ -41,7 +41,9 @@ const checked = (over = {}) => ({
 })
 
 /** 제안 훅(Task 7)의 상태 대신 그 상태를 바꾼 기록을 남기는 대체물과 함께 useSplitApply를 돌린다. */
-const harness = (api, { pieces = [piece('a'), piece('b')], busy = false } = {}, requestId = 31) => {
+const harness = (api, { pieces = [piece('a'), piece('b')], busy = false, check = {} } = {}, requestId = 31) => {
+  const order = []
+  const scope = { spaceId: 1, projectId: null }
   const runner = hookRunner()
   const toasts = []
   const dismissed = []
@@ -54,7 +56,7 @@ const harness = (api, { pieces = [piece('a'), piece('b')], busy = false } = {}, 
   const screens = []
   const calls = { apply: [], undo: [] }
   const toast = { addToast: (...shown) => toasts.push(shown), dismissToast: (id) => dismissed.push(id) }
-  let draft = draftUtils.initDraft(pieces, checked())
+  let draft = draftUtils.initDraft(pieces, checked(check))
   let reloads = 0
   const { useSplitApply } = load('../src/features/task-split/hooks/useSplitApply.ts', {
     react: runner.react,
@@ -68,12 +70,28 @@ const harness = (api, { pieces = [piece('a'), piece('b')], busy = false } = {}, 
     '@contexts/ToastContext': { useToast: () => toast },
     '@contexts/TaskCacheContext': { useTaskCache: () => ({ removeTask: (id) => removed.push(id) }) },
     '@shared/utils/events': { dispatchTaskChanged: (detail) => changes.push(detail) },
-    '@features/spaces/store': { selectSpace: (id) => selected.push(id) },
+    '@features/spaces/store': {
+      selectSpace: (id, projectId = null) => {
+        selected.push(id)
+        order.push(`select ${projectId}`)
+        Object.assign(scope, { spaceId: id, projectId })
+      },
+      selectProject: (projectId) => {
+        order.push(`project ${projectId}`)
+        scope.projectId = projectId
+      },
+      getSelectedScope: () => ({ ...scope }),
+      reloadSpaces: async () => {
+        await null
+        order.push('reload')
+        if (api.reloadSpaces) await api.reloadSpaces()
+      },
+    },
     '@features/trash/hooks/useTrashUndo': trashUndo,
     '@features/trash/utils/trashLabels': trashLabels,
     '../api/splitProposals': {
-      applySplit: (id, pieces) => {
-        calls.apply.push({ requestId: id, pieces })
+      applySplit: (id, pieces, projectName) => {
+        calls.apply.push({ requestId: id, pieces, projectName })
         return api.applySplit(id, pieces)
       },
     },
@@ -105,7 +123,7 @@ const harness = (api, { pieces = [piece('a'), piece('b')], busy = false } = {}, 
     hook: () => runner.render(() => useSplitApply(requestId, proposal())),
     unmount: runner.unmount,
     draft: () => draft,
-    toasts, dismissed, removed, selected, navigated, navigateOptions, holds, changes, screens, calls,
+    order, scope, toasts, dismissed, removed, selected, navigated, navigateOptions, holds, changes, screens, calls,
     get reloads() {
       return reloads
     },
@@ -138,7 +156,7 @@ test('뺀 조각도 함께 보내고, 잇지 못한 선후관계를 알린다', 
   await h.hook().apply()
   assert.equal(JSON.stringify(h.calls.apply[0].pieces.map((p) => [p.key, p.selected])), '[["a",true],["b",false]]')
   assert.equal(h.toasts[0][0], '조각 1개를 만들었어요. 반복 작업과의 선후관계 1개는 잇지 못했어요.')
-  assert.equal(stash.takeDraft(31).length, 2)
+  assert.equal(stash.takeDraft(31).pieces.length, 2)
 })
 
 test('되돌리면 고치던 조각을 맡겨 둔 채 제안 화면으로 돌아간다', async () => {
@@ -147,7 +165,7 @@ test('되돌리면 고치던 조각을 맡겨 둔 채 제안 화면으로 돌아
   h.toasts[0][2].action.onAction(); await settle()
   assert.equal(JSON.stringify(h.calls.undo), '[31]')
   assert.equal(h.navigated.at(-1), '/app/tasks/splits/31')
-  assert.equal(stash.takeDraft(31).length, 2)
+  assert.equal(stash.takeDraft(31).pieces.length, 2)
   assert.equal(h.toasts[1][0], '작업을 되돌렸어요. 선후관계 1개는 복구하지 못했어요.')
   assert.equal(h.toasts[1][1], 'success')
   assert.equal(JSON.stringify(h.changes.at(-1)), '{"reason":"split-undone"}')
@@ -314,4 +332,39 @@ test('검사 결과 없이 조각 문제로 거부되면(키가 맞지 않음) �
   await h.hook().apply()
   assert.equal(h.screens.at(-1).kind, 'reload')
   assert.equal(h.toasts.length, 0)
+})
+
+const named = { check: { project: { name: '발표 준비', nameMax: 80, error: null } } }
+const withProject = { ...result, projectId: 77 }
+test('고친 이름으로 만들고, 새 목록을 받은 뒤 그 프로젝트를 고른다', async () => {
+  const h = harness({ applySplit: async () => withProject }, named)
+  await h.hook().apply()
+  assert.equal(h.calls.apply[0].projectName, '발표 준비')
+  // 옛 목록으로 고르면 다시 읽을 때 선택이 풀린다.
+  assert.deepEqual(h.order, ['reload', 'select 77'])
+  assert.equal(h.navigated.at(-1), '/app/task-map')
+  assert.equal(h.toasts[0][0], '프로젝트와 조각 2개를 만들었어요.')
+  assert.equal(stash.takeDraft(31).projectName, '발표 준비')
+})
+test('목록을 다시 읽지 못해도 만든 것으로 끝낸다', async () => {
+  const h = harness({ applySplit: async () => withProject, reloadSpaces: async () => { throw new Error('offline') } }, named)
+  await h.hook().apply()
+  assert.equal(h.scope.projectId, 77)
+  assert.equal(h.toasts.length, 1)
+  assert.equal(h.toasts[0][1], 'success')
+  stash.takeDraft(31)
+})
+test('되돌리면 사라진 프로젝트의 선택을 풀고, 그사이 고른 다른 프로젝트는 그대로 둔다', async () => {
+  const undone = { request: {}, restoredTaskId: 7, restoredEdgeCount: 0, notRestored: [] }
+  const h = harness({ applySplit: async () => withProject, undoSplitApply: async () => undone }, named)
+  await h.hook().apply()
+  h.toasts[0][2].action.onAction(); await settle()
+  assert.deepEqual(h.order, ['reload', 'select 77', 'project null', 'reload'])
+  assert.equal(stash.takeDraft(31).projectName, '발표 준비')
+  const moved = harness({ applySplit: async () => withProject, undoSplitApply: async () => undone }, named)
+  await moved.hook().apply()
+  moved.scope.projectId = 5
+  moved.toasts[0][2].action.onAction(); await settle()
+  assert.equal(moved.scope.projectId, 5)
+  stash.takeDraft(31)
 })

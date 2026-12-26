@@ -8,6 +8,7 @@ import type {
   SplitDraftAction,
   SplitPiece,
   SplitProposalView,
+  SplitReport,
 } from '../features/task-split/api/splitProposals'
 import { mockSchedules, mockTasks, nextTaskId } from './db'
 import { mockCategoryOwnerId } from './categories'
@@ -17,6 +18,7 @@ import {
   lockOf,
   mockSplitFixtures,
   mockSplitRequests,
+  mockSplitSettings,
   registerMockSplitProposals,
   requestOf,
   splitFailure,
@@ -31,6 +33,8 @@ import {
   bumpVersion,
   findSpace,
   memberOf,
+  mockProjects,
+  nextProjectId,
   placementOf,
   recordChange,
   setPlacement,
@@ -361,7 +365,67 @@ const rememberOriginalDigest = (request: MockSplitRequest) => {
     originalDigests.set(request.requestId, originalDigest(task))
 }
 
-const viewOf = (request: MockSplitRequest, seeds: PieceSeed[]): SplitProposalView => {
+/** 켜진 서버가 만들 프로젝트의 이름 검사. 문구는 서버 `CategoryErrorMessages`·`WorkspaceException`·`SplitErrorMessages`와 같다. */
+const PROJECT_NAME_MAX = 80
+const projectCheckOf = (request: MockSplitRequest, sent: string | null) => {
+  const name = (sent ?? request.originalTitle).trim()
+  const taken = mockProjects.find(
+    (project) =>
+      project.spaceId === request.spaceId && project.name.toLowerCase() === name.toLowerCase(),
+  )
+  const error =
+    !name || name.length > PROJECT_NAME_MAX
+      ? '프로젝트 이름은 1~80자로 입력해 주세요.'
+      : !taken
+        ? null
+        : taken.deletedAt === null
+          ? '이 스페이스에 같은 이름의 프로젝트가 이미 있어요. 다른 이름을 입력해 주세요.'
+          : '휴지통에 있는 프로젝트와 이름이 같아요. 다른 이름을 입력해 주세요.'
+  return { name, nameMax: PROJECT_NAME_MAX, error }
+}
+
+/** 서버 `ReportTemplate`처럼 다섯 절을 제목과 함께 잇는다. 빈 마일스톤은 제목도 뺀다. */
+const planOf = (report: SplitReport) =>
+  [
+    ['목적', report.purpose],
+    ['달라지는 것', report.change],
+    ['마일스톤', report.milestones],
+    ['가이드라인', report.guidelines],
+    ['이렇게 나눈 이유', report.splitReason],
+  ]
+    .filter(([, body]) => body.trim())
+    .map(([title, body]) => `${title}\n${body}`)
+    .join('\n\n')
+
+const reportFor = (title: string): SplitReport => ({
+  outcome: `"${title}"의 결과물이 완성되어 바로 쓸 수 있다.`,
+  purpose: `"${title}"을 한 번에 하려면 어디서 막힐지 알기 어렵다. 단계마다 결과를 남겨 마감 전에 고칠 시간을 만든다.`,
+  change: '단계가 끝날 때마다 다음 단계에 넘길 결과가 하나씩 남는다.',
+  milestones: '',
+  guidelines: '앞 단계의 완료 기준을 채운 뒤에 다음 단계를 시작한다.',
+  splitReason: '한 단계의 결과를 다음 단계가 받아서 시작하도록 순서대로 나눴다.',
+})
+
+/** 온보딩 제안의 보고서. 여러 줄과 긴 글을 화면에서 보려고 자세히 둔다. */
+const onboardingReport: SplitReport = {
+  outcome: '가입 첫 주에 가장 많이 떠나는 두 단계를 줄인 온보딩 설계 문서가 팀에 공유되어, 바로 구현을 시작할 수 있다.',
+  purpose:
+    '가입한 사람이 첫 일정을 만들기 전에 떠나는 비율을 줄이려는 일이다. 지금은 어느 단계에서 떠나는지 숫자로 정리된 것이 없어, 먼저 흐름과 이탈 구간을 확인한 뒤 고친다.',
+  change:
+    '화면별 요구사항과 목표 지표가 적힌 문서가 생긴다. 구현을 맡은 사람은 무엇을 왜 바꾸는지 문서만 보고 시작할 수 있다.',
+  milestones:
+    '1. 현황 파악: 온보딩 흐름과 이탈이 큰 두 구간이 한 장으로 정리된다.\n2. 안 결정: 세 가지 안을 팀이 보고 하나를 고른다.\n3. 문서 공유: 고른 안의 요구사항과 지표가 문서로 공유된다.',
+  guidelines:
+    '이탈 데이터가 나오기 전에는 개편안을 하나로 좁히지 않는다.\n리뷰는 30분 안에 끝나도록 안마다 화면 흐름과 장단점만 보여 준다. 문구는 이미 열려 있는 작업에서 다루므로 여기서 새로 쓰지 않는다.',
+  splitReason:
+    '흐름 정리와 데이터 뽑기는 서로 기다리지 않아 나란히 두었고, 둘이 모두 끝나야 어느 구간을 고칠지 정할 수 있어 스케치를 그 뒤에 두었다. 경쟁 앱 조사는 "경쟁 앱 온보딩 벤치마크"에서 이미 끝낸 것으로 보여 뺐다.',
+}
+
+const viewOf = (
+  request: MockSplitRequest,
+  seeds: PieceSeed[],
+  report: SplitReport = reportFor(request.originalTitle),
+): SplitProposalView => {
   const task = originalOf(request)
   return {
     originalTitle: request.originalTitle,
@@ -371,6 +435,7 @@ const viewOf = (request: MockSplitRequest, seeds: PieceSeed[]): SplitProposalVie
     violationRemaining: request.violationRemaining === true,
     factors: { ...FACTORS },
     pieces: seeds.map(pieceOf),
+    report,
   }
 }
 
@@ -414,7 +479,7 @@ const discardedPieces = (request: MockSplitRequest): PieceSeed[] => {
 }
 
 const FIXTURE_PROPOSALS: Partial<Record<SplitFixtureKey, (request: MockSplitRequest) => SplitProposalView>> = {
-  ready: (request) => viewOf(request, onboardingPieces()),
+  ready: (request) => viewOf(request, onboardingPieces(), onboardingReport),
   discarded: (request) => viewOf(request, discardedPieces(request)),
   violation: (request) => viewOf(request, violationPieces()),
   allExcluded: (request) => viewOf(request, allExcludedPieces()),
@@ -457,10 +522,11 @@ export const checkFor = (
   request: MockSplitRequest,
   pieces: DraftPiece[],
   action?: SplitDraftAction,
+  projectName: string | null = null,
 ): SplitCheck => {
   const proposal = proposalOf(request.requestId)
   const today = todayInSeoul()
-  return computeSplitCheck({
+  const check = computeSplitCheck({
     pieces,
     storedExclusions: proposal ? storedExclusionsOf(proposal) : {},
     factors: proposal?.factors ?? FACTORS,
@@ -469,6 +535,16 @@ export const checkFor = (
     adminOnly: itemOf(request).canApply === false,
     action,
   })
+  if (!mockSplitSettings.reportEnabled) return check
+  const project = projectCheckOf(request, projectName)
+  if (!project.error) return { ...check, project }
+  return {
+    ...check,
+    project,
+    problemCount: check.problemCount + 1,
+    canApply: false,
+    cannotApplyReason: check.cannotApplyReason ?? 'HAS_PROBLEMS',
+  }
 }
 
 /** 조각 key가 모두 있고 겹치지 않으며, key 집합이 저장된 제안과 같은가(서버 `requireKeySet`). */
@@ -522,10 +598,17 @@ const detail = (request: MockSplitRequest) => {
   const item = itemOf(request)
   const proposal = item.status === 'READY' ? proposalOf(request.requestId) : null
   if (!proposal) return json({ request: item, proposal: null, check: null })
-  return json({ request: item, proposal, check: checkFor(request, proposal.pieces.map(toDraft)) })
+  const { report, ...rest } = proposal
+  const shown = mockSplitSettings.reportEnabled && report ? { ...rest, report } : rest
+  return json({ request: item, proposal: shown, check: checkFor(request, proposal.pieces.map(toDraft)) })
 }
 
-type DraftBody = { pieces?: unknown; action?: { type?: unknown; key?: unknown } | null }
+type DraftBody = {
+  pieces?: unknown
+  action?: { type?: unknown; key?: unknown } | null
+  projectName?: unknown
+}
+const sentName = (body: DraftBody) => (typeof body.projectName === 'string' ? body.projectName : null)
 
 /** 서버처럼 본문을 먼저 읽는다: 비었거나 읽을 수 없는 본문은 요청을 찾기 전에 400이다. */
 const readDraft = async (request: Request): Promise<DraftBody | null> => {
@@ -576,7 +659,7 @@ const check = (request: MockSplitRequest, body: DraftBody) => {
     if (!pieces.some((piece) => piece.key === key)) return invalidRequest()
     action = { type: type as SplitDraftAction['type'], key: key as string }
   }
-  return json(checkFor(request, pieces.map(toDraft), action))
+  return json(checkFor(request, pieces.map(toDraft), action, sentName(body)))
 }
 
 // ---------------------------------------------------------------------------
@@ -597,6 +680,49 @@ type AppliedRecord = {
   predecessors: number[]
   successors: number[]
   trashedAt: string
+  /** 함께 만든 프로젝트와 그 지문. 만들지 않았으면 null. */
+  project: { id: number; digest: string } | null
+}
+
+/** 프로젝트 지문(서버 `SplitFingerprint.ofProject`): 이름, 성과, 계획, 완료 여부, 스페이스, 휴지통. */
+const projectDigest = (id: number) => {
+  const project = mockProjects.find((item) => item.id === id)
+  if (!project || project.deletedAt) return null
+  return JSON.stringify([
+    project.name,
+    project.outcome,
+    project.plan ?? null,
+    project.completed,
+    project.spaceId,
+  ])
+}
+const recordProjectChange = (actor: number, id: number, action: string) => {
+  const project = mockProjects.find((item) => item.id === id)!
+  recordChange({
+    spaceId: project.spaceId,
+    actorId: actor,
+    resourceType: 'PROJECT',
+    resourceId: id,
+    version: project.version,
+    action,
+  })
+}
+
+const createProjectFor = (actor: number, request: MockSplitRequest, name: string) => {
+  const report = proposalOf(request.requestId)?.report
+  const id = nextProjectId()
+  mockProjects.push({
+    id,
+    spaceId: request.spaceId,
+    name,
+    outcome: report?.outcome ?? null,
+    plan: report ? planOf(report) : null,
+    completed: false,
+    version: 1,
+    deletedAt: null,
+  })
+  recordProjectChange(actor, id, 'CREATED')
+  return id
 }
 const appliedRecords = new Map<number, AppliedRecord>()
 
@@ -690,6 +816,8 @@ const writeApply = (actor: number, request: MockSplitRequest, original: Task, pi
   const selected = pieces.filter((piece) => piece.selected)
   const byKey = new Map<string, Task>()
   const now = new Date().toISOString()
+  // 프로젝트를 먼저 만들고 조각을 그 안에 둔다. 만들지 않으면 조각은 원본의 프로젝트를 잇는다.
+  const projectId = check.project ? createProjectFor(actor, request, check.project.name) : null
   const created = selected.map((piece) => {
     const task: Task = {
       id: nextTaskId(),
@@ -711,7 +839,7 @@ const writeApply = (actor: number, request: MockSplitRequest, original: Task, pi
     mockTasks.push(task)
     setPlacement('task', task.id, {
       spaceId: placement.spaceId,
-      projectId: placement.projectId,
+      projectId: projectId ?? placement.projectId,
       assigneeId,
       version: 1,
     })
@@ -758,6 +886,7 @@ const writeApply = (actor: number, request: MockSplitRequest, original: Task, pi
     predecessors: predecessors.map((task) => task.id),
     successors: successors.map((task) => task.id),
     trashedAt: trashedTaskOf(original.id)!.deletedAt,
+    project: projectId === null ? null : { id: projectId, digest: projectDigest(projectId)! },
   })
   created.forEach(({ taskId }) => recordTaskChange(actor, taskId, 'CREATED'))
   recordTaskChange(actor, original.id, 'DELETED')
@@ -767,6 +896,7 @@ const writeApply = (actor: number, request: MockSplitRequest, original: Task, pi
     createdEdges: [...edges.values()],
     notInherited,
     trashedTaskId: original.id,
+    ...(projectId === null ? {} : { projectId }),
   }
 }
 
@@ -787,7 +917,7 @@ const apply = (actor: number, request: MockSplitRequest, body: DraftBody) => {
   if (!original) return notEligible(['TASK_IN_TRASH'])
   const reasons = targetReasons(actor, original)
   if (reasons.length) return notEligible(reasons)
-  const check = checkFor(request, pieces.map(toDraft))
+  const check = checkFor(request, pieces.map(toDraft), undefined, sentName(body))
   if (check.selectedCount === 0)
     return splitFailure('SPLIT_NOTHING_SELECTED', MESSAGES.nothingSelected, 422)
   if (check.problemCount > 0)
@@ -831,7 +961,7 @@ const materializeAppliedFixture = (request: MockSplitRequest): AppliedRecord | n
   setProposal(request.requestId, genericFor(request))
   rememberOriginalDigest(request)
   moveTaskToTrash(task.id, false)
-  const record = { pieces: [], predecessors: [], successors: [], trashedAt: trashedTaskOf(task.id)!.deletedAt }
+  const record = { pieces: [], predecessors: [], successors: [], trashedAt: trashedTaskOf(task.id)!.deletedAt, project: null }
   appliedRecords.set(request.requestId, record)
   return record
 }
@@ -841,7 +971,7 @@ const expiredNow = (request: MockSplitRequest) =>
   request.expiresAt !== null && Date.parse(request.expiresAt) <= Date.now()
 
 /**
- * S10. 거부 이유의 순서: STATE → EXPIRED → ORIGINAL_MISSING → ORIGINAL_CHANGED → PERMISSION → PIECES_CHANGED.
+ * S10. 거부 이유의 순서: STATE → EXPIRED → ORIGINAL_MISSING → ORIGINAL_CHANGED → PERMISSION → PIECES_CHANGED → PROJECT_CHANGED → PROJECT_NOT_EMPTY.
  * 조각은 휴지통에 남기지 않고 지우고, 원본을 되살려 끊었던 간선을 기존 복원 규칙(서버 `TrashRestorePolicy`)으로 다시 건다.
  */
 const undoApply = (actor: number, request: MockSplitRequest) => {
@@ -867,12 +997,23 @@ const undoApply = (actor: number, request: MockSplitRequest) => {
       pieceDigest(task) !== digest,
   )
   if (changed) return undoUnavailable('PIECES_CHANGED')
+  const { project } = record
+  if (project) {
+    if (projectDigest(project.id) !== project.digest) return undoUnavailable('PROJECT_CHANGED')
+    const made = new Set(record.pieces.map(({ taskId }) => taskId))
+    if (mockTasks.some((task) => !made.has(task.id) && placementOf('task', task.id).projectId === project.id))
+      return undoUnavailable('PROJECT_NOT_EMPTY')
+  }
 
   for (const { task } of pieces) {
     unlinkAll(task!)
     mockTasks.splice(mockTasks.indexOf(task!), 1)
     bumpVersion('task', task!.id)
     recordTaskChange(actor, task!.id, 'PURGED')
+  }
+  if (project) {
+    recordProjectChange(actor, project.id, 'PURGED')
+    mockProjects.splice(mockProjects.findIndex((item) => item.id === project.id), 1)
   }
   restoreTaskFromTrash(request.taskId)
   const original = trashed.task

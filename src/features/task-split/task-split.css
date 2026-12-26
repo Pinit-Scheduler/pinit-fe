@@ -137,6 +137,61 @@ span.split-chip:hover {
   font-weight: 600;
 }
 
+/* 제안 머리: 만들 프로젝트의 이름과 성과용 문장 */
+.split-page__lead {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.split-project {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.split-project h1 {
+  min-width: 0;
+}
+.split-project--editing {
+  align-items: center;
+  gap: 8px;
+}
+.split-project--editing input {
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 560px;
+  min-height: 40px;
+  padding: 4px 12px;
+  border: 1px solid var(--c-slate-300);
+  border-radius: 8px;
+  background: var(--c-surface);
+  color: var(--c-slate-900);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 600;
+}
+.split-project--editing input[aria-invalid='true'] {
+  border-color: var(--c-red-400);
+}
+.split-project--editing .split-piece__problem {
+  flex-basis: 100%;
+}
+@media (max-width: 599px) {
+  /* 좁으면 칸이 한 줄을 다 쓰고 두 단추가 다음 줄에 함께 선다. */
+  .split-project--editing input {
+    flex-basis: 100%;
+  }
+}
+.split-page__outcome {
+  max-width: 44em;
+  margin: 8px 0 0;
+  color: var(--c-slate-800);
+  font-size: 16px;
+  line-height: 1.6;
+  white-space: pre-line;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 /* 작은 버튼. 하우스 버튼(40)보다 한 단계 낮다. */
 .workspace-button.split-page__discard,
 .split-dropped .workspace-button {
@@ -410,6 +465,55 @@ span.split-chip:hover {
 .split-map__meta svg {
   width: 14px;
   height: 14px;
+}
+
+/* 제안: 보고서. 넓으면 제목을 왼쪽 줄에 세워 절을 훑고, 좁으면 위아래로 쌓는다. */
+.split-report {
+  padding: 8px 24px;
+  border: 1px solid var(--c-slate-200);
+  border-radius: 12px;
+  background: var(--c-surface);
+}
+.split-report__note {
+  margin: 0;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--c-slate-200);
+  color: var(--c-amber-700);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.split-report__section {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 44em);
+  gap: 4px 24px;
+  padding: 16px 0;
+}
+.split-report__section + .split-report__section {
+  border-top: 1px solid var(--c-slate-200);
+}
+.split-report__section h2 {
+  margin: 0;
+  color: var(--c-slate-800);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+.split-report__section p {
+  margin: 0;
+  color: var(--c-slate-600);
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-line;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .split-report {
+    padding: 4px 16px;
+  }
+  .split-report__section {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* 제안: 목록. 단계와 조각 */

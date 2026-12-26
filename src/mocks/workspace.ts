@@ -312,6 +312,7 @@ const projectView = (actor: number, project: MockProject) => {
     spaceId: project.spaceId,
     name: project.name,
     outcome: project.outcome,
+    plan: project.plan ?? null,
     completed: project.completed,
     version: project.version,
     deletedAt: project.deletedAt,
@@ -1577,7 +1578,7 @@ const handleProjects = async (
     )
   }
   if (path === '/v2/projects' && method === 'POST') {
-    const body = await readJson<{ spaceId?: number; name?: string; outcome?: string | null }>(request)
+    const body = await readJson<{ spaceId?: number; name?: string; outcome?: string | null; plan?: string | null }>(request)
     const space = body?.spaceId == null ? undefined : findSpace(body.spaceId)
     if (!space || !memberOf(space, actor)) return forbidden()
     if (!spacePermissions(actor, space, false).allowedActions.edit) return forbidden()
@@ -1590,6 +1591,7 @@ const handleProjects = async (
       spaceId: space.id,
       name,
       outcome: body?.outcome?.trim() || null,
+      plan: body?.plan?.trim() || null,
       completed: false,
       version: 1,
       deletedAt: null,
@@ -1611,7 +1613,7 @@ const handleProjects = async (
         ? conflict('PROJECT', project.id, project.version)
         : null
   if (!match[2] && method === 'PATCH') {
-    const body = await readJson<{ expectedVersion?: number; name?: string; outcome?: string | null; completed?: boolean }>(request)
+    const body = await readJson<{ expectedVersion?: number; name?: string; outcome?: string | null; plan?: string | null; completed?: boolean }>(request)
     const error = stale(body?.expectedVersion)
     if (error) return error
     if (!view.allowedActions.edit) return forbidden()
@@ -1620,6 +1622,7 @@ const handleProjects = async (
       project.name = body.name.trim()
     }
     if (body?.outcome !== undefined) project.outcome = body.outcome?.trim() || null
+    if (body?.plan !== undefined) project.plan = body.plan?.trim() || null
     if (body?.completed !== undefined) project.completed = body.completed
     project.version += 1
     projectChanged(actor, project, 'UPDATED')

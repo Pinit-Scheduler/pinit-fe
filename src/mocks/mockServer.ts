@@ -115,6 +115,8 @@ export const setupMockServer = async () => {
       /**
        * 작업 쪼개기 요청. `finish(requestId, 'READY' | 'READY_WITH_VIOLATION' | 'FAILED')`로 처리를 끝낸다.
        * `failNextApply('EXPIRED' | 'ADMIN_ONLY' | 'UNEXPECTED')`는 다음 만들기 한 번을 그 거부로 답한다(null이면 지운다).
+       * `settings.reportEnabled = false`면 보고서와 프로젝트 만들기가 없는 서버처럼, `settings.previouslyConsented = true`면
+       * 옛 안내에 동의한 회원에게처럼 답한다.
        */
       split: {
         failNextApply: failNextMockApply,
@@ -146,6 +148,7 @@ export const setupMockServer = async () => {
     },
   })
 
+  mockSplitSettings.reportEnabled = true
   isInstalled = true
   console.info(
     '[mock] Local mock API is active (VITE_USE_MOCK_API=true). __pinitMock.remote.* simulates teammate changes.',

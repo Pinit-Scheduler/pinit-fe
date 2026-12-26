@@ -47,6 +47,37 @@
   padding: 0;
   font-size: 15px;
 }
+/* 계획은 스페이스의 목적과 같은 접힘 칸이다. */
+.project-head__plan {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.project-head__plan summary > span:first-child {
+  font-weight: 600;
+}
+.project-head__plan summary .space-context__preview {
+  color: var(--workspace-muted);
+}
+.project-head__plan[open] .space-context__preview {
+  visibility: hidden;
+}
+.space-context .project-head__plan > p {
+  max-width: 44em;
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-line;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.project-head__plan .space-text-button,
+.project-head__plan-empty .space-text-button {
+  padding: 0;
+}
+.project-head__plan-empty {
+  margin: 10px 0 0;
+  color: var(--workspace-muted);
+  font-size: 13px;
+}
 .project-head__progress {
   display: flex;
   align-items: center;
@@ -110,6 +141,11 @@
   overflow-wrap: anywhere;
   resize: none;
   outline: none;
+}
+.project-head__editor--plan textarea {
+  font-size: 14px;
+  line-height: 1.7;
+  letter-spacing: normal;
 }
 .project-head__editor textarea::placeholder {
   color: color-mix(in srgb, var(--workspace-muted) 70%, var(--workspace-surface));
@@ -179,7 +215,7 @@
 }
 @media (max-width: 760px) {
   .project-head__outcome,
-  .project-head__editor textarea {
+  .project-head__editor--outcome textarea {
     font-size: 20px;
   }
   .project-head__editor-bar .workspace-button {

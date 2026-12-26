@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { getRequestFailureMessage } from '@shared/api/errorMessage'
 import { useToast } from '@contexts/ToastContext'
+import { useSplitSummary } from '@features/task-split/hooks/useSplitSummary'
 import { updateProject } from './api'
 import { reportEditConflict } from './conflicts'
 import { countsLabel } from './hub'
@@ -12,9 +13,23 @@ import type { Project, Space } from './types'
 import './hub/hub.css'
 import './ProjectHead.css'
 
-const OUTCOME_MAX = 1000
+/** 머리에서 고치는 두 글. 계획은 여러 절을 담아 본문 크기로 쓴다. */
+const FIELDS = {
+  outcome: {
+    max: 1000,
+    label: '성과',
+    placeholder: '이 프로젝트를 마쳤을 때 남을 성과를 적어보세요.',
+    failure: '성과를 저장하지 못했어요.',
+  },
+  plan: {
+    max: 5000,
+    label: '계획',
+    placeholder: '성과까지 어떻게 갈지 적어보세요.',
+    failure: '계획을 저장하지 못했어요.',
+  },
+}
 /** 남은 글자 수는 한도에 가까워졌을 때만 보인다. */
-const OUTCOME_COUNT_FROM = 100
+const COUNT_FROM = 100
 
 const monthDay = (date: string): string => {
   const [, month, day] = date.split('-')
@@ -28,20 +43,24 @@ const saveKey = () =>
     : 'Ctrl'
 
 /**
- * 성과를 그 자리에서 적고 고친다. 보이는 성과와 같은 글씨로 써서 저장한 뒤의 모양을 쓰면서 본다.
+ * 성과나 계획을 그 자리에서 적고 고친다. 보이는 글과 같은 글씨로 써서 저장한 뒤의 모양을 쓰면서 본다.
  * 줄바꿈은 적은 그대로 저장한다. 저장 규칙과 충돌 판단은 서버가 한다.
  */
-export function OutcomeEditor({
+export function ProjectTextEditor({
   project,
+  field: name,
   close,
 }: {
   project: Project
+  field: keyof typeof FIELDS
   close: () => void
 }) {
   const errorId = useId()
   const hintId = useId()
   const { addToast } = useToast()
-  const saved = project.outcome ?? ''
+  const { max, label, placeholder, failure: failed } = FIELDS[name]
+  // 고치는 동안 목록이 다시 읽혀도 열었을 때의 글과 판을 쓴다. 새 판을 보내면 그 사이 다른 사람이 고친 글을 덮는다.
+  const [{ saved, version }] = useState({ saved: project[name] ?? '', version: project.version })
   const [text, setText] = useState(saved)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -62,7 +81,7 @@ export function OutcomeEditor({
     node.setSelectionRange(node.value.length, node.value.length)
   }, [])
   const changed = text !== saved
-  const left = OUTCOME_MAX - text.length
+  const left = max - text.length
   const save = async () => {
     if (lock.current) return
     if (!changed) {
@@ -74,8 +93,8 @@ export function OutcomeEditor({
     setError(null)
     try {
       await updateProject(project.id, {
-        outcome: text,
-        expectedVersion: project.version,
+        [name]: text,
+        expectedVersion: version,
       })
       addToast('저장했어요.', 'success')
       workspaceChanged()
@@ -84,7 +103,7 @@ export function OutcomeEditor({
       if (reportEditConflict(failure)) close()
       else
         setError(
-          `${getRequestFailureMessage(failure, '성과를 저장하지 못했어요.')} 입력한 내용은 유지돼요.`,
+          `${getRequestFailureMessage(failure, failed)} 입력한 내용은 유지돼요.`,
         )
     } finally {
       lock.current = false
@@ -93,7 +112,7 @@ export function OutcomeEditor({
   }
   return (
     <form
-      className="project-head__editor"
+      className={`project-head__editor project-head__editor--${name}`}
       aria-busy={busy || undefined}
       onSubmit={(event) => {
         event.preventDefault()
@@ -103,13 +122,13 @@ export function OutcomeEditor({
       <textarea
         ref={field}
         rows={1}
-        maxLength={OUTCOME_MAX}
+        maxLength={max}
         value={text}
         disabled={busy}
-        aria-label={`${project.name}의 성과`}
+        aria-label={`${project.name}의 ${label}`}
         aria-invalid={error !== null}
         aria-describedby={error ? `${errorId} ${hintId}` : hintId}
-        placeholder="이 프로젝트를 마쳤을 때 남을 성과를 적어보세요."
+        placeholder={placeholder}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           // 한글 조합 중의 키는 글자를 확정하는 데 쓰인다.
@@ -134,7 +153,7 @@ export function OutcomeEditor({
             <kbd>Enter</kbd>로 저장해요.
           </span>
         </p>
-        {left <= OUTCOME_COUNT_FROM && (
+        {left <= COUNT_FROM && (
           <span className="project-head__editor-count">{left}자 남음</span>
         )}
         <button
@@ -158,6 +177,45 @@ export function OutcomeEditor({
 }
 
 /**
+ * 성과까지 가는 계획. 스페이스의 목적처럼 한 줄로 접어 두고, 펼친 자리에서 고친다.
+ * 적은 계획이 없고 적을 수도 없으면 아무것도 두지 않는다.
+ */
+function ProjectPlan({ project, canEdit }: { project: Project; canEdit: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
+  if (editing)
+    return <ProjectTextEditor project={project} field="plan" close={() => setEditing(false)} />
+  if (!project.plan)
+    return canEdit ? (
+      <p className="project-head__plan-empty">
+        아직 계획을 적지 않았어요.{' '}
+        <button type="button" className="space-text-button" onClick={() => setEditing(true)}>
+          계획 적기
+        </button>
+      </p>
+    ) : null
+  return (
+    <details
+      className="project-head__plan"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>
+        <span>계획</span>
+        <span className="space-context__preview">{project.plan}</span>
+        <span aria-hidden>⌄</span>
+      </summary>
+      <p>{project.plan}</p>
+      {canEdit && (
+        <button type="button" className="space-text-button" onClick={() => setEditing(true)}>
+          계획 수정
+        </button>
+      )}
+    </details>
+  )
+}
+
+/**
  * 프로젝트를 골라 들어온 화면의 머리. 이 프로젝트가 남길 성과를 가장 크게 두고,
  * 바로 아래에 거기까지 온 만큼을 허브와 같은 점과 숫자(ADR-0030 요약)로 보여 준다.
  */
@@ -169,6 +227,8 @@ export default function ProjectHead({
   project: Project
 }) {
   const summary = useSpaceSummary(space.id)
+  // 계획 칸은 서버가 보고서를 켰을 때만 보인다. 읽지 못했으면 숨긴 채 둔다.
+  const planEnabled = useSplitSummary().summary?.reportEnabled === true
   const [editing, setEditing] = useState(false)
   const row = summary.data?.projects.find(
     (item) => item.projectId === project.id,
@@ -200,7 +260,7 @@ export default function ProjectHead({
         )}
       </div>
       {editing ? (
-        <OutcomeEditor project={project} close={() => setEditing(false)} />
+        <ProjectTextEditor project={project} field="outcome" close={() => setEditing(false)} />
       ) : project.outcome ? (
         // 적은 줄바꿈 그대로, 접지 않고 전부 보인다.
         <p className="project-head__outcome">{project.outcome}</p>
@@ -220,6 +280,7 @@ export default function ProjectHead({
           )}
         </p>
       )}
+      {planEnabled && <ProjectPlan project={project} canEdit={canEdit} />}
       <div className="project-head__progress">
         {row ? (
           row.counts.total === 0 ? (

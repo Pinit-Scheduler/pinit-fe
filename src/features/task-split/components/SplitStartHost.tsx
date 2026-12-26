@@ -29,7 +29,12 @@ const SplitStartHost = () => {
   const [busy, setBusy] = useState(false)
 
   const disclosure = summary
-    ? disclosureFor(summary.consent.currentVersion, summary.consent.provider, summary.quota)
+    ? disclosureFor(
+        summary.consent.currentVersion,
+        summary.consent.provider,
+        summary.quota,
+        summary.consent.renewal === true,
+      )
     : null
 
   const submitted = (task: SplitStartTarget) => {

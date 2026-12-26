@@ -126,8 +126,10 @@ test('null인 필드가 빠진 채 와도 같게 다룬다', () => {
   assert.equal(labels.emptyText(undefined), '만들 조각이 없어요. 아래에서 조각을 다시 넣어 주세요.')
 })
 test('맡아 둔 조각은 한 번만 꺼낸다', () => {
-  stash.stashDraft(31, [p('a')])
-  assert.equal(stash.takeDraft(31)[0].key, 'a')
+  stash.stashDraft(31, { pieces: [p('a')], projectName: '발표 준비' })
+  const kept = stash.takeDraft(31)
+  assert.equal(kept.pieces[0].key, 'a')
+  assert.equal(kept.projectName, '발표 준비')
   assert.equal(stash.takeDraft(31), null)
   assert.equal(stash.takeDraft(99), null)
 })

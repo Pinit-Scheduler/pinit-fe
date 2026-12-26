@@ -129,3 +129,19 @@ test('거부에 실린 검사 결과만 꺼낸다', () => {
   assert.equal(splitCheckOf(apiError('x', 422, { code: 'SPLIT_INVALID_PIECES', split: { check: null } })), null)
   assert.equal(splitCheckOf(new Error('offline')), null)
 })
+
+test('프로젝트 이름은 있을 때만 검사와 만들기 본문에 싣는다', async () => {
+  const { proposals, requests } = setupProposals()
+  await proposals.checkSplitDraft(5, { pieces: [], projectName: '발표 준비' })
+  await proposals.checkSplitDraft(5, { pieces: [], projectName: '' })
+  await proposals.checkSplitDraft(5, { pieces: [], projectName: null })
+  await proposals.applySplit(5, [], '발표 준비')
+  await proposals.applySplit(5, [], null)
+  assert.deepEqual(requests.map(({ options }) => JSON.stringify(options.json)), [
+    '{"pieces":[],"projectName":"발표 준비"}',
+    '{"pieces":[],"projectName":""}', // 지운 이름도 보내 서버가 이유를 말하게 한다
+    '{"pieces":[]}',
+    '{"pieces":[],"projectName":"발표 준비"}',
+    '{"pieces":[]}',
+  ])
+})

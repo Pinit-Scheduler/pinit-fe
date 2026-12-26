@@ -72,13 +72,14 @@ const loaded = (row) => ({
 })
 
 /** ProjectHead with its data and writes replaced; the hub's own label and dot rules stay real. */
-const loadHead = ({ react = React, jsx = jsxRuntime, summary, api = {}, calls = {} } = {}) =>
+const loadHead = ({ react = React, jsx = jsxRuntime, summary, api = {}, calls = {}, split = null } = {}) =>
   load('features/spaces/ProjectHead.tsx', {
     react,
     'react/jsx-runtime': jsx,
     '@contexts/ToastContext': {
       useToast: () => ({ addToast: (...args) => (calls.toasts ??= []).push(args) }),
     },
+    '@features/task-split/hooks/useSplitSummary': { useSplitSummary: () => ({ summary: split }) },
     './api': api,
     './conflicts': {
       reportEditConflict: (failure) => {
@@ -190,16 +191,16 @@ test('the progress line never invents numbers: none yet, none at all, or the loa
 
 const element = (type, props, key) => ({ type, props, key: key ?? null })
 const settled = () => new Promise((resolve) => setImmediate(resolve))
-const editor = (api, calls, close, shown = project()) => {
+const editor = (api, calls, close, shown = project(), field = 'outcome') => {
   const runtime = hookRuntime()
   let ids = 0
-  const { OutcomeEditor } = loadHead({
+  const { ProjectTextEditor } = loadHead({
     react: { ...runtime.react, useId: () => `outcome-${ids++ % 2}`, useLayoutEffect() {} },
     jsx: { jsx: element, jsxs: element },
     api,
     calls,
   })
-  const render = () => runtime.render(OutcomeEditor, { project: shown, close })
+  const render = () => runtime.render(ProjectTextEditor, { project: shown, field, close })
   const find = (tree, type) => findElement(tree, (node) => node.type === type)
   const type = (value) => find(render(), 'textarea').props.onChange({ target: { value } })
   const submit = async () => {
@@ -308,6 +309,74 @@ test('an edit conflict closes the editor for the shared notice; any other failur
     '성과를 저장하지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요. 입력한 내용은 유지돼요.',
   )
   assert.equal(failedCalls.changed, undefined)
+})
+
+// ---------------------------------------------------------------------------
+// The plan under the outcome (pinit-docs task-split/report-and-promotion §5.8)
+// ---------------------------------------------------------------------------
+
+const PLAN = '목적\n바로 배포할 수 있게 한다.\n\n이렇게 나눈 이유\n차례로 확인해야 한다.'
+const headWithPlan = (shown, split = { reportEnabled: true }) =>
+  renderToStaticMarkup(
+    React.createElement(loadHead({ summary: loaded({ counts: counts(0, 0, 1, 0), nearestDueDate: null }), split }).default, {
+      space,
+      project: project(shown),
+    }),
+  )
+
+test('the plan is folded under the outcome, whole and editable once opened', () => {
+  const html = headWithPlan({ plan: PLAN })
+  assert.match(html, /<details class="project-head__plan"><summary>/, 'folded at first')
+  assert.ok(html.includes(`<p>${PLAN}</p>`), 'line breaks stay as written')
+  assert.match(html, />계획 수정</)
+  assert.ok(html.indexOf('project-head__outcome') < html.indexOf('project-head__plan'))
+})
+
+test('the plan stays hidden until the server turns the report on', () => {
+  for (const split of [null, {}, { reportEnabled: false }]) assert.doesNotMatch(headWithPlan({ plan: PLAN }, split), /계획/)
+})
+
+test('an empty plan invites writing one only where the edit is allowed', () => {
+  assert.match(headWithPlan({ plan: null }), />계획 적기</)
+  assert.match(headWithPlan({}), />계획 적기</, 'an older answer without the field counts as empty')
+  assert.doesNotMatch(headWithPlan({ plan: null, allowedActions: { update: false } }), /계획/)
+  const readOnly = headWithPlan({ plan: PLAN, allowedActions: { update: false } })
+  assert.match(readOnly, /바로 배포할 수 있게/)
+  assert.doesNotMatch(readOnly, /계획 수정/)
+})
+
+test('editing the plan sends only the plan and allows the length the server allows', async () => {
+  const sent = []
+  const edit = editor({ updateProject: async (...args) => sent.push(args) }, {}, () => {}, project({ plan: PLAN }), 'plan')
+  const field = edit.find(edit.render(), 'textarea')
+  assert.equal(field.props.value, PLAN)
+  assert.equal(field.props.maxLength, 5000)
+  edit.type('고친 계획')
+  await edit.submit()
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [[88, { plan: '고친 계획', expectedVersion: 4 }]])
+  const failed = editor({ updateProject: async () => { throw new Error('Failed to fetch') } }, {}, () => {}, project(), 'plan')
+  failed.type('계획')
+  await failed.submit()
+  assert.match(String(findElement(failed.render(), (node) => node.props?.role === 'alert').props.children), /^계획을 저장하지 못했어요\./)
+})
+
+test('a save carries the version the edit started from, so a newer plan is never overwritten', async () => {
+  const runtime = hookRuntime()
+  const sent = []
+  const { ProjectTextEditor } = loadHead({
+    react: { ...runtime.react, useId: () => 'id', useLayoutEffect() {} },
+    jsx: { jsx: element, jsxs: element },
+    api: { updateProject: async (...args) => sent.push(args) },
+    calls: {},
+  })
+  let shown = project({ plan: '처음 계획', version: 4 })
+  const render = () => runtime.render(ProjectTextEditor, { project: shown, field: 'plan', close() {} })
+  const field = () => findElement(render(), (node) => node.type === 'textarea')
+  field().props.onChange({ target: { value: '내 계획' } })
+  shown = project({ plan: '팀원이 고친 계획', version: 5 })
+  findElement(render(), (node) => node.type === 'form').props.onSubmit({ preventDefault() {} })
+  await settled()
+  assert.equal(sent[0][1].expectedVersion, 4)
 })
 
 // ---------------------------------------------------------------------------
