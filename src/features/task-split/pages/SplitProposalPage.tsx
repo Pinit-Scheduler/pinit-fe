@@ -10,8 +10,10 @@ import { adminNames } from '@features/spaces/unavailable'
 import type { SplitPiece } from '../api/splitProposals'
 import PieceDialog from '../components/PieceDialog'
 import PieceSummary from '../components/PieceSummary'
+import ProjectNameLine from '../components/ProjectNameLine'
 import SplitMap from '../components/SplitMap'
 import SplitProposalNotice from '../components/SplitProposalNotice'
+import SplitReportView from '../components/SplitReportView'
 import { useSplitApply } from '../hooks/useSplitApply'
 import { useSplitCommands } from '../hooks/useSplitCommands'
 import { useSplitProposal } from '../hooks/useSplitProposal'
@@ -27,6 +29,7 @@ import {
   droppedTitle,
   emptyText,
   originLine,
+  removedFromProposal,
 } from '../utils/splitProposalLabels'
 import '@features/task-map/TaskMapPage.css'
 import '../task-split.css'
@@ -55,7 +58,7 @@ function SplitProposal({ requestId }: { requestId: number }) {
   const commands = useSplitCommands()
   const { spaces } = useSpaces()
   const { applying, adminRefused, apply } = useSplitApply(requestId, state)
-  const [view, setView] = useState<'map' | 'list'>('map')
+  const [view, setView] = useState<'map' | 'list' | 'report'>('map')
   const [dialog, setDialog] = useState<{ key: string; editing: boolean } | null>(null)
   const { screen, draft, busy } = state
   // 고른 스페이스는 바꾸지 않는다. 요청의 스페이스를 알려 상단 띠가 다른 스페이스의 목적을 이 위에 두지 않게 한다.
@@ -90,6 +93,10 @@ function SplitProposal({ requestId }: { requestId: number }) {
   const { proposal, request } = screen.detail
   if (proposal == null) return null
   const { check } = draft
+  // 둘 다 서버가 줄 때만 있다. 보고서가 꺼졌거나 보고서 없이 만든 제안이면 예전 화면 그대로다.
+  const { project } = check
+  const { report } = proposal
+  const shownView = view === 'report' && !report ? 'map' : view
   const { made, stages, dropped } = viewOf(draft)
   const nameOf = (key: string) => titleOf(draft.pieces, key)
   const remove = (key: string) => {
@@ -165,10 +172,24 @@ function SplitProposal({ requestId }: { requestId: number }) {
   return (
     <section className="split-page split-page--proposal" aria-busy={busy || undefined}>
       <header className="split-page__header">
-        <div>
-          <p className="task-page__eyebrow">쪼개기 제안</p>
-          <h1 className="task-page__title">{proposal.originalTitle}</h1>
-          <p className="split-page__origin">{originLine(proposal, formatOrigin)}</p>
+        <div className="split-page__lead">
+          <p className="task-page__eyebrow">
+            {project ? '쪼개기 제안 · 만들 프로젝트' : '쪼개기 제안'}
+          </p>
+          {project ? (
+            <ProjectNameLine
+              name={project.name}
+              error={project.error ?? null}
+              disabled={locked}
+              onRename={state.rename}
+            />
+          ) : (
+            <h1 className="task-page__title">{proposal.originalTitle}</h1>
+          )}
+          {report && <p className="split-page__outcome">{report.outcome}</p>}
+          <p className="split-page__origin">
+            {originLine(proposal, formatOrigin, project?.name)}
+          </p>
           <p className="split-page__compare">
             {compare.before} → 조각 합계 <strong>{compare.after}</strong>
           </p>
@@ -221,12 +242,21 @@ function SplitProposal({ requestId }: { requestId: number }) {
 
       <div className="split-toolbar">
         <div className="split-view" role="group" aria-label="보기 방식">
-          <button type="button" aria-pressed={view === 'map'} onClick={() => setView('map')}>
+          <button type="button" aria-pressed={shownView === 'map'} onClick={() => setView('map')}>
             지도
           </button>
-          <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}>
+          <button type="button" aria-pressed={shownView === 'list'} onClick={() => setView('list')}>
             목록
           </button>
+          {report && (
+            <button
+              type="button"
+              aria-pressed={shownView === 'report'}
+              onClick={() => setView('report')}
+            >
+              보고서
+            </button>
+          )}
         </div>
         <button
           type="button"
@@ -251,7 +281,12 @@ function SplitProposal({ requestId }: { requestId: number }) {
         )}
       </div>
 
-      {view === 'map' ? (
+      {shownView === 'report' && report ? (
+        <SplitReportView
+          report={report}
+          piecesRemoved={removedFromProposal(proposal, draft.pieces)}
+        />
+      ) : shownView === 'map' ? (
         <SplitMap
           pieces={mapPieces}
           emptyReason={check.emptyReason}

@@ -5,6 +5,7 @@ import type {
   SplitOrderChoice,
   SplitPiece,
   SplitProposalView,
+  SplitReport,
 } from '../api/splitProposals'
 
 /** 제안 화면 문구(ui-design §5.5~§5.7·§6). 값은 모두 서버 검사 결과에서 온다. */
@@ -18,6 +19,7 @@ export const OVER_NOTE = '4시간 이상이에요. 그대로 만들 수 있지�
 export const EDITED_TOAST = '조각을 고쳤어요.'
 export const RENAMED_TOAST = '프로젝트 이름을 바꿨어요.'
 export const CYCLE = '순환'
+export const REPORT_AS_PROPOSED = '조각을 뺐어요. 보고서는 제안 때 기준이에요.'
 export const PREVIOUS_HELP = {
   label: '이전 조각',
   title: '이전 조각이란?',
@@ -31,10 +33,34 @@ export const expiredBody = (title: string | null): string =>
     title == null ? '원본은' : `원본 "${title}"은`
   } 그대로 있으며 다시 고칠 수 있어요.`
 
-/** 원본 마감이 없으면(null) 마감 칸을 뺀다. */
-export const originLine = (proposal: SplitProposalView, formatDay: FormatDay): string =>
+/** 보고서 보기의 절. 제목과 순서는 서버가 프로젝트의 계획으로 잇는 것과 같다. 빈 마일스톤은 뺀다. */
+export const reportSections = (report: SplitReport): { title: string; body: string }[] =>
   [
-    `원본 ${formatMinutesLabel(proposal.originalMinutes)}`,
+    { title: '목적', body: report.purpose },
+    { title: '달라지는 것', body: report.change },
+    { title: '마일스톤', body: report.milestones },
+    { title: '가이드라인', body: report.guidelines },
+    { title: '이렇게 나눈 이유', body: report.splitReason },
+  ].filter(({ body }) => body.trim() !== '')
+
+/** 제안이 만들기로 한 조각 가운데 지금 빠진 것이 있는가. */
+export const removedFromProposal = (proposal: SplitProposalView, pieces: SplitPiece[]): boolean =>
+  proposal.pieces.some(
+    (piece) => piece.selected && pieces.some((now) => now.key === piece.key && !now.selected),
+  )
+
+/** 원본 마감이 없으면(null) 마감 칸을 뺀다. 만들 프로젝트의 이름이 원본 제목과 다르면 원본 제목도 적는다. */
+export const originLine = (
+  proposal: SplitProposalView,
+  formatDay: FormatDay,
+  projectName: string | null = null,
+): string =>
+  [
+    `원본 ${
+      projectName == null || projectName === proposal.originalTitle
+        ? ''
+        : `“${proposal.originalTitle}” `
+    }${formatMinutesLabel(proposal.originalMinutes)}`,
     ...(proposal.originalDueDate == null ? [] : [`${formatDay(proposal.originalDueDate)} 마감`]),
     `${formatDay(proposal.expiresAt)}까지 보관`,
   ].join(' · ')
