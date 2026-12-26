@@ -118,13 +118,28 @@ export const inboxNote = (
   }
 }
 
-export type Disclosure = { title: string; lead: string; sends: string; withholds: string; result: string }
+/** `notice`는 전에 다른 안내에 동의한 회원에게만 있다. */
+export type Disclosure = { notice?: string; title: string; lead: string; sends: string; withholds: string; result: string }
 
 export const disclosureFor = (
   version: string,
   provider: string,
   quota: SplitQuota,
+  renewal = false,
 ): Disclosure | null => {
+  if (version === '2')
+    return {
+      ...(renewal ? { notice: '읽는 범위가 넓어졌어요.' } : {}),
+      title: '쪼개기에 AI를 써요',
+      lead: `작업을 나누려면 아래 내용을 외부 AI 제공자(${provider})에게 보내야 해요. ${
+        renewal ? '바뀐 내용을 확인하고 다시 동의해 주세요.' : '처음 한 번만 물어봐요.'
+      }`,
+      sends:
+        '이 작업의 제목·설명·마감·예상 시간·난이도, 내 난이도별 시간 보정 값, 그리고 AI가 같은 스페이스에서 찾아 읽는 것: 최근 90일 동안 끝낸 작업과 아직 하고 있는 작업의 제목·설명·날짜, 프로젝트의 이름·성과·계획과 완료 여부, 스페이스 목적. 함께 쓰는 스페이스에서는 내가 맡은 작업만 읽지만, 프로젝트와 스페이스 목적은 다른 참여자가 쓴 글도 읽어요.',
+      withholds:
+        '다른 스페이스의 내용, 다른 참여자가 맡은 작업, 함께 쓰는 스페이스의 담당자 없는 작업, 닉네임, 핀잇 안의 작업 번호',
+      result: `제안과 보고서는 보관함에 7일 동안 있어요. 만들면 조각을 담은 프로젝트가 새로 생겨요. ${spendsOne(quota)}`,
+    }
   if (version !== '1') return null
   return {
     title: '쪼개기에 AI를 써요',

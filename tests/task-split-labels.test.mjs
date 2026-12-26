@@ -129,7 +129,7 @@ test('안내 문구', () => {
 })
 
 test('모르는 안내 버전은 보이지 않는다', () => {
-  assert.equal(labels.disclosureFor('2', 'Anthropic', quota), null)
+  assert.equal(labels.disclosureFor('0', 'Anthropic', quota), null)
   assert.match(labels.disclosureFor('1', 'Anthropic', quota).lead, /외부 AI 제공자\(Anthropic\)/)
   assert.equal(labels.disclosureFor('1', 'Anthropic', quota).result, '제안은 보관함에 7일 동안 있어요. 오늘 3번 중 1번을 써요. 맡기고 나면 1번 남아요.')
 })
@@ -155,4 +155,22 @@ test('작업에 무엇을 보일지는 서버 값으로만 정한다', () => {
   assert.equal(entry.blockedText('ADMIN_ONLY', ['김서연']), '관리자 김서연님만 할 수 있어요.')
   assert.equal(entry.blockedText('HAS_LINKED_SCHEDULE', []), '일정에 넣은 작업은 쪼갤 수 없어요. 일정을 지우거나 연결을 푼 뒤 쪼개 주세요.')
   assert.equal(entry.blockedText('SOMETHING_NEW', []), '지금은 쪼갤 수 없어요.')
+})
+
+test('넓은 안내(2)는 읽는 범위를 적고, 전에 동의한 회원에게만 넓어졌다고 알린다', () => {
+  const quota = { limit: 3, used: 1, remaining: 2, resetsAt: '' }
+  const first = labels.disclosureFor('2', 'Anthropic', quota)
+  for (const part of ['같은 스페이스', '최근 90일', '프로젝트의 이름·성과·계획', '스페이스 목적', '다른 참여자가 쓴'])
+    assert.ok(first.sends.includes(part), part)
+  // 이제 보내는 것을 보내지 않는다고 적지 않는다.
+  assert.doesNotMatch(first.withholds, /프로젝트/)
+  assert.match(first.withholds, /다른 스페이스/)
+  assert.match(first.result, /프로젝트/)
+  assert.equal(first.notice, undefined)
+  assert.match(first.lead, /처음 한 번만 물어봐요/)
+  const again = labels.disclosureFor('2', 'Anthropic', quota, true)
+  assert.equal(again.notice, '읽는 범위가 넓어졌어요.')
+  assert.doesNotMatch(again.lead, /처음 한 번만/)
+  assert.equal(labels.disclosureFor('1', 'Anthropic', quota).notice, undefined)
+  assert.equal(labels.disclosureFor('3', 'Anthropic', quota), null)
 })

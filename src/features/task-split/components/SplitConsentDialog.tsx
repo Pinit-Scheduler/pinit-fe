@@ -11,7 +11,7 @@ type SplitConsentDialogProps = {
   onClose: () => void
 }
 
-/** 처음 쪼갤 때의 외부 전송 동의 창. 처음의 맡기기 확인을 겸한다. */
+/** 처음 쪼갤 때와 안내가 바뀌었을 때의 외부 전송 동의 창. 처음의 맡기기 확인을 겸한다. */
 const SplitConsentDialog = ({ disclosure, busy, onAgree, onClose }: SplitConsentDialogProps) => {
   const titleId = useId()
   const leadId = useId()
@@ -26,6 +26,7 @@ const SplitConsentDialog = ({ disclosure, busy, onAgree, onClose }: SplitConsent
     >
       <h2 id={titleId}>{disclosure.title}</h2>
       <p id={leadId} className="confirm-dialog__lead">
+        {disclosure.notice && <strong>{disclosure.notice} </strong>}
         {disclosure.lead}
       </p>
       <dl className="split-consent__list">
