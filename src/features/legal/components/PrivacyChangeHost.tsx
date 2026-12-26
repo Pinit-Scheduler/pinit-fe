@@ -42,9 +42,9 @@ const PrivacyChangeHost = ({ pathname }: { pathname: string }) => {
     >
       <h2 id={titleId}>개인정보처리방침이 {now < PRIVACY_CHANGES_AT ? '바뀌어요' : '바뀌었어요'}</h2>
       <p id={bodyId} className="confirm-dialog__lead terms-prompt__lead">
-        2027년 1월 2일부터 AI 기능이 외부 AI 제공자(Anthropic)에게 보내는 내용에 프로젝트의 이름·성과·계획이 더해져요.
+        2026년 12월 26일부터 AI 기능이 외부 AI 제공자(Anthropic)에게 보내는 내용에 프로젝트의 이름·성과·계획이 더해져요.
         함께 쓰는 스페이스에서는 다른 회원이 AI 기능을 쓸 때도 스페이스의 목적과 프로젝트에 쓴 글을 보낼 수 있어요.{' '}
-        <LegalLink to="/privacy/2027-01-02">새 방침 보기</LegalLink>
+        <LegalLink to="/privacy/2026-12-26">새 방침 보기</LegalLink>
       </p>
       <div className="confirm-dialog__actions terms-prompt__actions">
         <button type="button" className="workspace-button workspace-button--primary" onClick={close}>
