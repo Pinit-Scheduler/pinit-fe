@@ -380,7 +380,7 @@ const projectCheckOf = (request: MockSplitRequest, sent: string | null) => {
         ? null
         : taken.deletedAt === null
           ? '이 스페이스에 같은 이름의 프로젝트가 이미 있어요. 다른 이름을 입력해 주세요.'
-          : '휴지통에 있는 프로젝트와 이름이 같아요. 다른 이름을 입력하거나 휴지통에서 그 프로젝트를 정리해 주세요.'
+          : '휴지통에 있는 프로젝트와 이름이 같아요. 다른 이름을 입력해 주세요.'
   return { name, nameMax: PROJECT_NAME_MAX, error }
 }
 
