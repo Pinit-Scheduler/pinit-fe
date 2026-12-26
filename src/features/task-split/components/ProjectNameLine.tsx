@@ -8,6 +8,8 @@ type ProjectNameLineProps = {
   disabled: boolean
   /** 받아들이면 null, 거부면 서버 문구, 확인하지 못했으면 undefined */
   onRename: (name: string) => Promise<string | null | undefined>
+  /** 고치는 칸이 열리고 닫힐 때. 열려 있으면 저장하지 않은 이름이 있을 수 있다. 바뀌지 않는 함수를 준다. */
+  onEditing?: (editing: boolean) => void
 }
 
 const ERROR_ID = 'split-project-name-error'
@@ -16,7 +18,13 @@ const ERROR_ID = 'split-project-name-error'
  * 만들 프로젝트의 이름. 화면 제목을 겸하고 그 자리에서 고친다. 쓸 수 있는 이름인지는 서버 검사가 정한다.
  * 받아들이지 않은 이름은 칸에 그대로 두어 이어 고칠 수 있게 한다.
  */
-export default function ProjectNameLine({ name, error, disabled, onRename }: ProjectNameLineProps) {
+export default function ProjectNameLine({
+  name,
+  error,
+  disabled,
+  onRename,
+  onEditing,
+}: ProjectNameLineProps) {
   const [text, setText] = useState<string | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
   const editButton = useRef<HTMLButtonElement>(null)
@@ -27,6 +35,12 @@ export default function ProjectNameLine({ name, error, disabled, onRename }: Pro
     if (wasEditing.current && !editing) editButton.current?.focus()
     wasEditing.current = editing
   }, [editing])
+  useEffect(() => {
+    onEditing?.(editing)
+    return () => onEditing?.(false)
+  }, [editing, onEditing])
+  // 칸을 막 열었으면 지금 이름을 고쳐야 하는 이유를 이어서 보인다.
+  const reason = refusal ?? (text === name ? error : null)
   const close = () => {
     setText(null)
     setRefusal(null)
@@ -78,15 +92,15 @@ export default function ProjectNameLine({ name, error, disabled, onRename }: Pro
         value={text}
         readOnly={disabled}
         aria-label="만들 프로젝트의 이름"
-        aria-invalid={refusal !== null}
-        aria-describedby={refusal ? ERROR_ID : undefined}
+        aria-invalid={reason !== null}
+        aria-describedby={reason ? ERROR_ID : undefined}
         onChange={(event) => {
           setText(event.target.value)
           setRefusal(null)
         }}
         onKeyDown={(event) => {
-          // 한글 조합 중의 Esc는 조합을 끝내는 데 쓰인다.
-          if (event.key === 'Escape' && !event.nativeEvent.isComposing) close()
+          // 한글 조합 중의 Esc는 조합을 끝내는 데 쓰인다. 확인을 기다리는 동안 닫으면 취소한 이름이 뒤늦게 반영된다.
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing && !disabled) close()
         }}
       />
       <button type="button" className="workspace-button" disabled={disabled} onClick={close}>
@@ -99,9 +113,9 @@ export default function ProjectNameLine({ name, error, disabled, onRename }: Pro
       >
         저장
       </button>
-      {refusal && (
+      {reason && (
         <p id={ERROR_ID} className="split-piece__problem" role="alert">
-          {refusal}
+          {reason}
         </p>
       )}
     </form>

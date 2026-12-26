@@ -160,7 +160,7 @@ test('작업에 무엇을 보일지는 서버 값으로만 정한다', () => {
 test('넓은 안내(2)는 읽는 범위를 적고, 전에 동의한 회원에게만 넓어졌다고 알린다', () => {
   const quota = { limit: 3, used: 1, remaining: 2, resetsAt: '' }
   const first = labels.disclosureFor('2', 'Anthropic', quota)
-  for (const part of ['같은 스페이스', '최근 90일', '프로젝트의 이름·성과·계획', '스페이스 목적', '다른 참여자가 쓴'])
+  for (const part of ['같은 스페이스', '최근 90일', '프로젝트의 이름·성과·계획', '스페이스 목적', '다른 참여자가 쓴', '마감이 지났는지'])
     assert.ok(first.sends.includes(part), part)
   // 이제 보내는 것을 보내지 않는다고 적지 않는다.
   assert.doesNotMatch(first.withholds, /프로젝트/)

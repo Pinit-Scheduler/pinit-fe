@@ -104,6 +104,8 @@ const walk = async (page, viewport) => {
   await step('name-taken', async () => {
     await button(proposal, '이름 고치기').click()
     await nameField.fill('이직 준비')
+    assert.ok(await button(proposal, '만들기').isDisabled(), '저장하지 않은 이름이 있으면 만들지 않는다')
+    await visible(proposal, '고치던 이름을 저장하거나 취소해 주세요.')
     await button(proposal, '저장').click()
     await visible(proposal, /같은 이름의 프로젝트가 이미 있어요/)
     assert.equal(await nameField.inputValue(), '이직 준비')

@@ -94,3 +94,43 @@ test('바꾸지 않은 이름은 보내지 않는다', async () => {
   assert.equal(sent, 0)
   assert.ok(!same.input())
 })
+test('고치는 칸이 열려 있는 동안을 알려 저장하지 않은 이름으로 만들지 않게 한다', () => {
+  const runtime = hookRuntime()
+  const { Name } = loadView({ ...runtime.react, useEffect: (run) => void run() })
+  const seen = []
+  const render = () => runtime.render(() => Name(nameLine({ onEditing: (open) => seen.push(open) })))
+  findElement(render(), (el) => el.type === 'button').props.onClick()
+  render()
+  assert.equal(seen.at(-1), true)
+  findElement(render(), (el) => el.type === 'button' && el.props.children === '취소').props.onClick()
+  render()
+  assert.equal(seen.at(-1), false)
+})
+test('확인을 기다리는 동안에는 Esc로 닫지 않는다. 닫으면 취소한 이름이 뒤늦게 반영된다', () => {
+  const runtime = hookRuntime()
+  const { Name } = loadView(runtime.react)
+  let disabled = false
+  const render = () => runtime.render(() => Name(nameLine({ disabled })))
+  findElement(render(), (el) => el.type === 'button').props.onClick()
+  const input = () => findElement(render(), (el) => el.type === 'input')
+  const esc = () => input().props.onKeyDown({ key: 'Escape', nativeEvent: { isComposing: false } })
+  disabled = true
+  esc()
+  assert.ok(input(), '아직 열려 있다')
+  disabled = false
+  esc()
+  assert.ok(!input())
+})
+test('이름에 고칠 이유가 있으면 칸을 열어도 이유가 남고, 글을 바꾸면 사라진다', () => {
+  const runtime = hookRuntime()
+  const { Name } = loadView(runtime.react)
+  const render = () => runtime.render(() => Name(nameLine({ error: '이미 있어요.' })))
+  findElement(render(), (el) => el.type === 'button').props.onClick()
+  const input = () => findElement(render(), (el) => el.type === 'input')
+  const alert = () => findElement(render(), (el) => el.props?.role === 'alert')
+  assert.equal(input().props['aria-invalid'], true)
+  assert.equal(alert().props.children, '이미 있어요.')
+  input().props.onChange({ target: { value: '다른 이름' } })
+  assert.ok(!alert())
+  assert.equal(input().props['aria-invalid'], false)
+})

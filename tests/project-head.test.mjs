@@ -360,6 +360,25 @@ test('editing the plan sends only the plan and allows the length the server allo
   assert.match(String(findElement(failed.render(), (node) => node.props?.role === 'alert').props.children), /^계획을 저장하지 못했어요\./)
 })
 
+test('a save carries the version the edit started from, so a newer plan is never overwritten', async () => {
+  const runtime = hookRuntime()
+  const sent = []
+  const { ProjectTextEditor } = loadHead({
+    react: { ...runtime.react, useId: () => 'id', useLayoutEffect() {} },
+    jsx: { jsx: element, jsxs: element },
+    api: { updateProject: async (...args) => sent.push(args) },
+    calls: {},
+  })
+  let shown = project({ plan: '처음 계획', version: 4 })
+  const render = () => runtime.render(ProjectTextEditor, { project: shown, field: 'plan', close() {} })
+  const field = () => findElement(render(), (node) => node.type === 'textarea')
+  field().props.onChange({ target: { value: '내 계획' } })
+  shown = project({ plan: '팀원이 고친 계획', version: 5 })
+  findElement(render(), (node) => node.type === 'form').props.onSubmit({ preventDefault() {} })
+  await settled()
+  assert.equal(sent[0][1].expectedVersion, 4)
+})
+
 // ---------------------------------------------------------------------------
 // Where the head appears
 // ---------------------------------------------------------------------------

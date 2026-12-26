@@ -60,6 +60,7 @@ function SplitProposal({ requestId }: { requestId: number }) {
   const { applying, adminRefused, apply } = useSplitApply(requestId, state)
   const [view, setView] = useState<'map' | 'list' | 'report'>('map')
   const [dialog, setDialog] = useState<{ key: string; editing: boolean } | null>(null)
+  const [naming, setNaming] = useState(false)
   const { screen, draft, busy } = state
   // 고른 스페이스는 바꾸지 않는다. 요청의 스페이스를 알려 상단 띠가 다른 스페이스의 목적을 이 위에 두지 않게 한다.
   const requestSpaceId = state.request?.spaceId ?? null
@@ -123,6 +124,8 @@ function SplitProposal({ requestId }: { requestId: number }) {
   const activeInfo = active ? infoOf(check, active.key) : undefined
   const compare = compareLine(proposal, check)
   const summary = applySummary(check)
+  // 저장하지 않은 이름을 두고 만들면 옛 이름으로 만들어진다.
+  const warn = naming ? '고치던 이름을 저장하거나 취소해 주세요.' : summary.warn
   const members = spaces.find((space) => space.id === request.spaceId)?.members ?? []
   // 같은 요청의 버리기·되돌리기가 오가는 동안에는 만들기와 버리기를 받지 않는다.
   const commandPending = commands.pending.has(request.requestId)
@@ -172,7 +175,7 @@ function SplitProposal({ requestId }: { requestId: number }) {
   return (
     <section className="split-page split-page--proposal" aria-busy={busy || undefined}>
       <header className="split-page__header">
-        <div className="split-page__lead">
+        <div className={project || report ? 'split-page__lead' : undefined}>
           <p className="task-page__eyebrow">
             {project ? '쪼개기 제안 · 만들 프로젝트' : '쪼개기 제안'}
           </p>
@@ -182,6 +185,7 @@ function SplitProposal({ requestId }: { requestId: number }) {
               error={project.error ?? null}
               disabled={locked}
               onRename={state.rename}
+              onEditing={setNaming}
             />
           ) : (
             <h1 className="task-page__title">{proposal.originalTitle}</h1>
@@ -366,12 +370,14 @@ function SplitProposal({ requestId }: { requestId: number }) {
       <footer className="split-apply">
         <div className="split-apply__summary" aria-live="polite">
           <strong>{summary.main}</strong>
-          <span data-warn={summary.warn !== '' || undefined}>{summary.warn}</span>
+          <span data-warn={warn !== '' || undefined}>{warn}</span>
         </div>
         <button
           type="button"
           className="workspace-button workspace-button--primary"
-          disabled={!check.canApply || busy || applying || adminRefused || commandPending}
+          disabled={
+            !check.canApply || busy || applying || adminRefused || commandPending || naming
+          }
           onClick={() => void apply()}
         >
           {applying ? '만드는 중…' : '만들기'}

@@ -59,7 +59,8 @@ export function ProjectTextEditor({
   const hintId = useId()
   const { addToast } = useToast()
   const { max, label, placeholder, failure: failed } = FIELDS[name]
-  const saved = project[name] ?? ''
+  // 고치는 동안 목록이 다시 읽혀도 열었을 때의 글과 판을 쓴다. 새 판을 보내면 그 사이 다른 사람이 고친 글을 덮는다.
+  const [{ saved, version }] = useState({ saved: project[name] ?? '', version: project.version })
   const [text, setText] = useState(saved)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -93,7 +94,7 @@ export function ProjectTextEditor({
     try {
       await updateProject(project.id, {
         [name]: text,
-        expectedVersion: project.version,
+        expectedVersion: version,
       })
       addToast('저장했어요.', 'success')
       workspaceChanged()
