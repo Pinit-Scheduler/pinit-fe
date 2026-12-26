@@ -5,16 +5,21 @@ import { UNDO_TOAST_MS } from '@features/trash/hooks/useTrashUndo'
 import {
   checkSplitDraft,
   fetchSplitDetail,
+  type SplitDraft,
   type SplitDraftAction,
+  type SplitCheck,
   type SplitFieldError,
   type SplitPiece,
 } from '../api/splitProposals'
 import type { SplitRequestItem } from '../api/splitRequests'
-import { stashDraft, takeDraft } from '../utils/draftStash'
+import { stashDraft, takeDraft, type KeptDraft } from '../utils/draftStash'
 import {
   adoptCheck,
+  adoptName,
   initDraft,
+  keptOf,
   piecesAfter,
+  projectNameOf,
   resetToFirst,
   restoreTo,
   undoLast,
@@ -22,6 +27,7 @@ import {
 } from '../utils/splitDraft'
 import {
   EDITED_TOAST,
+  RENAMED_TOAST,
   removedToast,
   restoredToast,
 } from '../utils/splitProposalLabels'
@@ -44,6 +50,8 @@ export type SplitProposalState = {
   include: (key: string) => void
   /** 통과하면 null, 거부면 그 조각의 오류. 요청이 실패하면 빈 배열 */
   confirm: (next: SplitPiece) => Promise<SplitFieldError[] | null>
+  /** 만들 프로젝트의 이름을 바꾼다. 통과하면 null, 거부면 서버 문구, 요청이 실패하면 undefined(쓰던 이름을 그대로 둔다) */
+  rename: (name: string) => Promise<string | null | undefined>
   undo: () => void
   reset: () => void
   /** 제안을 다시 읽는다 */
@@ -81,7 +89,7 @@ export const useSplitProposal = (requestId: number): SplitProposalState => {
   const toastsRef = useRef<number[]>([])
   // 맡아 둔 조각(고치던 그대로). 준비된 제안이 받아들이거나 제안이 더는 준비됨이 아닐 때까지 들고 있어,
   // 첫 읽기가 실패한 뒤 "다시 시도"도 이 조각으로 연다. 그 전에 떠나면 돌려놓는다.
-  const keptRef = useRef<SplitPiece[] | null>(null)
+  const keptRef = useRef<KeptDraft | null>(null)
 
   const commitDraft = useCallback((next: DraftState | null) => {
     draftRef.current = next
@@ -105,7 +113,7 @@ export const useSplitProposal = (requestId: number): SplitProposalState => {
    * 없으면 받은 제안과 첫 검사 결과로 시작한다. 요청이 아직 READY인데 거부되면 한 번만 다시 읽는다.
    */
   const open = useCallback(
-    (keep: SplitPiece[] | null): Promise<void> => {
+    (keep: KeptDraft | null): Promise<void> => {
       const turn = ++turnRef.current
       const live = () => turn === turnRef.current
       const read = async (retried: boolean): Promise<void> => {
@@ -126,10 +134,13 @@ export const useSplitProposal = (requestId: number): SplitProposalState => {
           let start = initDraft(proposal.pieces, check)
           if (keep) {
             const pieces = proposal.pieces.map(
-              (piece) => keep.find((kept) => kept.key === piece.key) ?? piece,
+              (piece) => keep.pieces.find((kept) => kept.key === piece.key) ?? piece,
             )
             try {
-              const rechecked = await checkSplitDraft(requestId, { pieces })
+              const rechecked = await checkSplitDraft(requestId, {
+                pieces,
+                projectName: keep.projectName,
+              })
               if (!live()) return
               start = initDraft(pieces, rechecked)
             } catch (error) {
@@ -166,7 +177,7 @@ export const useSplitProposal = (requestId: number): SplitProposalState => {
 
   /** 화면이 그대로면 검사 중처럼 두고 다시 읽는다. 안내 화면이었으면 불러오는 중으로 바꾼다. */
   const reread = useCallback(
-    (keep: SplitPiece[] | null) => {
+    (keep: KeptDraft | null) => {
       if (draftRef.current) setBusy(true)
       else show({ kind: 'loading' })
       void open(keep)
@@ -209,37 +220,33 @@ export const useSplitProposal = (requestId: number): SplitProposalState => {
     [commitDraft, setBusy, dismissToast],
   )
 
-  const send = useCallback(
-    async (action: SplitDraftAction, edited?: SplitPiece): Promise<SplitFieldError[] | null> => {
-      const before = draftRef.current
-      if (!before || busyRef.current || heldRef.current) return []
-      const pieces = piecesAfter(before, action, edited)
+  /** 바꿀 모습을 검사받는다. 실패했거나(알림은 여기서 한다) 그사이 낡은 응답이면 null. */
+  const checkChange = useCallback(
+    async (before: DraftState, change: SplitDraft): Promise<SplitCheck | null> => {
       const turn = ++turnRef.current
       setBusy(true)
-      let check
       try {
-        check = await checkSplitDraft(requestId, { pieces, action })
+        const check = await checkSplitDraft(requestId, change)
+        if (turn !== turnRef.current) return null
+        setBusy(false)
+        return check
       } catch (error) {
-        if (turn !== turnRef.current) return []
+        if (turn !== turnRef.current) return null
         setBusy(false)
         const failure = checkFailureOf(error)
         if (failure.kind === 'toast') addToast(failure.message, 'error')
-        else if (failure.screen.kind === 'reload') reread(before.pieces)
+        else if (failure.screen.kind === 'reload') reread(keptOf(before))
         else show(failure.screen)
-        return []
+        return null
       }
-      if (turn !== turnRef.current) return []
-      setBusy(false)
-      const adopted = adoptCheck(before, pieces, check, action)
-      if (!adopted.accepted) return adopted.errors
-      commitDraft(adopted.state)
-      const title = titleIn(pieces, action.key)
-      const message =
-        action.type === 'EXCLUDE'
-          ? removedToast(title)
-          : action.type === 'INCLUDE'
-            ? restoredToast(title)
-            : EDITED_TOAST
+    },
+    [requestId, addToast, reread, setBusy, show],
+  )
+
+  /** 바꾼 모습을 받아들이고 되돌리기가 달린 토스트로 알린다. */
+  const commitChange = useCallback(
+    (before: DraftState, next: DraftState, message: string) => {
+      commitDraft(next)
       // 토스트의 되돌리기는 나중에 눌린다. 바꾸기 전 모습과 그때의 기록 깊이를 지금 잡아 둔다.
       const snapshot = { pieces: before.pieces, check: before.check }
       const depth = before.history.length
@@ -251,14 +258,48 @@ export const useSplitProposal = (requestId: number): SplitProposalState => {
         },
       })
       toastsRef.current.push(toastId)
+    },
+    [addToast, commitDraft, rewind],
+  )
+
+  const rename = useCallback(
+    async (name: string): Promise<string | null | undefined> => {
+      const before = draftRef.current
+      if (!before || busyRef.current || heldRef.current) return undefined
+      const check = await checkChange(before, { pieces: before.pieces, projectName: name })
+      if (!check) return undefined
+      const { state, error } = adoptName(before, check)
+      if (error == null) commitChange(before, state, RENAMED_TOAST)
+      return error
+    },
+    [checkChange, commitChange],
+  )
+
+  const send = useCallback(
+    async (action: SplitDraftAction, edited?: SplitPiece): Promise<SplitFieldError[] | null> => {
+      const before = draftRef.current
+      if (!before || busyRef.current || heldRef.current) return []
+      const pieces = piecesAfter(before, action, edited)
+      const check = await checkChange(before, { pieces, action, projectName: projectNameOf(before) })
+      if (!check) return []
+      const adopted = adoptCheck(before, pieces, check, action)
+      if (!adopted.accepted) return adopted.errors
+      const title = titleIn(pieces, action.key)
+      const message =
+        action.type === 'EXCLUDE'
+          ? removedToast(title)
+          : action.type === 'INCLUDE'
+            ? restoredToast(title)
+            : EDITED_TOAST
+      commitChange(before, adopted.state, message)
       return null
     },
-    [requestId, addToast, commitDraft, reread, rewind, setBusy, show],
+    [checkChange, commitChange],
   )
 
   const setScreen = useCallback(
     (next: ProposalScreen) => {
-      if (next.kind === 'reload') reread(draftRef.current?.pieces ?? keptRef.current)
+      if (next.kind === 'reload') reread(draftRef.current ? keptOf(draftRef.current) : keptRef.current)
       else if (next.kind === 'ready') setScreenState(next)
       else show(next)
     },
@@ -273,9 +314,10 @@ export const useSplitProposal = (requestId: number): SplitProposalState => {
     exclude: (key) => void send({ type: 'EXCLUDE', key }),
     include: (key) => void send({ type: 'INCLUDE', key }),
     confirm: (next) => send({ type: 'CONFIRM', key: next.key }, next),
+    rename,
     undo: () => rewind(undoLast),
     reset: () => rewind(resetToFirst),
-    reload: () => reread(draftRef.current?.pieces ?? keptRef.current),
+    reload: () => reread(draftRef.current ? keptOf(draftRef.current) : keptRef.current),
     setScreen,
     setDraft: commitDraft,
     hold: (held) => {

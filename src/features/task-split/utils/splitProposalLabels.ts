@@ -16,6 +16,7 @@ export const EXPIRED_TITLE = '보관 기간이 끝난 제안이에요'
 export const EXPIRED_REOPEN = '원본 열어 다시 쪼개기'
 export const OVER_NOTE = '4시간 이상이에요. 그대로 만들 수 있지만 더 나누면 계획에 넣기 쉬워요.'
 export const EDITED_TOAST = '조각을 고쳤어요.'
+export const RENAMED_TOAST = '프로젝트 이름을 바꿨어요.'
 export const CYCLE = '순환'
 export const PREVIOUS_HELP = {
   label: '이전 조각',
@@ -91,8 +92,8 @@ export const orderChoiceNote = (choice: SplitOrderChoice): string => {
 export const removedToast = (title: string): string => `"${title}" 조각을 뺐어요.`
 export const restoredToast = (title: string): string => `"${title}" 조각을 다시 넣었어요.`
 
-export const madeToast = (created: number, notInherited: number): string =>
-  `조각 ${created}개를 만들었어요.${
+export const madeToast = (created: number, notInherited: number, withProject = false): string =>
+  `${withProject ? '프로젝트와 ' : ''}조각 ${created}개를 만들었어요.${
     notInherited > 0 ? ` 반복 작업과의 선후관계 ${notInherited}개는 잇지 못했어요.` : ''
   }`
 

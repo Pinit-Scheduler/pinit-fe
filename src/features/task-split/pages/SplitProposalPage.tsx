@@ -15,7 +15,7 @@ import SplitProposalNotice from '../components/SplitProposalNotice'
 import { useSplitApply } from '../hooks/useSplitApply'
 import { useSplitCommands } from '../hooks/useSplitCommands'
 import { useSplitProposal } from '../hooks/useSplitProposal'
-import { infoOf, viewOf } from '../utils/splitDraft'
+import { infoOf, keptOf, viewOf } from '../utils/splitDraft'
 import type { MapPiece } from '../utils/splitMapLayout'
 import { stashDraft, takeDraft } from '../utils/draftStash'
 import { SPLIT_INBOX_PATH, splitProposalPath } from '../utils/splitPaths'
@@ -190,7 +190,7 @@ function SplitProposal({ requestId }: { requestId: number }) {
                 },
                 {
                   onStart: () => {
-                    stashDraft(request.requestId, draft.pieces)
+                    stashDraft(request.requestId, keptOf(draft))
                     stashed = true
                   },
                   onUndone: () => navigate(splitProposalPath(request.requestId)),

@@ -88,7 +88,7 @@ test('열면 받은 제안과 첫 검사 결과로 시작한다', async () => {
   assert.equal(h.calls.check.length, 0)
 })
 test('맡아 둔 조각이 있으면 그것으로 다시 검사받아 연다', async () => {
-  stash.stashDraft(31, detail.proposal.pieces.map((piece) => ({ ...piece, title: '고친 ' + piece.title })))
+  stash.stashDraft(31, { pieces: detail.proposal.pieces.map((piece) => ({ ...piece, title: '고친 ' + piece.title })), projectName: null })
   const h = harness({ fetchSplitDetail: async () => detail, checkSplitDraft: async () => checked({ selectedCount: 2 }) })
   h.render(); await settle()
   const state = h.render()
@@ -200,12 +200,12 @@ test('화면을 떠난 뒤에 온 응답은 버린다', async () => {
   assert.equal(h.render().screen.kind, 'loading')
 })
 test('열기를 끝내기 전에 떠나면 맡아 둔 조각을 돌려놓는다', async () => {
-  stash.stashDraft(31, detail.proposal.pieces)
+  stash.stashDraft(31, { pieces: detail.proposal.pieces, projectName: null })
   const open = deferred()
   const h = harness({ fetchSplitDetail: () => open.promise })
   h.render()
   h.unmount()
-  assert.equal(stash.takeDraft(31).length, 2)
+  assert.equal(stash.takeDraft(31).pieces.length, 2)
 })
 test('되돌리기와 처음 제안으로는 서버를 부르지 않는다', async () => {
   const h = harness({ fetchSplitDetail: async () => detail, checkSplitDraft: async (_, sent) => checked({ selectedCount: sent.pieces.filter((p) => p.selected).length, accepted: true }) })
@@ -247,7 +247,7 @@ test('화면을 떠나면 이 화면이 띄운 되돌리기 토스트를 닫는�
 })
 
 test('첫 읽기가 실패한 뒤 다시 시도해도 맡아 둔 조각을 잇는다', async () => {
-  stash.stashDraft(31, detail.proposal.pieces.map((piece) => ({ ...piece, title: '고친 ' + piece.title })))
+  stash.stashDraft(31, { pieces: detail.proposal.pieces.map((piece) => ({ ...piece, title: '고친 ' + piece.title })), projectName: null })
   const answers = [async () => { throw new Error('offline') }, async () => detail]
   const h = harness({ fetchSplitDetail: () => answers.shift()(), checkSplitDraft: async () => checked() })
   h.render(); await settle()
@@ -262,15 +262,15 @@ test('첫 읽기가 실패한 뒤 다시 시도해도 맡아 둔 조각을 잇�
   assert.equal(stash.takeDraft(31), null)
 })
 test('첫 읽기가 실패한 채 떠나면 맡아 둔 조각을 돌려놓는다', async () => {
-  stash.stashDraft(31, detail.proposal.pieces)
+  stash.stashDraft(31, { pieces: detail.proposal.pieces, projectName: null })
   const h = harness({ fetchSplitDetail: async () => { throw new Error('offline') } })
   h.render(); await settle()
   assert.equal(h.render().screen.kind, 'error')
   h.unmount()
-  assert.equal(stash.takeDraft(31).length, 2)
+  assert.equal(stash.takeDraft(31).pieces.length, 2)
 })
 test('맡아 둔 조각을 다시 검사하지 못하면 받은 제안으로 열고 알린다', async () => {
-  stash.stashDraft(31, detail.proposal.pieces.map((piece) => ({ ...piece, title: '고친 ' + piece.title })))
+  stash.stashDraft(31, { pieces: detail.proposal.pieces.map((piece) => ({ ...piece, title: '고친 ' + piece.title })), projectName: null })
   const h = harness({ fetchSplitDetail: async () => detail, checkSplitDraft: async () => { throw new Error('offline') } })
   h.render(); await settle()
   const state = h.render()
@@ -297,4 +297,68 @@ test('토스트의 되돌리기를 차례와 다르게 눌러도 기록과 조�
   h.render().exclude('a'); await settle()
   h.render().undo()
   assert.ok(h.dismissed.includes(3))
+})
+
+// 만들 프로젝트의 이름. 서버가 검사 결과에 되돌려 준 이름이 지금 이름이다.
+const TAKEN = '이 스페이스에 같은 이름의 프로젝트가 이미 있어요. 다른 이름을 입력해 주세요.'
+const withName = {
+  fetchSplitDetail: async () => ({ ...detail, check: checked({ project: { name: '큰 일', nameMax: 80, error: null } }) }),
+  checkSplitDraft: async (_, sent) => {
+    const name = (sent.projectName ?? '큰 일').trim()
+    return checked({
+      accepted: sent.action ? true : null,
+      selectedCount: sent.pieces.filter((p) => p.selected).length,
+      project: { name, nameMax: 80, error: name === '겹침' ? TAKEN : null },
+    })
+  },
+}
+test('이름을 고치면 조각과 함께 검사받고 되돌릴 수 있다', async () => {
+  const h = harness(withName)
+  h.render(); await settle()
+  assert.equal(await h.render().rename(' 발표 준비 '), null)
+  assert.equal(h.render().draft.check.project.name, '발표 준비')
+  assert.equal(h.calls.check[0].draft.pieces.length, 2)
+  assert.equal(h.calls.check[0].draft.action, undefined)
+  assert.equal(h.toasts[0][0], '프로젝트 이름을 바꿨어요.')
+  h.render().exclude('a'); await settle()
+  assert.equal(h.calls.check[1].draft.projectName, '발표 준비', '조각을 바꿔도 이름을 함께 보낸다')
+  h.render().undo()
+  h.render().undo()
+  assert.equal(h.render().draft.check.project.name, '큰 일')
+})
+test('거부된 이름은 서버 문구를 돌려주고 아무것도 바꾸지 않는다', async () => {
+  const h = harness(withName)
+  h.render(); await settle()
+  assert.equal(await h.render().rename('겹침'), TAKEN)
+  assert.equal(h.render().draft.check.project.name, '큰 일')
+  assert.equal(h.render().draft.history.length, 0)
+  assert.equal(h.toasts.length, 0)
+})
+test('이름을 확인하지 못하면 알리고, 쓰던 이름을 둘 수 있게 undefined를 준다', async () => {
+  const h = harness({ ...withName, checkSplitDraft: async () => { throw new Error('offline') } })
+  h.render(); await settle()
+  assert.equal(await h.render().rename('발표 준비'), undefined)
+  assert.equal(h.toasts[0][1], 'error')
+  assert.equal(h.render().busy, false)
+})
+test('맡아 둔 이름으로 다시 열고, 열기 전에 떠나면 이름도 돌려놓는다', async () => {
+  stash.stashDraft(31, { pieces: detail.proposal.pieces, projectName: '발표 준비' })
+  const h = harness(withName)
+  h.render(); await settle()
+  assert.equal(h.calls.check[0].draft.projectName, '발표 준비')
+  assert.equal(h.render().draft.check.project.name, '발표 준비')
+  h.render().reload(); await settle()
+  assert.equal(h.render().draft.check.project.name, '발표 준비', '다시 읽어도 남는다')
+  h.unmount()
+  stash.stashDraft(31, { pieces: detail.proposal.pieces, projectName: '발표 준비' })
+  const leaving = harness({ fetchSplitDetail: () => deferred().promise })
+  leaving.render()
+  leaving.unmount()
+  assert.equal(stash.takeDraft(31).projectName, '발표 준비')
+})
+test('프로젝트를 만들지 않는 서버에는 이름을 보내지 않는다', async () => {
+  const h = harness({ fetchSplitDetail: async () => detail, checkSplitDraft: async () => checked({ accepted: true }) })
+  h.render(); await settle()
+  h.render().exclude('a'); await settle()
+  assert.equal(h.calls.check[0].draft.projectName, null)
 })
