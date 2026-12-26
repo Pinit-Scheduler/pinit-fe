@@ -98,6 +98,9 @@ const inboxRow = (page, title) => page.locator('.split-row').filter({ hasText: t
 
 const login = async (page) => {
   await page.goto(`${origin}/login`)
+  // 이 걷기는 보고서가 꺼진 서버의 화면을 본다. 켜진 화면은 report.mjs가 걷는다.
+  await page.waitForFunction(() => window.__pinitMock?.split)
+  await page.evaluate(() => { window.__pinitMock.split.settings.reportEnabled = false })
   await page.getByPlaceholder('아이디를 입력하세요').fill('demo')
   await page.getByPlaceholder('비밀번호를 입력하세요').fill('demo1234')
   await button(page, '로그인').click()
@@ -105,6 +108,12 @@ const login = async (page) => {
   // 처음 들어오면 뜨는 둘러보기를 닫는다.
   const skip = page.getByRole('button', { name: '건너뛰기', exact: true })
   await skip.waitFor({ timeout: 3000 }).then(() => skip.click(), () => {})
+  // 그날 첫 로그인은 하루 열기로 간다. 주소를 앱 안에서 바꿔 일정 화면에서 시작한다.
+  await page.getByRole('heading', { name: '오늘 하루를 열어 볼까요?' }).waitFor()
+  await page.evaluate(() => {
+    window.history.pushState({}, '', '/app/schedules')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
   // 단계 사이의 시간에 결과가 흔들리지 않게 자동 준비를 끈다.
   await page.waitForFunction(() => window.__pinitMock?.split)
   await page.evaluate(() => window.__pinitMock.split.setAutoFinish(null))
@@ -734,7 +743,6 @@ const walkProposal = async (page, viewport) => {
           apply: disabled('.split-apply button'),
         }
       })
-      await mock(page, () => window.__pinitMock.setLatency(0))
       note(viewport, 'applying locks', locked)
       for (const [name, states] of Object.entries(locked))
         assert.ok(states.length > 0 && states.every(Boolean), `만드는 동안 ${name}이 켜져 있다(${JSON.stringify(states)})`)
@@ -745,6 +753,8 @@ const walkProposal = async (page, viewport) => {
         .evaluateAll((items) => items.map((item) => `${item.getAttribute('aria-label') ?? item.textContent.trim()}:${item.disabled}`))
       note(viewport, 'applying dialog buttons', dialogButtons)
       assert.ok(dialogButtons.length > 0 && dialogButtons.every((line) => line.endsWith(':true')), `만드는 동안 조각 창의 버튼이 켜져 있다(${dialogButtons})`)
+      // 확인이 끝난 뒤에 되돌린다. mock은 요청을 처리하고 나서 늦춤 값을 읽어서, 일찍 되돌리면 늦춰지지 않는다.
+      await mock(page, () => window.__pinitMock.setLatency(0))
       await page.waitForURL(/\/app\/task-map$/)
       await toast(page, '조각 5개를 만들었어요.')
       await toastAction(page, '조각 5개를 만들었어요.').waitFor()

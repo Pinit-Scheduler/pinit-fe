@@ -8,6 +8,19 @@
 - API 기준: `pinit-monolith`의 ADR-0035(`docs/modular-monolith-migration/adr/0035-llm-task-split.md`) §8·§9·§13·§14, X2 구현 코드, S5~S7은 BE X4 계획(`pinit-docs/docs/superpowers/plans/2026-11-17-task-split-x4-proposal-apply.md`).
 - 구현 위치: `src/features/task-split/`(`api/`, `utils/`, `hooks/`, `components/`, `pages/SplitInboxPage.tsx`·`SplitProposalPage.tsx`), 알림 `src/features/notices/`, 알림 설정 `src/features/settings/`, 공용 확인 창 `src/shared/components/common/confirm.ts`·`ConfirmHost.tsx`, 공용 "?" 설명 `src/shared/components/common/TermHelp.tsx`, mock `src/mocks/taskSplit.ts`·`taskSplitProposal.ts`·`taskSplitCheck.ts`·`notices.ts`.
 
+## 보고서와 만들 프로젝트(2026-12-26, ADR-0048)
+
+서버가 보고서를 켠 때만 보이는 화면이다. 켜고 끄는 값은 요약의 `reportEnabled`와 제안의 `report`·`check.project`로 온다. 셋 중 어느 것도 오지 않으면 아래 절들이 적은 지금까지의 화면 그대로다.
+
+- **동의**: 안내 버전 `2`의 문구를 더했다. 전에 버전 `1`에 동의한 회원(`consent.renewal`)에게는 `읽는 범위가 넓어졌어요.`를 앞에 보인다. 모르는 버전은 지금처럼 새로 고침을 안내한다.
+- **제안 화면**: 제목 자리가 만들 프로젝트의 이름이고 바로 아래에 성과가 있다. `이름 고치기`로 그 자리에서 고치며, 쓸 수 있는 이름인지는 서버 검사가 정한다. 거부된 이름은 칸에 남겨 이어 고친다. 원본 제목은 이름과 다를 때만 원본 줄에 적는다. 보기 전환에 `보고서`(목적·달라지는 것·마일스톤·가이드라인·이렇게 나눈 이유)를 더했다. 조각을 빼면 `조각을 뺐어요. 보고서는 제안 때 기준이에요.`를 보인다.
+- **만들기**: `applySplit`에 `projectName`을 함께 보내고, 끝나면 새 프로젝트를 고른 작업 맵으로 간다. 되돌리면 프로젝트 선택을 풀고 고친 이름과 조각을 그대로 되살린다.
+- **프로젝트 화면**: 성과 아래에 `계획`이 접혀 있고 펼쳐서 고친다(5,000자). 계획이 비어 있고 고칠 권한도 없으면 아무것도 보이지 않는다.
+- **mock**: 개발 서버의 mock은 보고서를 켠 채로 시작한다. `__pinitMock.split.settings.reportEnabled = false`면 꺼진 서버의 화면이고, `previouslyConsented = true`면 다시 동의받는 회원이다. 테스트에서는 꺼진 채로 시작한다.
+- **화면 확인**: `node qa/task-split/report.mjs`가 켜진 화면을, `node qa/task-split/local.mjs`가 꺼진 화면을 걷는다.
+
+서비스 워커 캐시는 `pinit-cache-v58`이다.
+
 ## 사용자 흐름
 
 ### 맡기기

@@ -23,3 +23,7 @@ Playwright는 [qa/plan-integration](../plan-integration/README.md)과 같이 `qa
 선택 환경 변수: `QA_VIEWPORT=mobile|desktop`(한 뷰포트만), `QA_VERBOSE=1`(측정값을 단계마다 찍는다), `QA_FAILED_DIR`(실패한 단계의 화면을 남길 폴더. 없으면 운영체제 임시 폴더).
 
 실제 서버·인증·실시간 스트림·푸시·서비스 워커는 이 확인의 범위가 아니다.
+
+## 보고서가 켜진 화면
+
+`node qa/task-split/report.mjs`는 서버가 보고서를 켠 때의 화면을 걷는다(다시 받는 동의, 보고서 보기, 이름 충돌과 긴 이름, 조각을 뺀 뒤의 안내, 만들기와 되돌리기, 프로젝트의 계획). 포트는 5196이고 캡처는 `screenshots/report-{mobile|desktop}-{번호}-{이름}[-dark].png`다. `local.mjs`는 보고서를 끄고 시작한다.
