@@ -23,9 +23,17 @@ export type SplitQuota = {
 }
 export type SplitSummary = {
   available: boolean
-  consent: { currentVersion: string; consented: boolean; provider: string }
+  consent: {
+    currentVersion: string
+    consented: boolean
+    /** 전에 동의했지만 안내가 바뀌어 다시 물어야 한다. 예전 서버는 주지 않는다. */
+    renewal?: boolean
+    provider: string
+  }
   quota: SplitQuota
   archiveCount: number
+  /** 보고서, 프로젝트로 만들기, 프로젝트의 계획 칸을 보일지. 예전 서버는 주지 않는다. */
+  reportEnabled?: boolean
 }
 export type SplitRequestItem = {
   requestId: number

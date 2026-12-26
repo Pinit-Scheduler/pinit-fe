@@ -8,7 +8,7 @@ test('요약과 보관함은 보이는 요청만 센다', async () => {
   const summary = await api('/v2/task-splits/summary')
   assert.equal(summary.status, 200)
   assert.equal(summary.body.available, true)
-  assert.equal(JSON.stringify(summary.body.consent), '{"currentVersion":"1","consented":false,"provider":"Anthropic"}')
+  assert.equal(JSON.stringify(summary.body.consent), '{"currentVersion":"1","consented":false,"renewal":false,"provider":"Anthropic"}')
   assert.equal(summary.body.quota.limit, 3)
   assert.equal(summary.body.quota.remaining, 2)
   assert.equal(summary.body.archiveCount, 7)

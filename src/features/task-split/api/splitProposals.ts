@@ -26,6 +26,15 @@ export type SplitPiece = DraftPiece & {
     evidenceTitle: string
   } | null
 }
+/** 보고서 여섯 글. 성과용 문장(`outcome`)은 화면 머리에, 나머지는 보고서 보기에 둔다. `milestones`는 비어 있을 수 있다. */
+export type SplitReport = {
+  outcome: string
+  purpose: string
+  change: string
+  milestones: string
+  guidelines: string
+  splitReason: string
+}
 export type SplitProposalView = {
   originalTitle: string
   originalMinutes: number
@@ -34,6 +43,8 @@ export type SplitProposalView = {
   violationRemaining: boolean
   factors: Record<string, number>
   pieces: SplitPiece[]
+  /** 보고서 없이 만든 제안이거나 서버가 보고서를 끄면 없다. */
+  report?: SplitReport | null
 }
 export type SplitCheck = {
   pieces: {
@@ -74,13 +85,20 @@ export type SplitCheck = {
     dueMin: string | null
     dueMax: string | null
   }
+  /** 만들 프로젝트의 이름 검사. 서버가 프로젝트를 함께 만들 때만 있다. `name`은 보낸 이름에서 앞뒤 공백을 뗀 값이다. */
+  project?: { name: string; nameMax: number; error?: string | null } | null
 }
 
 export type SplitFieldError = SplitCheck['pieces'][number]['errors'][number]
 export type SplitCheckPiece = SplitCheck['pieces'][number]
 export type SplitOrderChoice = SplitCheckPiece['orderChoices'][number]
 export type SplitDraftAction = { type: 'CONFIRM' | 'EXCLUDE' | 'INCLUDE'; key: string }
-export type SplitDraft = { pieces: SplitPiece[]; action?: SplitDraftAction }
+export type SplitDraft = {
+  pieces: SplitPiece[]
+  action?: SplitDraftAction
+  /** 만들 프로젝트의 이름. 없으면(null) 보내지 않고 서버가 원본 제목을 쓴다. */
+  projectName?: string | null
+}
 export type SplitDetail = {
   request: SplitRequestItem
   proposal?: SplitProposalView | null
@@ -92,6 +110,8 @@ export type SplitApplyResult = {
   createdEdges: { fromTaskId: number; toTaskId: number }[]
   notInherited: { taskId: number; direction: 'BEFORE' | 'AFTER'; reason: string }[]
   trashedTaskId: number
+  /** 함께 만든 프로젝트. 만들지 않았으면 없다. */
+  projectId?: number | null
 }
 
 /** 서버가 읽는 여덟 칸만 남긴다. `exclusion`·`dueDateAdjusted`는 저장된 제안의 값을 서버가 쓴다. */
@@ -110,16 +130,21 @@ export const toDraftPieces = (pieces: SplitPiece[]): DraftPiece[] =>
 export const fetchSplitDetail = (requestId: number, signal?: AbortSignal) =>
   httpClient<SplitDetail>(buildApiUrl(`/task-splits/${requestId}`, 'v2'), { signal })
 
+/** 이름은 모를 때만 뺀다. 빈 이름도 보내야 서버가 이유를 말한다. */
+const nameOf = (projectName?: string | null) => (projectName == null ? {} : { projectName })
+
 export const checkSplitDraft = (requestId: number, draft: SplitDraft) =>
   httpClient<SplitCheck>(buildApiUrl(`/task-splits/${requestId}/check`, 'v2'), {
     method: 'POST',
-    json: draft.action
-      ? { pieces: toDraftPieces(draft.pieces), action: draft.action }
-      : { pieces: toDraftPieces(draft.pieces) },
+    json: {
+      pieces: toDraftPieces(draft.pieces),
+      ...(draft.action ? { action: draft.action } : {}),
+      ...nameOf(draft.projectName),
+    },
   })
 
-export const applySplit = (requestId: number, pieces: SplitPiece[]) =>
+export const applySplit = (requestId: number, pieces: SplitPiece[], projectName?: string | null) =>
   httpClient<SplitApplyResult>(buildApiUrl(`/task-splits/${requestId}/apply`, 'v2'), {
     method: 'POST',
-    json: { pieces: toDraftPieces(pieces) },
+    json: { pieces: toDraftPieces(pieces), ...nameOf(projectName) },
   })

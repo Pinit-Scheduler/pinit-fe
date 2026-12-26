@@ -37,6 +37,7 @@ export type MockProject = {
   spaceId: number
   name: string
   outcome: string | null
+  plan?: string | null
   completed: boolean
   version: number
   deletedAt: string | null

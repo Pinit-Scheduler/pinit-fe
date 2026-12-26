@@ -54,6 +54,8 @@ export type Project = {
   spaceId: number
   name: string
   outcome: string | null
+  /** 성과까지 가는 계획. 예전 서버는 주지 않는다. */
+  plan?: string | null
   completed: boolean
   version: number
   deletedAt?: string | null
@@ -99,6 +101,7 @@ export type ProjectInput = {
   spaceId: number
   name: string
   outcome?: string | null
+  plan?: string | null
   expectedVersion?: number
 }
 /** ADR-0030 §3: 네 상태는 겹치지 않고 합이 total이다. */

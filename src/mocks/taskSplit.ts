@@ -39,7 +39,8 @@ dayjs.extend(timezone)
  */
 
 const ZONE_ID = 'Asia/Seoul'
-const DISCLOSURE_VERSION = '1'
+/** 보고서가 켜지면 더 넓은 범위를 읽어 새 안내를 받는다(ADR-0048). */
+const disclosureVersion = () => (mockSplitSettings.reportEnabled ? '2' : '1')
 const PROVIDER = 'Anthropic'
 const DEMO = 1
 const TEAMMATE = 3
@@ -85,6 +86,10 @@ export const mockSplitSettings = {
   consented: false,
   used: 1,
   limit: 3,
+  /** 보고서, 프로젝트로 만들기, 계획 칸. 개발 서버에서는 `mockServer.ts`가 켠다. */
+  reportEnabled: false,
+  /** 옛 안내에 동의한 적이 있는 회원인지. */
+  previouslyConsented: false,
 }
 let consentedAt: string | null = null
 
@@ -373,23 +378,25 @@ const summary = (actor: number) =>
   json({
     available: mockSplitSettings.available,
     consent: {
-      currentVersion: DISCLOSURE_VERSION,
+      currentVersion: disclosureVersion(),
       consented: mockSplitSettings.consented,
+      renewal: !mockSplitSettings.consented && mockSplitSettings.previouslyConsented,
       provider: PROVIDER,
     },
     quota: quotaOf(),
     archiveCount: inboxOf(actor).length,
+    reportEnabled: mockSplitSettings.reportEnabled,
   })
 
 const consent = async (request: Request) => {
   const body = await readJson<{ disclosureVersion?: string }>(request)
-  if (body?.disclosureVersion !== DISCLOSURE_VERSION)
+  if (body?.disclosureVersion !== disclosureVersion())
     return splitFailure('SPLIT_CONSENT_OUTDATED', MESSAGES.consentOutdated, 409, {
-      currentDisclosureVersion: DISCLOSURE_VERSION,
+      currentDisclosureVersion: disclosureVersion(),
     })
   if (!mockSplitSettings.consented || !consentedAt) consentedAt = nowIso()
   mockSplitSettings.consented = true
-  return json({ disclosureVersion: DISCLOSURE_VERSION, consentedAt })
+  return json({ disclosureVersion: disclosureVersion(), consentedAt })
 }
 
 const submit = async (actor: number, request: Request) => {
@@ -398,7 +405,7 @@ const submit = async (actor: number, request: Request) => {
     return splitFailure('SPLIT_UNAVAILABLE', MESSAGES.unavailable, 503)
   if (!mockSplitSettings.consented)
     return splitFailure('SPLIT_CONSENT_REQUIRED', MESSAGES.consentRequired, 409, {
-      currentDisclosureVersion: DISCLOSURE_VERSION,
+      currentDisclosureVersion: disclosureVersion(),
     })
   const taskId = Number(body?.taskId)
   const task = mockTasks.find((item) => item.id === taskId)

@@ -9,6 +9,8 @@ export type SplitUndoApplyReason =
   | 'ORIGINAL_CHANGED'
   | 'PERMISSION'
   | 'PIECES_CHANGED'
+  | 'PROJECT_CHANGED'
+  | 'PROJECT_NOT_EMPTY'
 export type SplitUndoDiscardReason =
   | 'STATE'
   | 'EXPIRED'
