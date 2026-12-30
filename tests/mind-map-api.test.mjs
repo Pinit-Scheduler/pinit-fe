@@ -36,6 +36,9 @@ test('경로, 메서드, 본문, keepalive', async () => {
   ])
   assert.equal(JSON.stringify(requests[1].options.json), '{"expectedVersion":3,"saveId":"s","root":{"id":"r"}}')
   assert.equal(requests[1].options.keepalive, true)
+  await api.saveMindMap({ expectedVersion: 3, saveId: 's', removed: ['a'], changed: [] })
+  assert.equal(requests[3].options.method, 'PATCH')
+  assert.equal(JSON.stringify(requests[3].options.json), '{"expectedVersion":3,"saveId":"s","removed":["a"],"changed":[]}')
   assert.equal(JSON.stringify(requests[2].options.json), '{"nodeId":"c"}')
 })
 

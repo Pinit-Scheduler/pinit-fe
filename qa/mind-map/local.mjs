@@ -345,7 +345,7 @@ const CONFLICT_TOAST = '다른 곳에서 마인드맵이 먼저 바뀌었어요.
 const CURSOR_WAIT = 1000
 const LEFT_SAVE_FAILED = '마인드맵의 마지막 변경을 저장하지 못했어요. 마인드맵을 다시 열면 이어서 저장해요.'
 const LEFT_CHANGE_LOST = '마인드맵의 마지막 변경을 저장하지 못했어요. 그사이 다른 곳에서 바뀌어 최신 내용을 불러왔어요.'
-/** 저장(`PUT /v2/mind-map`)이 실패할 때 앱의 HTTP 도우미가 남기는 console error. */
+/** 저장(`PATCH`·`PUT /v2/mind-map`)이 실패할 때 앱의 HTTP 도우미가 남기는 console error. */
 const saveError = (statuses) => new RegExp(`API Error.*status: (${statuses}).*/v2/mind-map\\b`)
 
 const branchCount = async (page) => Number((await counts(page).locator('strong').first().innerText()).trim())
@@ -405,7 +405,7 @@ const closeToasts = async (page) => {
 }
 
 /**
- * 맵 저장(`PUT /v2/mind-map`, 기억한 가지 저장은 빼고)이 동시에 몇 개 열려 있었는지 센다. mock은 화면 안의 `fetch`에서 답해
+ * 맵 저장(`PATCH`·`PUT /v2/mind-map`, 기억한 가지 저장은 빼고)이 동시에 몇 개 열려 있었는지 센다. mock은 화면 안의 `fetch`에서 답해
  * 네트워크 요청이 생기지 않으므로(`page.on('request')`에 잡히지 않는다) 화면의 `fetch`를 감싸 센다.
  */
 const countSaves = (page) =>
@@ -417,7 +417,7 @@ const countSaves = (page) =>
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
-      const isSave = method === 'PUT' && new URL(url, window.location.href).pathname === '/v2/mind-map'
+      const isSave = (method === 'PUT' || method === 'PATCH') && new URL(url, window.location.href).pathname === '/v2/mind-map'
       const saves = window.__mindMapSaves
       if (isSave) {
         saves.open += 1
@@ -433,7 +433,7 @@ const countSaves = (page) =>
   })
 
 /**
- * 켜 두는 동안 맵 저장(`PUT /v2/mind-map`)을 모두 500으로 답한다. `failNextSave`는 한 번뿐이라, 떠나는 순간의
+ * 켜 두는 동안 맵 저장(`PATCH`·`PUT /v2/mind-map`)을 모두 500으로 답한다. `failNextSave`는 한 번뿐이라, 떠나는 순간의
  * 저장(글 확정과 페이지가 사라질 때의 저장)이 다 실패하는 경우를 화면의 `fetch`를 감싸 만든다.
  */
 const failSaves = (page, on) =>
@@ -445,7 +445,7 @@ const failSaves = (page, on) =>
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
-      const isSave = method === 'PUT' && new URL(url, window.location.href).pathname === '/v2/mind-map'
+      const isSave = (method === 'PUT' || method === 'PATCH') && new URL(url, window.location.href).pathname === '/v2/mind-map'
       if (!isSave || !window.__mindMapFailSaves) return original(input, init)
       const body = { status: 500, error: 'Internal Server Error', message: '마인드맵을 저장하지 못했어요.', path: '/v2/mind-map' }
       return new Response(JSON.stringify(body), { status: 500, headers: { 'Content-Type': 'application/json' } })
