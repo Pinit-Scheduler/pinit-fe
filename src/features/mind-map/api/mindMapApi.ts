@@ -2,11 +2,11 @@ import { buildApiUrl } from '@shared/api/config'
 import { getRequestFailureMessage, readFailureMessage } from '@shared/api/errorMessage'
 import { httpClient } from '@shared/api/httpClient'
 import type { Limits } from '../model/editor'
+import type { MindMapSaveRequest } from '../model/saveRequest'
 import type { MindMapNode } from '../model/tree'
 
 /** `GET /v2/mind-map`(ADR-0036 §5). `cursorNodeId`는 서버가 보정한 값이라 늘 나무에 있다. */
 export type MindMapResponse = { version: number; root: MindMapNode; cursorNodeId: string; limits: Limits }
-export type MindMapSaveRequest = { expectedVersion: number; saveId: string; root: MindMapNode }
 /** 400 `ErrorResponse`의 `errors[i]`. 나무 규칙 위반이면 `nodeId`가 가지 id, `rule`이 규칙 이름이다. */
 export type Violation = { nodeId: string; rule: string; reason: string }
 export type SaveFailure =
@@ -21,12 +21,13 @@ const CONFLICT_FALLBACK = '다른 곳에서 마인드맵이 먼저 바뀌었어�
 export const fetchMindMap = (signal?: AbortSignal) =>
   httpClient<MindMapResponse>(MIND_MAP_URL(), { signal })
 
+/** 나무 전체는 `PUT`, 바뀐 가지만이면 `PATCH`(ADR-0049). */
 export const saveMindMap = (
   request: MindMapSaveRequest,
   options: { signal?: AbortSignal; keepalive?: boolean } = {},
 ) =>
   httpClient<{ version: number }>(MIND_MAP_URL(), {
-    method: 'PUT',
+    method: 'root' in request ? 'PUT' : 'PATCH',
     json: request,
     signal: options.signal,
     keepalive: options.keepalive,
@@ -61,6 +62,11 @@ const violationsOf = (errors: unknown): Violation[] =>
         }]
       })
     : []
+
+/**
+ * 바뀐 가지만 보낸 저장을 서버가 적용할 수 없다고 답했다. 저장되지 않은 것이 확실하므로 나무 전체로 다시 보내도 된다.
+ */
+export const refusedChanges = (error: unknown): boolean => answered(error)?.status === 400
 
 /**
  * 저장 실패를 저장기의 세 사건으로 가른다. 409 `VERSION_CONFLICT`만 충돌이다(최신을 받아들인다).

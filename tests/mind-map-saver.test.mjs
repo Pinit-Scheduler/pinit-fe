@@ -10,6 +10,7 @@ import { loadModules } from './support/mocks.mjs'
 const models = loadModules()
 const machine = models('src/features/mind-map/model/saveMachine.ts')
 const tree = models('src/features/mind-map/model/tree.ts')
+const saveRequests = models('src/features/mind-map/model/saveRequest.ts')
 
 /** 훅 파일을 react 없이 불러 그 안의 저장기 생성 함수만 쓴다. */
 const load = (relativePath, dependencies = {}) => {
@@ -34,6 +35,7 @@ const api = load('../src/features/mind-map/api/mindMapApi.ts', {
 })
 const saverModule = load('../src/features/mind-map/hooks/useMindMapSaver.ts', {
   '../model/saveMachine': machine,
+  '../model/saveRequest': saveRequests,
   '../model/tree': tree,
   '../api/mindMapApi': api,
   '../api/mindMapQuery': {},
@@ -49,6 +51,9 @@ const node = (id, text, children = []) => ({ id, text, collapsed: false, check: 
 const LIMITS = { maxBranches: 500, maxTextLength: 100, maxDepth: 32 }
 const map = (version, root = node('r', '내 계획')) => ({ version, root, cursorNodeId: 'r', limits: LIMITS })
 const json = (root) => tree.treeJson(root)
+const { applyChanges } = models('src/features/mind-map/model/changes.ts')
+/** 서버가 `base`에 그 요청을 받아들인 뒤의 나무. */
+const savedBy = (request, base = node('r', '내 계획')) => request.root ?? applyChanges(base, request).root
 const CONFLICT_FALLBACK = '다른 곳에서 마인드맵이 먼저 바뀌었어요. 최신 내용을 불러왔어요.'
 
 /** 손으로 돌리는 시계. */
@@ -117,7 +122,7 @@ const harness = () => {
 const plain = (value) => JSON.parse(JSON.stringify(value))
 const status = ({ saver, view }) => machine.saveStatus(saver.getState(), json(view.confirmed))
 
-test('바로 저장은 확정된 나무를 보내고 성공하면 카드가 읽는 값을 바꾼다', async () => {
+test('바로 저장은 바뀐 가지만 보내고 성공하면 카드가 읽는 값을 바꾼다', async () => {
   const h = harness()
   h.saver.adopt(map(3))
   let notified = 0
@@ -126,7 +131,12 @@ test('바로 저장은 확정된 나무를 보내고 성공하면 카드가 읽�
   h.saver.changed('now')
   assert.equal(h.requests.length, 1)
   const [{ request, options }] = h.requests
-  assert.equal(JSON.stringify(request), JSON.stringify({ expectedVersion: 3, saveId: 's1', root: h.view.confirmed }))
+  assert.deepEqual(plain(request), {
+    expectedVersion: 3,
+    saveId: 's1',
+    removed: [],
+    changed: [{ id: 'a', text: '이사', collapsed: false, check: 'NONE', place: { parentId: 'r', afterId: null } }],
+  })
   assert.equal(options.keepalive, false)
   assert.equal(status(h), 'saving')
   h.requests[0].resolve({ version: 4 })
@@ -205,7 +215,7 @@ test('페이지가 사라지면 쓰던 글을 확정한 나무를 바로 보내�
   h.saver.changed('later')
   h.saver.detach()
   assert.equal(h.requests.length, 1)
-  assert.equal(JSON.stringify(h.requests[0].request.root), json(h.view.leave))
+  assert.equal(json(savedBy(h.requests[0].request)), json(h.view.leave))
   assert.deepEqual(h.time.pending(), [15000])
   h.requests[0].resolve({ version: 4 })
   await settle()
@@ -230,7 +240,7 @@ test('탭을 닫으면 keepalive로 보낸다. 보내는 중이면 보내지 않
   h.saver.leave()
   assert.equal(h.requests.length, 1)
   assert.equal(h.requests[0].options.keepalive, true)
-  assert.equal(JSON.stringify(h.requests[0].request.root), json(h.view.leave))
+  assert.equal(json(savedBy(h.requests[0].request)), json(h.view.leave))
 
   const busy = harness()
   busy.saver.adopt(map(3))
@@ -348,7 +358,7 @@ test('저장이 가는 중에 나갔다 돌아와도 충돌로 안내하지 않�
           requests.push(() => {
             if (request.expectedVersion !== server.version)
               return reject(apiError('', 409, { code: 'VERSION_CONFLICT', latestVersion: server.version, lastSaveId: server.lastSaveId }))
-            Object.assign(server, { version: server.version + 1, root: request.root, lastSaveId: request.saveId })
+            Object.assign(server, { version: server.version + 1, root: plain(savedBy(request, server.root)), lastSaveId: request.saveId })
             resolve({ version: server.version })
           })
         }),
@@ -455,7 +465,10 @@ test('떠난 뒤 저장이 실패하면 알린다', async () => {
   assert.deepEqual(lost.orphaned, [])
 
   const rejected = leftPage('fail-rejected')
-  rejected.requests[0].reject(apiError('가지 글을 적어 주세요.', 400, { errors: [] }))
+  rejected.requests[0].reject(apiError('고친 내용을 맵에 반영하지 못했어요.', 400, { errors: [] }))
+  await settle()
+  assert.deepEqual(rejected.orphanFailures, [], '나무 전체로 한 번 더 보낸다')
+  rejected.requests[1].reject(apiError('가지 글을 적어 주세요.', 400, { errors: [] }))
   await settle()
   assert.deepEqual(rejected.orphanFailures, [LEFT_SAVE_FAILED])
 
@@ -500,10 +513,8 @@ test('떠난 뒤 실패한 변경은 다시 들어오면 이어서 저장한다'
   page.view.confirmed = resumed.root
   page.saver.changed('now')
   assert.equal(page.requests.length, 1)
-  assert.equal(
-    JSON.stringify(page.requests[0].request),
-    JSON.stringify({ expectedVersion: 3, saveId: 's1', root: left.view.leave }),
-  )
+  assert.equal(page.requests[0].request.expectedVersion, 3)
+  assert.equal(json(savedBy(page.requests[0].request)), json(left.view.leave))
   // 떠난 저장기는 더 보내지 않는다.
   left.saver.retry()
   assert.equal(left.requests.length, 1)
@@ -588,5 +599,76 @@ test('글을 쓰는 중에 숨으면 보내지 않고 떠날 때 쓰던 글까�
   h.saver.leave()
   assert.equal(h.requests.length, 1)
   assert.equal(h.requests[0].options.keepalive, true)
-  assert.equal(JSON.stringify(h.requests[0].request.root), json(h.view.leave))
+  assert.equal(json(savedBy(h.requests[0].request)), json(h.view.leave))
+})
+
+/** 저장된 맵(version 3)에서 첫 가지의 글을 바꿔 바로 저장한다. 바뀐 가지만 가는 크기다. */
+const editing = () => {
+  const h = harness()
+  const saved = node('r', '내 계획', [node('a', '이사'), node('b', '건강'), node('c', '여행')])
+  h.saver.adopt(map(3, saved))
+  h.view.confirmed = node('r', '내 계획', [node('a', '이사 준비'), ...saved.children.slice(1)])
+  h.saver.changed('now')
+  assert.equal('root' in h.requests[0].request, false)
+  return h
+}
+
+test('서버가 바뀐 가지를 받아들이지 않으면 같은 저장 번호로 나무 전체를 한 번 보낸다', async () => {
+  const saved = editing()
+  saved.requests[0].reject(apiError('', 400))
+  await settle()
+  assert.equal(saved.requests.length, 2)
+  assert.equal(status(saved), 'saving')
+  assert.deepEqual(plain(saved.requests[1].request), { expectedVersion: 3, saveId: 's1', root: saved.view.confirmed })
+  saved.requests[1].resolve({ version: 4 })
+  await settle()
+  assert.equal(status(saved), 'saved')
+  assert.equal(saved.saver.getState().version, 4)
+
+  const h = editing()
+  h.requests[0].reject(apiError('', 400))
+  await settle()
+  h.requests[1].reject(apiError('가지의 글이 비어 있어요.', 400, { errors: [] }))
+  await settle()
+  assert.equal(h.requests.length, 2, '나무 전체도 거절되면 그 이유로 끝난다')
+  assert.equal(h.saver.getState().failure, '가지의 글이 비어 있어요.')
+})
+
+test('충돌이나 응답을 잃은 저장은 나무 전체로 다시 보내지 않는다', async () => {
+  for (const error of [
+    apiError('', 409, { code: 'VERSION_CONFLICT', latestVersion: 5, lastSaveId: null }),
+    apiError('', 401),
+    apiError('', 503),
+    new TypeError('Failed to fetch'),
+  ]) {
+    const h = editing()
+    h.requests[0].reject(error)
+    await settle()
+    assert.equal(h.requests.length, 1)
+  }
+})
+
+test('응답을 잃은 뒤의 저장은 마지막으로 확인한 서버의 나무와 비교하고, 들어간 것을 알면 그 나무와 비교한다', async () => {
+  const h = editing()
+  h.requests[0].reject(apiError('', 503))
+  await settle()
+  const [a, b, c] = h.view.confirmed.children
+  h.view.confirmed = node('r', '내 계획', [a, { ...b, text: '검진' }, c])
+  h.saver.retry()
+  assert.deepEqual(h.requests[1].request.changed.map((change) => change.id).join(), 'a,b')
+  h.requests[1].reject(apiError('', 409, { code: 'VERSION_CONFLICT', latestVersion: 4, lastSaveId: 's1' }))
+  await settle()
+  assert.equal(h.requests[2].request.expectedVersion, 4)
+  assert.deepEqual(h.requests[2].request.changed.map((change) => change.id).join(), 'b')
+})
+
+test('맵이 64KB를 넘어도 고친 것이 작으면 탭을 닫을 때 보낸다', () => {
+  const h = harness()
+  const many = Array.from({ length: 999 }, (_, i) => node('n' + i, '가'.repeat(100)))
+  h.saver.adopt(map(3, node('r', '내 계획', many)))
+  h.view.leave = node('r', '내 계획', [{ ...many[0], text: '닫기 직전' }, ...many.slice(1)])
+  h.saver.leave()
+  assert.equal(h.requests.length, 1)
+  assert.equal(h.requests[0].options.keepalive, true)
+  assert.equal(h.requests[0].request.changed.length, 1)
 })

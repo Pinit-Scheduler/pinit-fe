@@ -17,8 +17,9 @@ const RULES = {
   ID_DUPLICATE: '같은 가지가 두 번 들어 있어요. 화면을 새로고침한 뒤 다시 시도해 주세요.',
   TEXT_EMPTY: '가지의 글이 비어 있어요. 글을 적거나 가지를 지워 주세요.',
   TEXT_TOO_LONG: '가지의 글은 100자까지 적을 수 있어요. 글을 줄여 주세요.',
-  TOO_MANY_BRANCHES: '가지는 주제를 포함해 500개까지 만들 수 있어요. 안 쓰는 가지를 지운 뒤 다시 시도해 주세요.',
+  TOO_MANY_BRANCHES: '가지는 주제를 포함해 1000개까지 만들 수 있어요. 안 쓰는 가지를 지운 뒤 다시 시도해 주세요.',
   TOO_DEEP: '가지는 주제 아래로 32단계까지 이어 만들 수 있어요. 단계를 줄여 주세요.',
+  CHANGE_NOT_APPLICABLE: '고친 내용을 맵에 반영하지 못했어요. 화면을 새로고침한 뒤 다시 시도해 주세요.',
 }
 const uuid = (i) => `6d6d00ff-0000-4000-8000-${String(i).padStart(12, '0')}`
 const node = (id, text = '가지', children = [], check = 'NONE') => ({ id, text, collapsed: false, check, children })
@@ -75,7 +76,7 @@ test('demo의 맵은 예시 나무와 기억한 가지를 준다', async () => {
   assert.equal(body.root.id, mm.mockMindMapRootId(1))
   assert.equal(ids.moving, '6d6d0001-0000-4000-8000-000000000001')
   assert.equal(body.cursorNodeId, mm.mockMindMapFixture.ids.packing)
-  assert.deepEqual(body.limits, { maxBranches: 500, maxTextLength: 100, maxDepth: 32 })
+  assert.deepEqual(body.limits, { maxBranches: 1000, maxTextLength: 100, maxDepth: 32 })
 })
 
 test('저장한 적 없는 회원은 주제 하나, version 0, 기억한 가지는 주제', async () => {
@@ -150,10 +151,10 @@ test('가지 수와 깊이는 그 위반 하나만', async () => {
   const { read, save, chain } = start()
   const { root } = await read()
   const wide = (n) => ({ ...root, children: Array.from({ length: n - 1 }, (_, i) => node(uuid(i + 1), i === 0 ? '' : '가지')) })
-  const tooMany = await save({ expectedVersion: 3, saveId: uuid(900), root: wide(501) })
+  const tooMany = await save({ expectedVersion: 3, saveId: uuid(900), root: wide(1001) })
   assert.equal(tooMany.status, 400)
   assert.deepEqual(tooMany.body.errors, [{ field: root.id, rejectedValue: 'TOO_MANY_BRANCHES', reason: RULES.TOO_MANY_BRANCHES }])
-  const full = { ...wide(500), children: wide(500).children.map((child) => ({ ...child, text: '가지' })) }
+  const full = { ...wide(1000), children: wide(1000).children.map((child) => ({ ...child, text: '가지' })) }
   assert.equal((await save({ expectedVersion: 3, saveId: uuid(901), root: full })).status, 200)
   const tooDeep = await save({ expectedVersion: 4, saveId: uuid(902), root: chain(33, root.id) })
   assert.equal(tooDeep.status, 400)
@@ -320,4 +321,33 @@ test('불러오기 실패는 한 번만', async () => {
   assert.deepEqual(failed.body.errors, [])
   assert.equal('code' in failed.body, false)
   assert.equal((await api('/v2/mind-map')).status, 200)
+})
+
+test('바뀐 가지만 저장한다', async () => {
+  const { api, mm, read } = start()
+  const { ids } = mm.mockMindMapFixture
+  const patch = (body) => api('/v2/mind-map', 'PATCH', { expectedVersion: 3, saveId: uuid(1), removed: [], changed: [], ...body })
+  const put = (id, text, place = null) => ({ id, text, collapsed: false, check: 'NONE', place })
+  const fields = ({ status, body }) => [status, body.errors.map((e) => e.field).join()]
+
+  assert.deepEqual(fields(await api('/v2/mind-map', 'PATCH', {})), [400, 'expectedVersion,saveId,removed,changed'])
+  assert.deepEqual(fields(await patch({ removed: [null], changed: [null, { check: 'MAYBE', place: {} }] })),
+    [400, 'removed[0],changed[0],changed[1].check,changed[1].id,changed[1].text,changed[1].collapsed,changed[1].place.parentId'])
+  assert.deepEqual(fields(await patch({ changed: 'x' })), [400, 'changed'])
+
+  const refused = await patch({ removed: [uuid(9)] })
+  assert.equal(refused.status, 400)
+  assert.deepEqual(refused.body.errors, [{ field: uuid(9), rejectedValue: 'CHANGE_NOT_APPLICABLE', reason: RULES.CHANGE_NOT_APPLICABLE }])
+  assert.equal((await patch({ changed: [put(ids.health, ' ')] })).body.errors[0].rejectedValue, 'TEXT_EMPTY')
+  assert.equal((await read()).version, 3)
+
+  const saved = await patch({ removed: [ids.moving], changed: [put(ids.health, ' 몸  돌보기 '), put(uuid(2), '새 가지', { parentId: ids.health, afterId: ids.checkup })] })
+  assert.deepEqual([saved.status, saved.body], [200, { version: 4 }])
+  const { root } = await read()
+  assert.equal(root.children.some((n) => n.id === ids.moving), false)
+  const health = root.children.find((n) => n.id === ids.health)
+  assert.equal(health.text, '몸 돌보기')
+  assert.equal(health.children[health.children.findIndex((n) => n.id === ids.checkup) + 1].id, uuid(2))
+  const conflict = await patch({ removed: [uuid(9)] })
+  assert.deepEqual([conflict.status, conflict.body.code, conflict.body.lastSaveId], [409, 'VERSION_CONFLICT', uuid(1)])
 })

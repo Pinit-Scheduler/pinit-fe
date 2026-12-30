@@ -1,3 +1,5 @@
+import type { PendingSave } from './saveRequest'
+
 export const SAVE_DEBOUNCE_MS = 1000
 export const CURSOR_DEBOUNCE_MS = 800
 export const SAVE_TIMEOUT_MS = 15000
@@ -38,11 +40,17 @@ export type SaveEvent =
   | { type: 'lost'; saveId: string; message: string }
   | { type: 'reloaded'; version: number; json: string }
 export type SaveEffect =
-  | { type: 'send'; saveId: string; expectedVersion: number; json: string; keepalive: boolean }
+  /** `baseJson`은 `expectedVersion`의 서버 나무로 아는 것이다. 바뀐 가지는 이것과 `json`을 비교해 정한다. */
+  | ({ type: 'send'; keepalive: boolean } & PendingSave)
   | { type: 'schedule'; ms: number }
   | { type: 'cancelSchedule' }
   | { type: 'reload'; message: string }
-export type SaveContext = { confirmedJson: string; newSaveId: () => string }
+export type SaveContext = {
+  confirmedJson: string
+  newSaveId: () => string
+  /** 그 저장이 실제로 보낼 본문의 바이트 수. */
+  bodyBytes: (save: PendingSave) => number
+}
 type Step = { state: SaveState; effects: SaveEffect[] }
 
 export const initialSave = (version: number, json: string): SaveState => ({
@@ -54,10 +62,6 @@ export const initialSave = (version: number, json: string): SaveState => ({
   failure: null,
   reloading: false,
 })
-
-/** `json`은 `treeJson`의 결과다. `JSON.stringify({ expectedVersion, saveId, root })`와 같은 바이트다. */
-export const requestBody = (saveId: string, expectedVersion: number, json: string): string =>
-  '{"expectedVersion":' + expectedVersion + ',"saveId":"' + saveId + '","root":' + json + '}'
 
 /**
  * 보내는 중인 저장 말고 더 보낼 것이 있는가. 응답을 잃은 저장이 있으면 서버의 나무를 모르므로,
@@ -85,11 +89,9 @@ export const focusAction = (input: {
   return 'refetch'
 }
 
-const utf8Length = (text: string): number => new TextEncoder().encode(text).length
-
 /** 탭을 닫는 순간에도 끝까지 보내 주는 전송(keepalive)에 실을 수 있는 본문인가. */
-const fitsKeepalive = (saveId: string, expectedVersion: number, json: string): boolean =>
-  utf8Length(requestBody(saveId, expectedVersion, json)) <= KEEPALIVE_LIMIT_BYTES
+const fitsKeepalive = (save: PendingSave, ctx: SaveContext): boolean =>
+  ctx.bodyBytes(save) <= KEEPALIVE_LIMIT_BYTES
 
 /**
  * 한 번에 하나만 보낸다. 보내는 중이면 응답 뒤로 미룬다. `keepalive`이면 본문이 한도 안일 때
@@ -100,11 +102,10 @@ const trySend = (state: SaveState, ctx: SaveContext, keepalive = false): Step =>
   if (state.inFlight) return { state: { ...state, queued: true }, effects: [] }
   if (!isDirty(state, ctx.confirmedJson)) return { state: { ...state, failure: null }, effects: [] }
   const inFlight = { saveId: ctx.newSaveId(), json: ctx.confirmedJson, expectedVersion: state.version }
+  const save = { ...inFlight, baseJson: state.serverJson }
   return {
     state: { ...state, inFlight },
-    effects: [
-      { type: 'send', ...inFlight, keepalive: keepalive && fitsKeepalive(inFlight.saveId, state.version, inFlight.json) },
-    ],
+    effects: [{ type: 'send', ...save, keepalive: keepalive && fitsKeepalive(save, ctx) }],
   }
 }
 
@@ -121,10 +122,11 @@ const flushQueued = (state: SaveState, ctx: SaveContext): Step =>
 const leave = (state: SaveState, ctx: SaveContext): Step => {
   if (state.reloading || state.inFlight || !isDirty(state, ctx.confirmedJson)) return { state, effects: [] }
   const saveId = ctx.newSaveId()
-  if (!fitsKeepalive(saveId, state.version, ctx.confirmedJson)) return { state, effects: [] }
+  const save = { saveId, expectedVersion: state.version, baseJson: state.serverJson, json: ctx.confirmedJson }
+  if (!fitsKeepalive(save, ctx)) return { state, effects: [] }
   return {
     state: { ...state, unanswered: [...state.unanswered, [saveId, ctx.confirmedJson]] },
-    effects: [{ type: 'send', saveId, expectedVersion: state.version, json: ctx.confirmedJson, keepalive: true }],
+    effects: [{ type: 'send', ...save, keepalive: true }],
   }
 }
 

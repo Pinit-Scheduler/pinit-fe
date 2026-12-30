@@ -7,11 +7,16 @@ const save = load('src/features/mind-map/model/saveMachine.ts')
 const plain = (value) => JSON.parse(JSON.stringify(value))
 const CONFLICT = '다른 곳에서 마인드맵이 먼저 바뀌었어요. 최신 내용을 불러온 뒤 다시 고쳐 주세요.'
 
+/** 상태 기계는 본문의 모양을 모른다. 여기서는 나무 전체를 보내는 것으로 센다. */
+const wholeBody = ({ saveId, expectedVersion, json }) =>
+  '{"expectedVersion":' + expectedVersion + ',"saveId":"' + saveId + '","root":' + json + '}'
+const bodyBytes = (pending) => new TextEncoder().encode(wholeBody(pending)).length
+
 /** 한 테스트 안에서 같은 저장 번호 공급자를 이어 쓰는 문맥 도우미. */
 const contexts = () => {
   let i = 0
   const newSaveId = () => 's' + ++i
-  return (confirmedJson) => ({ confirmedJson, newSaveId })
+  return (confirmedJson) => ({ confirmedJson, newSaveId, bodyBytes })
 }
 
 /** 사건을 차례로 보내고 마지막 상태와 마지막 사건의 효과를 돌려준다. `[사건, 확정된 나무]` 짝을 받는다. */
@@ -37,12 +42,12 @@ test('바로 저장은 곧바로, 나중 저장은 1초 뒤', () => {
   assert.deepEqual(scheduled.effects, [{ type: 'schedule', ms: 1000 }])
   const fired = run(scheduled.state, [[{ type: 'timer' }, 'B']], ctx)
   assert.deepEqual(fired.effects, [
-    { type: 'send', saveId: 's1', expectedVersion: 3, json: 'B', keepalive: false },
+    { type: 'send', saveId: 's1', expectedVersion: 3, baseJson: 'A', json: 'B', keepalive: false },
   ])
   const immediate = run(save.initialSave(3, 'A'), [[now, 'B']], contexts())
   assert.deepEqual(immediate.effects, [
     { type: 'cancelSchedule' },
-    { type: 'send', saveId: 's1', expectedVersion: 3, json: 'B', keepalive: false },
+    { type: 'send', saveId: 's1', expectedVersion: 3, baseJson: 'A', json: 'B', keepalive: false },
   ])
 })
 
@@ -60,7 +65,7 @@ test('보내는 동안 여러 번 바뀌어도 응답 뒤 한 번만 보낸다',
   assert.equal(save.saveStatus(state, 'E'), 'saving')
   const second = run(state, [[{ type: 'succeeded', saveId: 's1', version: 4 }, 'E']], ctx)
   assert.deepEqual(second.effects, [
-    { type: 'send', saveId: 's2', expectedVersion: 4, json: 'E', keepalive: false },
+    { type: 'send', saveId: 's2', expectedVersion: 4, baseJson: 'B', json: 'E', keepalive: false },
   ])
   assert.equal(second.state.queued, false)
   const done = run(second.state, [[{ type: 'succeeded', saveId: 's2', version: 5 }, 'E']], ctx)
@@ -110,7 +115,7 @@ test('응답을 잃은 내 저장의 409는 version만 맞추고 이어서 저�
   assert.deepEqual(lost.effects, [], '스스로 다시 보내지 않는다')
   const retried = run(lost.state, [[{ type: 'retry' }, 'C']], ctx)
   assert.deepEqual(retried.effects, [
-    { type: 'send', saveId: 's2', expectedVersion: 3, json: 'C', keepalive: false },
+    { type: 'send', saveId: 's2', expectedVersion: 3, baseJson: 'A', json: 'C', keepalive: false },
   ])
   const adopted = run(
     retried.state,
@@ -118,7 +123,7 @@ test('응답을 잃은 내 저장의 409는 version만 맞추고 이어서 저�
     ctx,
   )
   assert.deepEqual(adopted.effects, [
-    { type: 'send', saveId: 's3', expectedVersion: 4, json: 'C', keepalive: false },
+    { type: 'send', saveId: 's3', expectedVersion: 4, baseJson: 'B', json: 'C', keepalive: false },
   ])
   assert.equal(adopted.state.reloading, false)
   assert.equal(adopted.state.failure, null)
@@ -144,7 +149,7 @@ test('응답을 잃은 저장이 둘이고 409가 먼저 것을 가리키면 그
   assert.equal(state.version, 4)
   assert.deepEqual(plain(state.unanswered), [])
   assert.deepEqual(effects, [
-    { type: 'send', saveId: 's4', expectedVersion: 4, json: 'D', keepalive: false },
+    { type: 'send', saveId: 's4', expectedVersion: 4, baseJson: 'B', json: 'D', keepalive: false },
   ])
 })
 
@@ -181,7 +186,7 @@ test('응답을 잃은 저장이 있으면 서버의 나무로 되돌려도 보�
   assert.equal(save.saveStatus(lost.state, 'A'), 'failed')
   const retried = run(lost.state, [[{ type: 'retry' }, 'A']], ctx)
   assert.deepEqual(retried.effects, [
-    { type: 'send', saveId: 's2', expectedVersion: 3, json: 'A', keepalive: false },
+    { type: 'send', saveId: 's2', expectedVersion: 3, baseJson: 'A', json: 'A', keepalive: false },
   ])
   const adopted = run(
     retried.state,
@@ -189,7 +194,7 @@ test('응답을 잃은 저장이 있으면 서버의 나무로 되돌려도 보�
     ctx,
   )
   assert.deepEqual(adopted.effects, [
-    { type: 'send', saveId: 's3', expectedVersion: 4, json: 'A', keepalive: false },
+    { type: 'send', saveId: 's3', expectedVersion: 4, baseJson: 'B', json: 'A', keepalive: false },
   ])
 })
 
@@ -240,7 +245,7 @@ test('400은 저장하지 못함과 이유이고 응답을 잃은 저장이 아�
     contexts(),
   )
   assert.deepEqual(queued.effects, [
-    { type: 'send', saveId: 's2', expectedVersion: 3, json: 'C', keepalive: false },
+    { type: 'send', saveId: 's2', expectedVersion: 3, baseJson: 'A', json: 'C', keepalive: false },
   ])
   assert.equal(queued.state.queued, false)
   assert.deepEqual(plain(queued.state.unanswered), [])
@@ -250,7 +255,7 @@ test('떠날 때: 바뀐 것이 있으면 keepalive로 보낸다', () => {
   const ctx = contexts()
   const { state, effects } = run(save.initialSave(3, 'A'), [[{ type: 'leave' }, 'B']], ctx)
   assert.deepEqual(effects, [
-    { type: 'send', saveId: 's1', expectedVersion: 3, json: 'B', keepalive: true },
+    { type: 'send', saveId: 's1', expectedVersion: 3, baseJson: 'A', json: 'B', keepalive: true },
   ])
   // 응답을 받지 않는 저장이라 응답을 잃은 저장으로 둔다. 같은 version을 기대했다.
   assert.deepEqual(plain(state), { ...plain(save.initialSave(3, 'A')), unanswered: [['s1', 'B']] })
@@ -264,7 +269,7 @@ test('떠날 때 보낸 저장이 들어갔으면, 페이지가 돌아와 다음
   assert.equal(save.isDirty(left.state, 'B'), true)
   const next = run(left.state, [[now, 'C']], ctx)
   assert.deepEqual(sends(next.effects), [
-    { type: 'send', saveId: 's2', expectedVersion: 3, json: 'C', keepalive: false },
+    { type: 'send', saveId: 's2', expectedVersion: 3, baseJson: 'A', json: 'C', keepalive: false },
   ])
   const resumed = run(
     next.state,
@@ -272,7 +277,7 @@ test('떠날 때 보낸 저장이 들어갔으면, 페이지가 돌아와 다음
     ctx,
   )
   assert.deepEqual(resumed.effects, [
-    { type: 'send', saveId: 's3', expectedVersion: 4, json: 'C', keepalive: false },
+    { type: 'send', saveId: 's3', expectedVersion: 4, baseJson: 'B', json: 'C', keepalive: false },
   ])
   assert.equal(resumed.state.reloading, false)
 })
@@ -283,7 +288,7 @@ test('창이 숨으면 남은 변경을 바로 보내고(keepalive) 그 응답�
   const hidden = run(scheduled.state, [[{ type: 'hidden' }, 'B']], ctx)
   assert.deepEqual(hidden.effects, [
     { type: 'cancelSchedule' },
-    { type: 'send', saveId: 's1', expectedVersion: 3, json: 'B', keepalive: true },
+    { type: 'send', saveId: 's1', expectedVersion: 3, baseJson: 'A', json: 'B', keepalive: true },
   ])
   assert.equal(save.saveStatus(hidden.state, 'B'), 'saving')
   const done = run(hidden.state, [[{ type: 'succeeded', saveId: 's1', version: 4 }, 'B']], ctx)
@@ -320,17 +325,10 @@ test('떠날 때: 64KB를 넘는 본문은 보내지 않는다', () => {
   const korean = '{"x":"' + '가'.repeat(22000) + '"}'
   assert.deepEqual(run(save.initialSave(3, 'A'), [[{ type: 'leave' }, korean]], contexts()).effects, [])
   // 딱 한도인 본문은 보낸다.
-  const overhead = save.requestBody('s1', 3, '{"x":""}').length
+  const overhead = bodyBytes({ saveId: 's1', expectedVersion: 3, json: '{"x":""}' })
   const exact = '{"x":"' + 'a'.repeat(save.KEEPALIVE_LIMIT_BYTES - overhead) + '"}'
-  assert.equal(new TextEncoder().encode(save.requestBody('s1', 3, exact)).length, 65536)
+  assert.equal(bodyBytes({ saveId: 's1', expectedVersion: 3, json: exact }), 65536)
   assert.equal(sends(run(save.initialSave(3, 'A'), [[{ type: 'leave' }, exact]], contexts()).effects).length, 1)
-})
-
-test('본문은 JSON.stringify와 같은 바이트다', () => {
-  assert.equal(
-    save.requestBody('s1', 3, '{"id":"r"}'),
-    JSON.stringify({ expectedVersion: 3, saveId: 's1', root: { id: 'r' } }),
-  )
 })
 
 test('창이 다시 활성화될 때', () => {

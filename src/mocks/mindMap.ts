@@ -1,15 +1,16 @@
 import { mockCategoryOwnerId } from './categories'
+import { applyChanges, type TreeChanges } from '../features/mind-map/model/changes'
 import { normalizeText, textLength } from '../features/mind-map/model/text'
 import { subtreeHeight, totalNodes, type CheckState, type MindMapNode } from '../features/mind-map/model/tree'
 
 /**
- * `/v2/mind-map…` 개발용 모크(ADR-0036 §5). 서버의 근사다. 검사 순서는 BE와 같다: 본문 읽기 → 값의 종류 → 모양 →
- * version → 나무 규칙 → 탈퇴한 회원의 처음 저장. 응답 모양과 문구는 BE(pinit-monolith `MindMapControllerAdvice`)
+ * `/v2/mind-map…` 개발용 모크(ADR-0036 §5, ADR-0049). 서버의 근사다. 검사 순서는 BE와 같다: 본문 읽기 → 값의 종류 → 모양 →
+ * version → (PATCH면 변경 적용 →) 나무 규칙 → 탈퇴한 회원의 처음 저장. 응답 모양과 문구는 BE(pinit-monolith `MindMapControllerAdvice`)
  * 그대로다. 대조표는 FE `docs/mind-map.md`의 "계약 대조"에 있다.
  * 회원 1(demo)만 예시 맵을 갖고, 다른 회원은 저장한 적 없다. 상태는 이 모듈 변수에만 둔다.
  */
 
-export const MOCK_MIND_MAP_LIMITS = { maxBranches: 500, maxTextLength: 100, maxDepth: 32 }
+export const MOCK_MIND_MAP_LIMITS = { maxBranches: 1000, maxTextLength: 100, maxDepth: 32 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const CHECKS: readonly CheckState[] = ['NONE', 'OPEN', 'DONE']
@@ -30,8 +31,9 @@ const RULE_REASONS = {
   ID_DUPLICATE: '같은 가지가 두 번 들어 있어요. 화면을 새로고침한 뒤 다시 시도해 주세요.',
   TEXT_EMPTY: '가지의 글이 비어 있어요. 글을 적거나 가지를 지워 주세요.',
   TEXT_TOO_LONG: '가지의 글은 100자까지 적을 수 있어요. 글을 줄여 주세요.',
-  TOO_MANY_BRANCHES: '가지는 주제를 포함해 500개까지 만들 수 있어요. 안 쓰는 가지를 지운 뒤 다시 시도해 주세요.',
+  TOO_MANY_BRANCHES: '가지는 주제를 포함해 1000개까지 만들 수 있어요. 안 쓰는 가지를 지운 뒤 다시 시도해 주세요.',
   TOO_DEEP: '가지는 주제 아래로 32단계까지 이어 만들 수 있어요. 단계를 줄여 주세요.',
+  CHANGE_NOT_APPLICABLE: '고친 내용을 맵에 반영하지 못했어요. 화면을 새로고침한 뒤 다시 시도해 주세요.',
 } as const
 type Rule = keyof typeof RULE_REASONS
 
@@ -171,13 +173,40 @@ const nodeMismatch = (node: Body, path: string): string | null => {
   return null
 }
 
-const saveMismatch = (body: Body): string | null => {
+/** 바뀐 가지 저장의 `removed`·`changed`에서 값의 종류가 틀린 첫 곳. */
+const changesMismatch = (key: string, value: unknown): string | null => {
+  if (!Array.isArray(value)) return key
+  for (const [i, item] of value.entries()) {
+    if (item === null) continue
+    const at = `${key}[${i}]`
+    if (key === 'removed') {
+      if (typeof item !== 'string') return at
+      continue
+    }
+    if (!isObject(item)) return at
+    const { place, ...content } = item
+    const inner = nodeMismatch(content, at)
+    if (inner) return inner
+    if (place == null) continue
+    if (!isObject(place)) return `${at}.place`
+    for (const name of ['parentId', 'afterId']) {
+      if (place[name] != null && typeof place[name] !== 'string') return `${at}.place.${name}`
+    }
+  }
+  return null
+}
+
+const saveMismatch = (body: Body, method: 'PUT' | 'PATCH'): string | null => {
   for (const [key, value] of Object.entries(body)) {
     if (value === null) continue
     if (key === 'expectedVersion' && !Number.isInteger(value) && !(typeof value === 'string' && NUMERIC.test(value)))
       return key
     if (key === 'saveId' && typeof value !== 'string') return key
-    if (key === 'root') {
+    if (method === 'PATCH' && (key === 'removed' || key === 'changed')) {
+      const inner = changesMismatch(key, value)
+      if (inner) return inner
+    }
+    if (method === 'PUT' && key === 'root') {
       if (!isObject(value)) return key
       const inner = nodeMismatch(value, 'root')
       if (inner) return inner
@@ -186,13 +215,18 @@ const saveMismatch = (body: Body): string | null => {
   return null
 }
 
-/** 빠지거나 null이거나 모르는 체크 상태인 곳을 모두 모은다. 차례는 BE `MindMapNodeDto.toNode`와 같다. */
-const shapeErrors = (node: Body, path: string, errors: FieldError[]) => {
-  const { id, text, collapsed, check, children } = node
+/** 가지 내용의 빠진 칸. 차례는 BE와 같다. */
+const contentErrors = ({ id, text, collapsed, check }: Body, path: string, errors: FieldError[]) => {
   if (check == null || !CHECKS.includes(check as CheckState)) errors.push(shapeError(`${path}.check`, check))
   if (id == null) errors.push(shapeError(`${path}.id`, null))
   if (text == null) errors.push(shapeError(`${path}.text`, null))
   if (collapsed == null) errors.push(shapeError(`${path}.collapsed`, null))
+}
+
+/** 빠지거나 null이거나 모르는 체크 상태인 곳을 모두 모은다. 차례는 BE `MindMapNodeDto.toNode`와 같다. */
+const shapeErrors = (node: Body, path: string, errors: FieldError[]) => {
+  contentErrors(node, path, errors)
+  const { children } = node
   if (children == null) {
     errors.push(shapeError(`${path}.children`, null))
     return
@@ -204,9 +238,45 @@ const shapeErrors = (node: Body, path: string, errors: FieldError[]) => {
   }
 }
 
+/** 바뀐 가지 저장의 모양. 차례는 BE `MindMapPatchRequest.toChanges`와 같다. */
+const changesShapeErrors = ({ removed, changed }: Body, errors: FieldError[]) => {
+  if (removed == null) errors.push(shapeError('removed', null))
+  else
+    for (const [i, id] of (removed as unknown[]).entries()) {
+      if (id == null) errors.push(shapeError(`removed[${i}]`, null))
+    }
+  if (changed == null) {
+    errors.push(shapeError('changed', null))
+    return
+  }
+  for (const [i, change] of (changed as unknown[]).entries()) {
+    const at = `changed[${i}]`
+    if (change == null) {
+      errors.push(shapeError(at, null))
+      continue
+    }
+    contentErrors(change as Body, at, errors)
+    const place = (change as Body).place as Body | null | undefined
+    if (place != null && place.parentId == null) errors.push(shapeError(`${at}.place.parentId`, null))
+  }
+}
+
+const violation = (field: string, rule: Rule): FieldError => ({ field, rejectedValue: rule, reason: RULE_REASONS[rule] })
+
+/** 요청이 저장하려는 나무. 바뀐 가지만 왔으면 지금 나무에 적용한다. 적용할 수 없으면 그 위반이다. */
+const candidateTree = (body: Body, method: 'PUT' | 'PATCH', current: MindMapNode): MindMapNode | FieldError => {
+  if (method === 'PUT') return body.root as MindMapNode
+  const { removed, changed } = body as unknown as TreeChanges
+  const places = changed.map((change) => ({
+    ...change,
+    place: change.place ? { parentId: change.place.parentId, afterId: change.place.afterId ?? null } : null,
+  }))
+  const applied = applyChanges(current, { removed, changed: places })
+  return 'root' in applied ? applied.root : violation(applied.rejectedId, 'CHANGE_NOT_APPLICABLE')
+}
+
 /** 나무 규칙(ADR §4). 가지 수·깊이가 넘으면 그 위반 하나만, 아니면 앞에서 깊이 우선으로 모두 모은다. */
 const ruleErrors = (root: MindMapNode, memberId: number): FieldError[] => {
-  const violation = (field: string, rule: Rule): FieldError => ({ field, rejectedValue: rule, reason: RULE_REASONS[rule] })
   if (totalNodes(root) > MOCK_MIND_MAP_LIMITS.maxBranches) return [violation(root.id, 'TOO_MANY_BRANCHES')]
   if (subtreeHeight(root) > MOCK_MIND_MAP_LIMITS.maxDepth) return [violation(root.id, 'TOO_DEEP')]
   const errors: FieldError[] = []
@@ -250,17 +320,18 @@ const readMap = (memberId: number) => {
   return json({ version, root, cursorNodeId: cursor, limits: MOCK_MIND_MAP_LIMITS })
 }
 
-const saveMap = async (memberId: number, request: Request) => {
+const saveMap = async (memberId: number, request: Request, method: 'PUT' | 'PATCH') => {
   const body = await readBody(request)
   if (!body) return unreadableBody(PATH)
-  const mismatch = saveMismatch(body)
+  const mismatch = saveMismatch(body, method)
   if (mismatch) return shapeFailure(PATH, [shapeError(mismatch, null)])
   const { saveId, root } = body
   const expectedVersion = typeof body.expectedVersion === 'string' ? Number(body.expectedVersion) : body.expectedVersion
   const shape: FieldError[] = []
   if (expectedVersion == null || (expectedVersion as number) < 0) shape.push(shapeError('expectedVersion', expectedVersion))
   if (saveId == null || !UUID.test(saveId as string)) shape.push(shapeError('saveId', saveId))
-  if (root == null) shape.push(shapeError('root', null))
+  if (method === 'PATCH') changesShapeErrors(body, shape)
+  else if (root == null) shape.push(shapeError('root', null))
   else shapeErrors(root as Body, 'root', shape)
   if (shape.length) return shapeFailure(PATH, shape)
 
@@ -272,8 +343,9 @@ const saveMap = async (memberId: number, request: Request) => {
       409,
     )
 
-  const tree = root as MindMapNode
-  const violations = ruleErrors(tree, memberId)
+  const candidate = candidateTree(body, method, stored?.root ?? firstMap(memberId))
+  if ('rejectedValue' in candidate) return errorBody(400, 'Bad Request', candidate.reason, PATH, [candidate])
+  const violations = ruleErrors(candidate, memberId)
   if (violations.length) return errorBody(400, 'Bad Request', violations[0].reason, PATH, violations)
   if (!stored && withdrawn.has(memberId))
     return json({ code: 'MEMBER_WITHDRAWN', message: WITHDRAWN, latestVersion: null, lastSaveId: null }, 409)
@@ -284,7 +356,7 @@ const saveMap = async (memberId: number, request: Request) => {
   const version = latestVersion + 1
   maps.set(memberId, {
     version,
-    root: tidy(tree),
+    root: tidy(candidate),
     cursorNodeId: stored?.cursorNodeId ?? null,
     lastSaveId: saveId as string,
   })
@@ -307,14 +379,14 @@ const saveCursor = async (memberId: number, request: Request) => {
 export const handleMindMap = async (path: string, method: string, request: Request): Promise<Response | null> => {
   const route =
     path === PATH && method === 'GET' ? 'read'
-    : path === PATH && method === 'PUT' ? 'save'
+    : path === PATH && (method === 'PUT' || method === 'PATCH') ? 'save'
     : path === CURSOR_PATH && method === 'PUT' ? 'cursor'
     : null
   if (!route) return null
   const memberId = mockCategoryOwnerId(request)
   if (!memberId) return json({ message: '로그인이 필요해요.' }, 401)
   if (route === 'read') return readMap(memberId)
-  if (route === 'save') return saveMap(memberId, request)
+  if (route === 'save') return saveMap(memberId, request, method as 'PUT' | 'PATCH')
   return saveCursor(memberId, request)
 }
 

@@ -24,13 +24,16 @@
 ## 저장
 
 - 화면의 나무는 **확정된 나무**만 서버로 간다. 글을 쓰는 중인 가지는 확정하기 전에는 보내지 않는다.
-- 변경은 1초 모아 보내고, 창이 숨거나 탭이 닫힐 때는 바로 보낸다. 창이 숨을 때는 본문이 64KB 안이면 keepalive로 보내고, 글을 쓰는 중이면 보내지 않는다(탭이 닫힐 때 `pagehide`가 쓰던 글을 확정해 보낸다).
+- 변경은 1초 모아 보내고, 창이 숨거나 탭이 닫힐 때는 바로 보낸다. 창이 숨을 때는 실제로 보낼 본문이 64KB 안이면 keepalive로 보내고, 글을 쓰는 중이면 보내지 않는다(탭이 닫힐 때 `pagehide`가 쓰던 글을 확정해 보낸다).
+- 서버의 나무로 아는 것(`serverJson`)과 확정된 나무를 비교해 **바뀐 가지만** `PATCH /v2/mind-map`으로 보낸다. 바뀐 가지가 나무 전체보다 작지 않으면 `PUT`이다. 아래 "바뀐 가지만 저장" 절에 있다.
 - 저장마다 `saveId`(소문자 UUID)를 붙인다. 응답을 잃은 저장은 다음 저장이 받은 409의 `lastSaveId`로 들어갔는지 안다.
 - 서버 version이 다르면 409 `VERSION_CONFLICT`. 화면은 덮어쓰지 않고 토스트를 한 번 띄운 뒤 최신 나무를 불러온다. 저장 상태는 위 막대에서 저장하지 못한 이유와 `다시 시도`로 보인다.
 - 페이지를 떠난 뒤의 저장이 실패하면 어느 화면에서든 토스트를 띄우고, 같은 계정으로 다시 열었을 때 서버 version이 그대로면 그 나무로 이어서 저장한다. 그사이 바뀌었으면 덮지 않고 알린다.
 - 커서(고른 가지)는 `PUT /v2/mind-map/cursor`로 따로 보낸다(204).
 
 ## 계약 대조
+
+이 표는 2026-11-20의 것이다. 그 뒤 한도는 1000개가 됐고 `PATCH /v2/mind-map`이 생겼다(아래 "바뀐 가지만 저장").
 
 2026-11-20, pinit-monolith 브랜치 `claude/dreamy-gauss-ln9kc1`, 커밋 `f7dfcbd`(`docs(mind-map): Y2 기록의 열린 항목을 최종 리뷰 반영에 맞춘다`, Y1·Y2 구현과 최종 리뷰 반영 포함)의 서버 코드를 읽어 `/v2/mind-map…`의 경로, 본문, 오류 모양, 문구를 mock(`src/mocks/mindMap.ts`)과 화면의 API 모듈(`src/features/mind-map/api/mindMapApi.ts`)에 줄마다 견줬다. 대조는 코드와 서버 시험(`MindMapControllerV2IntegrationTest`)을 읽어서 했고 실제 서버에 연결해 부르지는 않았다. 다른 것은 ui-design `claude/dreamy-gauss-ln9kc1`의 `677f731`(`fix(mind-map): mock을 BE 계약에 맞춘다`)에서 고쳐 이 저장소로 같은 바이트로 옮겼다. 대조는 서버 코드를 읽어서 한 것이라, Jackson 기본 변환처럼 서버를 불러 봐야 아는 느슨한 종류 처리는 확인하지 못했고 아래 "남긴 차이"에 확인하지 않은 것으로 적었다.
 
@@ -214,6 +217,22 @@ dev 서버를 `VITE_USE_MOCK_API=true`로 띄운다. demo 계정에 예시 맵�
 - 이 단계는 고치기 전에 실패했다(40번 움직임 모두 늦음).
 - 실제 기기(GPU가 있는 브라우저)에서는 재지 않았다.
 
+## 바뀐 가지만 저장 (2026-12-30)
+
+설계는 pinit-docs `docs/superpowers/specs/2026-12-30-mind-map-changed-branches-design.md`, 서버 계약은 pinit-monolith ADR-0049다.
+
+- 저장할 때 `diffTrees`(`model/changes.ts`)가 서버의 나무와 지금 나무를 비교한다. 편집 동작은 기록하지 않는다. 되돌리기·붙여넣기·여러 가지 옮기기도 같은 길로 간다.
+- 형제의 차례가 바뀌면 서로의 차례가 그대로인 형제를 가장 많이 남기고 나머지만 옮긴 가지로 싣는다.
+- `PATCH`가 400으로 거절되면 같은 저장 번호와 version으로 나무 전체를 `PUT` 한 번 한다. 401·409·5xx·응답 없음은 다시 보내지 않는다.
+- 꽉 찬 맵(가지 1000개, 한글 100자)에서 글 하나를 고친 저장은 1KB보다 작다. 전에는 약 400KB였다.
+- 가지 수 한도는 1000개다. 화면은 `limits`를 읽으므로 mock의 값과 문구만 바꿨다.
+- 서비스 워커 캐시는 `pinit-cache-v62`다.
+- 예시 파일 `tests/fixtures/mind-map-change-cases.json`은 BE `modules/task/src/test/resources/mind-map/change-cases.json`과 바이트가 같아야 하고 다르면 BE가 원본이다.
+
+**병합 조건.** BE의 `PATCH /v2/mind-map`이 운영에 반영된 뒤에 병합한다.
+
+**화면이 `PATCH`를 쓰기 시작하면 서버는 `PATCH`가 있는 버전 아래로 되돌리지 않는다.** 이전 서버는 `PATCH`에 404·405가 아니라 401로 답한다(405를 알리는 오류 처리가 보안 필터를 로그인 없이 다시 지난다). 화면은 그것을 로그인 만료로 보고 로그아웃시키고 `PUT`으로 넘어가지도 못한다. 화면을 먼저 되돌려도 이미 열린 탭은 그대로 `PATCH`를 보낸다. 꼭 되돌려야 하면 `PATCH`를 남긴 채 문제 되는 부분만 되돌린 버전을 새로 낸다.
+
 ## 두 저장소를 같게 두는 방법
 
 화면 코드는 `pinit-ui-design`에서 고치고 이 저장소로 같은 바이트로 옮긴다. 같음 확인(두 저장소를 나란히 두고):
@@ -225,6 +244,7 @@ UI=../pinit-ui-design; FE=.
   while read f; do cmp -s "$UI/$f" "$FE/$f" || echo "DIFF $f"; done
 diff -rq $UI/src $FE/src; diff -rq $UI/public $FE/public; diff -rq $UI/tests/support $FE/tests/support
 cmp ../pinit-monolith/modules/task/src/test/resources/mind-map/text-normalization-cases.json $FE/tests/fixtures/mind-map-text-cases.json
+cmp ../pinit-monolith/modules/task/src/test/resources/mind-map/change-cases.json $FE/tests/fixtures/mind-map-change-cases.json
 ```
 
 모두 출력이 없어야 한다. 2026-11-20 이 저장소의 `qa`를 마친 뒤 ui-design `677f731`과 비교해 출력이 없었다.

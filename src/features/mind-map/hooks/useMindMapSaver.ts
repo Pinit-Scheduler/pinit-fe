@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useToast } from '@shared/contexts/ToastContext'
-import { classifySaveError, saveMindMap } from '../api/mindMapApi'
-import type { MindMapResponse, MindMapSaveRequest } from '../api/mindMapApi'
+import { classifySaveError, refusedChanges, saveMindMap } from '../api/mindMapApi'
+import type { MindMapResponse } from '../api/mindMapApi'
 import { mindMapAccount, refreshMindMap, rememberMindMap } from '../api/mindMapQuery'
 import { focusAction, initialSave, isDirty, SAVE_TIMEOUT_MS, stepSave } from '../model/saveMachine'
 import type { SaveEffect, SaveEvent, SaveState } from '../model/saveMachine'
+import { saveRequest, treeRequest } from '../model/saveRequest'
+import type { MindMapSaveRequest, PendingSave } from '../model/saveRequest'
 import { treeJson } from '../model/tree'
 import type { MindMapNode } from '../model/tree'
 
@@ -44,6 +46,8 @@ export const LEFT_CHANGE_LOST = '마인드맵의 마지막 변경을 저장하�
 /** 떠난 페이지가 보내지 못한 확정된 나무(`treeJson`)와 그 나무가 기준으로 삼은 version. */
 export type LeftChange = { version: number; json: string }
 
+const bodyBytes = (save: PendingSave): number => saveRequest(save).bytes
+
 /**
  * `stepSave`의 효과를 실행하는 저장기. 페이지 밖의 일반 객체라 페이지가 사라진 뒤에도 보낸 저장의 응답을 마친다.
  * 페이지가 붙어 있는 동안은 `view`로 지금의 나무를 읽고, 떠날 때 마지막 나무를 붙잡아 둔다.
@@ -75,7 +79,7 @@ export const createMindMapSaver = (deps: SaverDeps) => {
   const step = (event: SaveEvent, json: string | null = confirmed()) => {
     if (!state || json === null) return
     const before = state
-    const result = stepSave(state, event, { confirmedJson: json, newSaveId: deps.newSaveId })
+    const result = stepSave(state, event, { confirmedJson: json, newSaveId: deps.newSaveId, bodyBytes })
     if (result.state !== state) {
       state = result.state
       emit()
@@ -96,12 +100,17 @@ export const createMindMapSaver = (deps: SaverDeps) => {
   }
 
   const send = async (effect: Extract<SaveEffect, { type: 'send' }>) => {
-    const { saveId, expectedVersion, json, keepalive } = effect
+    const { saveId, json, keepalive } = effect
     const controller = new AbortController()
     const timeout = deps.setTimer(() => controller.abort(), SAVE_TIMEOUT_MS)
-    const request = { expectedVersion, saveId, root: JSON.parse(json) as MindMapNode }
+    const { signal } = controller
+    const { request } = saveRequest(effect)
     try {
-      const { version } = await deps.save(request, { signal: controller.signal, keepalive })
+      const { version } = await deps.save(request, { signal, keepalive }).catch((error: unknown) => {
+        if ('root' in request || !refusedChanges(error)) throw error
+        // 같은 저장 번호와 version으로 나무 전체를 보낸다. 나무가 정말 규칙에 어긋나면 그 답이 이유를 알려 준다.
+        return deps.save(treeRequest(effect), { signal, keepalive: false })
+      })
       // 응답은 보내는 중인 저장의 것만 받는다(탭을 닫을 때 보낸 저장은 응답을 받지 못한 저장으로 남는다).
       if (state?.inFlight?.saveId !== saveId) return
       remember(json, version)
@@ -156,6 +165,7 @@ export const createMindMapSaver = (deps: SaverDeps) => {
       state = state ? stepSave(state, { type: 'reloaded', version: map.version, json }, {
         confirmedJson: json,
         newSaveId: deps.newSaveId,
+        bodyBytes,
       }).state : initialSave(map.version, json)
       emit()
     },
