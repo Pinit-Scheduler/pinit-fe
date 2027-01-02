@@ -63,7 +63,7 @@ export const LABELS = {
   },
   why: {
     kicker: '왜 하나요?',
-    title: '이 일을 하면 뭐가 좋아지나요?',
+    title: '이 일을 하면 뭐가 달라지거나 좋아지나요?',
     input: '직접 쓰기',
     bandTitle: '좋아요, 이게 오늘의 이유예요',
   },
