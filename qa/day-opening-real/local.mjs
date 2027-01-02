@@ -507,7 +507,7 @@ try {
   const keepButton = () => page.locator('.day-opening__mini').filter({ hasText: '그대로' })
   const pickCard = (title) => card().locator('.day-opening__opt--pick').filter({ has: page.getByText(title, { exact: true }) })
   const finishes = () => callsOf('POST', '/v2/day-openings/today/finish')
-  const WHY = '이 일을 하면 뭐가 좋아지나요?'
+  const WHY = '이 일을 하면 뭐가 달라지거나 좋아지나요?'
   const DONE = '다 했다고 말하려면 무엇이 끝나 있어야 하나요?'
   const TIME = '오늘 이 일에 몇 분 쓸까요?'
   const WHEN = '언제 할까요?'

@@ -506,7 +506,7 @@ const walkFlow = async (page, viewport, { record = true } = {}) => {
   await pressCta(page, '동의하고 계속')
 
   await run('why-ai', async () => {
-    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(page, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
     const options = card(page).locator('button.day-opening__opt')
     await options.nth(1).waitFor()
     await assertLayout(page, viewport, { at: 'question' })
@@ -677,7 +677,7 @@ const answerRemainingOnce = async (page) => {
 
 /** 답할 문제(왜·어디까지·얼마나·언제)인가. 아니면 오늘 가능한가·첫 순서 같은 다른 단계다. */
 const ITEM_QUESTIONS = new Set([
-  '이 일을 하면 뭐가 좋아지나요?',
+  '이 일을 하면 뭐가 달라지거나 좋아지나요?',
   '다 했다고 말하려면 무엇이 끝나 있어야 하나요?',
   '오늘 이 일에 몇 분 쓸까요?',
   '언제 할까요?',
@@ -1057,7 +1057,7 @@ const sceneCloseResume = async (browser, viewport) => {
   await pickOnly(page, TASKS3)
   await pressCta(page, '3개로 시작')
   await pressCta(page, '동의하고 계속')
-  await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+  await expectHeading(page, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
   const firstTitle = await card(page).locator('.day-opening__taskline b').textContent()
   await card(page).locator('button.day-opening__opt').first().click()
   await pressCta(page, '확인')
@@ -1331,7 +1331,7 @@ const toWhy = async (page, { consent = 'accept', picks = TASKS3 } = {}) => {
       await pressContinue(page)
     }
   }
-  await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+  await expectHeading(page, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
 }
 
 const toasts = (page, text) => page.locator('.toast, [role="status"], [role="alert"]').filter({ hasText: text })
@@ -1356,7 +1356,7 @@ const sceneAiHistory = async (browser, viewport) => {
   await button(page2, 'AI 없이 할게요').click()
   await pressCta(page2, '계속')
   await step(page2, viewport, 'ai-none', async () => {
-    await expectHeading(page2, '이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(page2, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
     await page2.getByText('이번에는 제안이 없어요. 직접 써 주세요.').waitFor()
     assert.equal(await card(page2).locator('button.day-opening__opt').count(), 0, '직접 쓰기만')
     await button(page2, '그만하기').click()
@@ -1367,7 +1367,7 @@ const sceneAiHistory = async (browser, viewport) => {
     await page2.waitForURL(/\/app\/today$/)
     await toPick(page2)
     await cta(page2).click()
-    await expectHeading(page2, '이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(page2, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
   })
   await page2.close()
 }
@@ -1525,7 +1525,7 @@ const sceneBack = async (browser, viewport) => {
   const savedItems = JSON.parse((await sent(page, 'PUT', '/v2/day-openings/today')).at(-1).body).items
   assert.equal(savedItems[0].plannedMinutes, minutesFrom(minutes), '첫 일에 고른 분을 저장했다')
   assert.ok(savedItems[0].plannedStart.endsWith(`${whenLabel}:00`), `첫 일에 고른 시각을 저장했다(${savedItems[0].plannedStart})`)
-  await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+  await expectHeading(page, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
   assert.notEqual(await card(page).locator('.day-opening__taskline b').textContent(), firstTitle, '둘째 일의 왜')
   await step(page, viewport, 'back', async () => {
     await page.waitForFunction(() => window.__qaRequests.filter((r) => r.method === 'PUT' && r.path === '/v2/day-openings/today').every((r) => r.done))
@@ -1547,7 +1547,7 @@ const sceneBack = async (browser, viewport) => {
     await expectHeading(page, '다 했다고 말하려면 무엇이 끝나 있어야 하나요?')
     assert.equal(await pressedText(page), doneText, '저장된 어디까지')
     await backButton(page).click()
-    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(page, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
     assert.equal(await pressedText(page), whyText, '저장된 왜')
     await backButton(page).click()
     // 동의는 건너뛴다.
@@ -1557,7 +1557,7 @@ const sceneBack = async (browser, viewport) => {
   })
   await step(page, viewport, 'back-repick', async () => {
     await pressCta(page, '3개로 시작')
-    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(page, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
     assert.equal(await card(page).locator('.day-opening__taskline b').textContent(), firstTitle)
     assert.equal(await pressedText(page), whyText, '첫 일의 왜에 저장된 답이 골라져 있다')
     // 시작 화면까지 돌아가면 ←가 없다.
@@ -1639,7 +1639,7 @@ const sceneBackKey = async (browser, viewport) => {
     await pickOnly(page, ['발표 자료 만들기', 'UI 리서치 정리'])
     await pressCta(page, '2개로 시작')
     await pressCta(page, '동의하고 계속')
-    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(page, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
     assert.equal(await guardState(page), true)
     // 그만하기 한 번에 오늘 화면, 그 뒤 뒤로 키는 흐름이 아닌 그 앞 화면.
     await button(page, '그만하기').click()
@@ -1654,7 +1654,7 @@ const sceneBackKey = async (browser, viewport) => {
   await step(page, viewport, 'back-key-resume-pick', async () => {
     await openFromCard(page)
     // 이어 하기는 고른 뒤 첫 빈 답(첫 일의 왜)에서 연다.
-    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(page, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
     await pressBackKey(page)
     await expectHeading(page, '오늘은 어떤 일을 할까요?')
     assert.ok(page.url().endsWith('/app/day-opening'), '같은 주소')
@@ -1664,7 +1664,7 @@ const sceneBackKey = async (browser, viewport) => {
   }, { dark: false })
   await step(page, viewport, 'back-key-start-first', async () => {
     await openFromCard(page)
-    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(page, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
     await answerToFirst(page)
     // 마무리가 새로 만든 일정을 첫 순서로 골라, 시작하고 오늘 화면으로 바꿔 가는 길(replace)을 본다.
     await card(page).locator('button.day-opening__opt', { hasText: '발표 자료 만들기' }).click()
@@ -1769,7 +1769,7 @@ const sceneConflict = async (browser, viewport) => {
     await pressCta(page, '확인')
     const text = '다른 화면에서 오늘의 하루 열기가 먼저 바뀌었어요. 최신 내용을 불러온 뒤 다시 골라 주세요.'
     await page.getByText(text).first().waitFor()
-    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(page, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
     await page.waitForTimeout(500)
     assert.equal(await page.getByText(text).count(), 1, '한 번만 알린다')
     const evaluates = await sent(page, 'POST', '/v2/day-openings/today/evaluate')
@@ -1864,7 +1864,7 @@ const sceneSaveLost = async (browser, viewport) => {
     await pressCta(page, '계속')
     await page.locator('.day-opening__save-failed').getByText('저장하지 못했어요').waitFor()
     // "계속"은 저장 응답을 기다린 뒤 다음 단계로 간다(낙관적 다음 화면 없음). 실패하면 그 단계에 머문다.
-    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(page, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
     await page.locator('.day-opening__save-failed').getByRole('button', { name: '다시 시도' }).click()
     await page.locator('.day-opening__save-failed').waitFor({ state: 'detached' })
     // 다시 시도가 저장되면 그 응답으로 다음 단계에 간다.
@@ -1883,7 +1883,7 @@ const sceneRejected = async (browser, viewport) => {
     await pressCta(page, '확인')
     await pressCta(page, '계속')
     await page.locator('.day-opening__foot-error').getByText('글은 200자까지 적을 수 있어요. 글을 줄여 주세요.').waitFor()
-    await expectHeading(page, '이 일을 하면 뭐가 좋아지나요?')
+    await expectHeading(page, '이 일을 하면 뭐가 달라지거나 좋아지나요?')
   })
   await page.close()
 }
@@ -2004,9 +2004,9 @@ const sceneScheduleOnly = async (browser, viewport) => {
   }
   await step(page, viewport, 'schedule-only', async () => {
     assert.deepEqual(seen, [
-      '이 일을 하면 뭐가 좋아지나요?',
+      '이 일을 하면 뭐가 달라지거나 좋아지나요?',
       '다 했다고 말하려면 무엇이 끝나 있어야 하나요?',
-      '이 일을 하면 뭐가 좋아지나요?',
+      '이 일을 하면 뭐가 달라지거나 좋아지나요?',
       '다 했다고 말하려면 무엇이 끝나 있어야 하나요?',
       '오늘 시간 안에 들어와요',
       '가장 먼저 손댈 일은 무엇인가요?',
